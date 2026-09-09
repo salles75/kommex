@@ -14,5 +14,9 @@ export const permissionSchema = z.enum([
   'sales.cancel',
   'returns.close',
   'audit.read',
+  'wms.picking.create',
+  'wms.picking.execute',
+  'wms.picking.cancel',
+  'wms.shipment.create',
 ]);
 export type Permission = z.infer<typeof permissionSchema>;

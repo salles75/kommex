@@ -13,6 +13,7 @@ import { ReturnsModule } from './returns/returns.module';
 import { SalesModule } from './sales/sales.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
 import { TenantsModule } from './tenants/tenants.module';
+import { WmsModule } from './wms/wms.module';
 
 @Controller('actuator')
 export class HealthController {
@@ -41,6 +42,7 @@ export class HealthController {
     PricingModule,
     ReturnsModule,
     DashboardModule,
+    WmsModule,
   ],
   controllers: [HealthController],
 })

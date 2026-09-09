@@ -24,7 +24,14 @@ export const createSalesOrderRequestSchema = z
   .strict();
 export type CreateSalesOrderRequest = z.infer<typeof createSalesOrderRequestSchema>;
 
-export const salesOrderStatusSchema = z.enum(['DRAFT', 'CONFIRMED', 'CANCELED']);
+export const salesOrderStatusSchema = z.enum([
+  'DRAFT',
+  'CONFIRMED',
+  'CANCELED',
+  'RESERVED',
+  'PICKING',
+  'SHIPPED',
+]);
 export const salesOrderSchema = z.object({
   id: uuidSchema,
   warehouseId: uuidSchema,

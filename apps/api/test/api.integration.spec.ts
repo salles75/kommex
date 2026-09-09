@@ -1836,4 +1836,240 @@ describe('Kommex API integration', () => {
       expect.arrayContaining(['audit.read', 'inventory.adjust']),
     );
   });
+
+  describe('WMS operations', () => {
+    it('creates picking task, scans items, completes, and ships', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: 'WMS-TEST-001',
+          barcode: '7891234567890',
+          name: 'Test Product for WMS',
+          price: '100.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 100,
+          reason: 'Initial stock for WMS test',
+          idempotencyKey: `wms-test-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 10 }],
+          idempotencyKey: `wms-test-order-${Date.now()}`,
+        },
+      });
+      expect(orderResponse.statusCode).toBe(201);
+      const order = orderResponse.json();
+
+      const confirmResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      expect(confirmResponse.statusCode).toBe(200);
+
+      const taskResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          salesOrderId: order.id,
+          warehouseId: warehouseA,
+        },
+      });
+      expect(taskResponse.statusCode).toBe(201);
+      const task = taskResponse.json();
+      expect(task.number).toMatch(/^PT-/);
+
+      const startResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+      expect(startResponse.statusCode).toBe(200);
+
+      const scanResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: '7891234567890',
+          quantity: 10,
+        },
+      });
+      expect(scanResponse.statusCode).toBe(200);
+      const scan = scanResponse.json();
+      expect(scan.pickedQuantity).toBe(10);
+
+      const completeResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+      expect(completeResponse.statusCode).toBe(200);
+
+      const shipmentResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/shipments',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          pickingTaskId: task.id,
+          trackingCode: 'WMS-TEST-TRACK-001',
+          carrierName: 'Test Carrier',
+          idempotencyKey: `wms-test-shipment-${Date.now()}`,
+        },
+      });
+      expect(shipmentResponse.statusCode).toBe(201);
+      const shipment = shipmentResponse.json();
+      expect(shipment.number).toMatch(/^SH-/);
+      expect(shipment.trackingCode).toBe('WMS-TEST-TRACK-001');
+
+      const orderDetailResponse = await app.inject({
+        method: 'GET',
+        url: `/api/v1/sales/${order.id}`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      const updatedOrder = orderDetailResponse.json();
+      expect(updatedOrder.status).toBe('SHIPPED');
+
+      const balance = await db.query.stockBalances.findFirst({
+        where: and(
+          eq(stockBalances.warehouseId, warehouseA),
+          eq(stockBalances.productId, product!.id),
+        ),
+      });
+      expect(Number(balance!.quantity)).toBe(90);
+      expect(Number(balance!.reservedQuantity)).toBe(0);
+    });
+
+    it('rejects scan with mismatched code', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: 'WMS-TEST-002',
+          barcode: '7891234567891',
+          name: 'Test Product 2',
+          price: '50.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 50,
+          reason: 'Initial stock',
+          idempotencyKey: `wms-test-2-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 5 }],
+          idempotencyKey: `wms-test-2-order-${Date.now()}`,
+        },
+      });
+      const order = orderResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+
+      const taskResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          salesOrderId: order.id,
+          warehouseId: warehouseA,
+        },
+      });
+      const task = taskResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      const scanResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: 'WRONG-CODE',
+          quantity: 5,
+        },
+      });
+      expect(scanResponse.statusCode).toBe(409);
+      expect(scanResponse.json().code).toBe('SCAN_MISMATCH');
+    });
+
+    it('isolates picking tasks by organization', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const tokenB = (await login('b@example.com', 'tenant-b')).json().accessToken as string;
+
+      const tasksA = await app.inject({
+        method: 'GET',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      const tasksB = await app.inject({
+        method: 'GET',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenB}` },
+      });
+
+      expect(tasksA.json().length).toBeGreaterThan(0);
+      expect(tasksB.json()).toEqual([]);
+    });
+  });
 });

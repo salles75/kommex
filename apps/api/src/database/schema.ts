@@ -32,7 +32,20 @@ export const movementType = pgEnum('inventory_movement_type', [
   'RETURN_SALE',
   'RETURN_PURCHASE',
 ]);
-export const salesOrderStatus = pgEnum('sales_order_status', ['DRAFT', 'CONFIRMED', 'CANCELED']);
+export const salesOrderStatus = pgEnum('sales_order_status', [
+  'DRAFT',
+  'CONFIRMED',
+  'CANCELED',
+  'RESERVED',
+  'PICKING',
+  'SHIPPED',
+]);
+export const pickingTaskStatus = pgEnum('picking_task_status', [
+  'PENDING',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CANCELED',
+]);
 export const priceListKind = pgEnum('price_list_kind', ['RETAIL', 'WHOLESALE', 'PROMOTIONAL']);
 export const priceListStatus = pgEnum('price_list_status', ['ACTIVE', 'INACTIVE']);
 export const inventoryTransferStatus = pgEnum('inventory_transfer_status', [
@@ -1003,6 +1016,143 @@ export const purchaseReturnItems = pgTable(
     }),
     check('purchase_return_items_quantity_ck', sql`${table.quantity} > 0`),
     check('purchase_return_items_cost_ck', sql`${table.unitCost} >= 0 and ${table.lineTotal} >= 0`),
+  ],
+);
+
+export const pickingTasks = pgTable(
+  'picking_tasks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    number: varchar('number', { length: 40 })
+      .notNull()
+      .default(sql`'PT-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12))`),
+    salesOrderId: uuid('sales_order_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    status: pickingTaskStatus('status').notNull().default('PENDING'),
+    assignedTo: uuid('assigned_to').references(() => users.id),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    canceledAt: timestamp('canceled_at', { withTimezone: true }),
+    notes: text('notes'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('picking_tasks_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('picking_tasks_org_number_uq').on(table.organizationId, table.number),
+    index('picking_tasks_org_status_idx').on(table.organizationId, table.status),
+    index('picking_tasks_org_order_idx').on(table.organizationId, table.salesOrderId),
+    index('picking_tasks_assigned_to_idx')
+      .on(table.organizationId, table.assignedTo)
+      .where(sql`${table.assignedTo} is not null`),
+    foreignKey({
+      name: 'picking_tasks_order_tenant_fk',
+      columns: [table.organizationId, table.salesOrderId],
+      foreignColumns: [salesOrders.organizationId, salesOrders.id],
+    }),
+    foreignKey({
+      name: 'picking_tasks_warehouse_tenant_fk',
+      columns: [table.organizationId, table.warehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+  ],
+);
+
+export const pickingTaskItems = pgTable(
+  'picking_task_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    pickingTaskId: uuid('picking_task_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    locationId: uuid('location_id'),
+    requestedQuantity: numeric('requested_quantity', { precision: 19, scale: 4 }).notNull(),
+    pickedQuantity: numeric('picked_quantity', { precision: 19, scale: 4 }).notNull().default('0'),
+    sku: varchar('sku', { length: 100 }),
+    ean: varchar('ean', { length: 14 }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('picking_task_items_org_task_product_uq').on(
+      table.organizationId,
+      table.pickingTaskId,
+      table.productId,
+    ),
+    index('picking_task_items_task_idx').on(table.organizationId, table.pickingTaskId),
+    foreignKey({
+      name: 'picking_task_items_task_tenant_fk',
+      columns: [table.organizationId, table.pickingTaskId],
+      foreignColumns: [pickingTasks.organizationId, pickingTasks.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'picking_task_items_product_tenant_fk',
+      columns: [table.organizationId, table.productId],
+      foreignColumns: [products.organizationId, products.id],
+    }),
+    foreignKey({
+      name: 'picking_task_items_location_tenant_fk',
+      columns: [table.organizationId, table.locationId],
+      foreignColumns: [warehouseLocations.organizationId, warehouseLocations.id],
+    }),
+    check('picking_task_items_requested_quantity_ck', sql`${table.requestedQuantity} > 0`),
+    check(
+      'picking_task_items_picked_quantity_ck',
+      sql`${table.pickedQuantity} >= 0 and ${table.pickedQuantity} <= ${table.requestedQuantity} * 1.1`,
+    ),
+  ],
+);
+
+export const shipments = pgTable(
+  'shipments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    number: varchar('number', { length: 40 })
+      .notNull()
+      .default(sql`'SH-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12))`),
+    salesOrderId: uuid('sales_order_id').notNull(),
+    pickingTaskId: uuid('picking_task_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    shippedAt: timestamp('shipped_at', { withTimezone: true }).notNull().defaultNow(),
+    shippedBy: uuid('shipped_by')
+      .notNull()
+      .references(() => users.id),
+    trackingCode: varchar('tracking_code', { length: 100 }),
+    carrierName: varchar('carrier_name', { length: 160 }),
+    notes: text('notes'),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('shipments_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('shipments_org_number_uq').on(table.organizationId, table.number),
+    index('shipments_org_order_idx').on(table.organizationId, table.salesOrderId),
+    index('shipments_org_task_idx').on(table.organizationId, table.pickingTaskId),
+    index('shipments_org_shipped_at_idx').on(table.organizationId, table.shippedAt),
+    foreignKey({
+      name: 'shipments_order_tenant_fk',
+      columns: [table.organizationId, table.salesOrderId],
+      foreignColumns: [salesOrders.organizationId, salesOrders.id],
+    }),
+    foreignKey({
+      name: 'shipments_task_tenant_fk',
+      columns: [table.organizationId, table.pickingTaskId],
+      foreignColumns: [pickingTasks.organizationId, pickingTasks.id],
+    }),
+    foreignKey({
+      name: 'shipments_warehouse_tenant_fk',
+      columns: [table.organizationId, table.warehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
   ],
 );
 
