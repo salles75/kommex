@@ -58,22 +58,22 @@ export default function WmsTaskDetailPage({
         if (action === 'start') {
           await apiFetch(`wms/picking-tasks/${resolvedParams.id}/start`, {
             method: 'POST',
-            body: {},
+            body: JSON.stringify({}),
           });
         } else if (action === 'complete') {
           await apiFetch(`wms/picking-tasks/${resolvedParams.id}/complete`, {
             method: 'POST',
-            body: {},
+            body: JSON.stringify({}),
           });
         } else if (action === 'ship') {
           await apiFetch('wms/shipments', {
             method: 'POST',
-            body: {
+            body: JSON.stringify({
               pickingTaskId: resolvedParams.id,
               trackingCode: null,
               carrierName: null,
               idempotencyKey: `ship-${resolvedParams.id}-${Date.now()}`,
-            },
+            }),
           });
         }
         await reload();
@@ -87,7 +87,7 @@ export default function WmsTaskDetailPage({
   );
 
   if (loading) return <LoadingState />;
-  if (error) return <ErrorState message={error.message} />;
+  if (error) return <ErrorState message={error} />;
   if (!data) return <ErrorState message="Tarefa não encontrada" />;
 
   const task = data;
@@ -108,11 +108,7 @@ export default function WmsTaskDetailPage({
         }
       />
 
-      {actionError && (
-        <InlineAlert variant="error" title="Erro">
-          {actionError}
-        </InlineAlert>
-      )}
+      {actionError && <InlineAlert tone="danger">{actionError}</InlineAlert>}
 
       <Card>
         <div className="border-b p-4 sm:p-5">
@@ -121,7 +117,7 @@ export default function WmsTaskDetailPage({
         <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
           <div>
             <div className="text-sm text-muted">Status</div>
-            <Badge className="mt-1" variant={getBadgeVariant(task.status)}>
+            <Badge tone={getBadgeTone(task.status)}>
               {translateStatus(task.status)}
             </Badge>
           </div>
@@ -227,12 +223,12 @@ function translateStatus(status: string): string {
   return map[status] ?? status;
 }
 
-function getBadgeVariant(status: string): 'warning' | 'success' | 'default' | 'error' {
-  const map: Record<string, 'warning' | 'success' | 'default' | 'error'> = {
+function getBadgeTone(status: string): 'warning' | 'success' | 'neutral' | 'danger' {
+  const map: Record<string, 'warning' | 'success' | 'neutral' | 'danger'> = {
     PENDING: 'warning',
-    IN_PROGRESS: 'default',
+    IN_PROGRESS: 'neutral',
     COMPLETED: 'success',
-    CANCELED: 'error',
+    CANCELED: 'danger',
   };
-  return map[status] ?? 'default';
+  return map[status] ?? 'neutral';
 }

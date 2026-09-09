@@ -29,7 +29,7 @@ export default function WmsPage(): React.ReactNode {
   const { data, error, loading } = useResource(loader);
 
   if (loading) return <LoadingState />;
-  if (error) return <ErrorState message={error.message} />;
+  if (error) return <ErrorState message={error} />;
 
   const tasks = data ?? [];
   const pending = tasks.filter((t) => t.status === 'PENDING').length;
@@ -58,9 +58,8 @@ export default function WmsPage(): React.ReactNode {
       <Card>
         {tasks.length === 0 ? (
           <EmptyState
-            icon={Package}
             title="Nenhuma tarefa de picking"
-            description="As tarefas de picking são criadas automaticamente quando pedidos são confirmados."
+            message="As tarefas de picking são criadas automaticamente quando pedidos são confirmados."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -83,7 +82,7 @@ export default function WmsPage(): React.ReactNode {
                     </td>
                     <td className="px-4 py-3 sm:px-5">{task.warehouseName}</td>
                     <td className="px-4 py-3 sm:px-5">
-                      <Badge variant={getBadgeVariant(task.status)}>{translateStatus(task.status)}</Badge>
+                      <Badge tone={getBadgeTone(task.status)}>{translateStatus(task.status)}</Badge>
                     </td>
                     <td className="px-4 py-3 sm:px-5">{task.assignedToName ?? '-'}</td>
                     <td className="px-4 py-3 sm:px-5">{formatDate(task.createdAt)}</td>
@@ -147,12 +146,12 @@ function translateStatus(status: string): string {
   return map[status] ?? status;
 }
 
-function getBadgeVariant(status: string): 'warning' | 'success' | 'default' | 'error' {
-  const map: Record<string, 'warning' | 'success' | 'default' | 'error'> = {
+function getBadgeTone(status: string): 'warning' | 'success' | 'neutral' | 'danger' {
+  const map: Record<string, 'warning' | 'success' | 'neutral' | 'danger'> = {
     PENDING: 'warning',
-    IN_PROGRESS: 'default',
+    IN_PROGRESS: 'neutral',
     COMPLETED: 'success',
-    CANCELED: 'error',
+    CANCELED: 'danger',
   };
-  return map[status] ?? 'default';
+  return map[status] ?? 'neutral';
 }
