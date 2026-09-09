@@ -1,0 +1,158 @@
+'use client';
+
+import { Clock, Eye, Package } from 'lucide-react';
+import Link from 'next/link';
+import { useCallback } from 'react';
+
+import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
+import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { apiFetch } from '@/lib/api';
+import { formatDate } from '@/lib/format';
+import { useResource } from '@/lib/use-resource';
+
+type PickingTask = {
+  id: string;
+  number: string;
+  salesOrderId: string;
+  warehouseName: string;
+  status: string;
+  assignedToName: string | null;
+  createdAt: string;
+};
+
+export default function WmsPage(): React.ReactNode {
+  const loader = useCallback(async () => {
+    const response = await apiFetch('wms/picking-tasks');
+    return response as PickingTask[];
+  }, []);
+
+  const { data, error, loading } = useResource(loader);
+
+  if (loading) return <LoadingState />;
+  if (error) return <ErrorState message={error.message} />;
+
+  const tasks = data ?? [];
+  const pending = tasks.filter((t) => t.status === 'PENDING').length;
+  const inProgress = tasks.filter((t) => t.status === 'IN_PROGRESS').length;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="WMS - Separação"
+        description="Gerencie tarefas de picking e expedição."
+      />
+
+      {tasks.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <MetricCard label="Total de tarefas" value={String(tasks.length)} icon={Package} />
+          <MetricCard
+            label="Pendentes"
+            value={String(pending)}
+            icon={Clock}
+            attention={pending > 0}
+          />
+          <MetricCard label="Em andamento" value={String(inProgress)} icon={Package} />
+        </div>
+      )}
+
+      <Card>
+        {tasks.length === 0 ? (
+          <EmptyState
+            icon={Package}
+            title="Nenhuma tarefa de picking"
+            description="As tarefas de picking são criadas automaticamente quando pedidos são confirmados."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="border-b bg-muted/40">
+                <tr className="text-left text-sm font-medium text-muted">
+                  <th className="px-4 py-3 sm:px-5">Número</th>
+                  <th className="px-4 py-3 sm:px-5">Depósito</th>
+                  <th className="px-4 py-3 sm:px-5">Status</th>
+                  <th className="px-4 py-3 sm:px-5">Responsável</th>
+                  <th className="px-4 py-3 sm:px-5">Data</th>
+                  <th className="px-4 py-3 sm:px-5"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {tasks.map((task) => (
+                  <tr key={task.id} className="hover:bg-muted/20">
+                    <td className="px-4 py-3 sm:px-5">
+                      <div className="font-medium">{task.number}</div>
+                    </td>
+                    <td className="px-4 py-3 sm:px-5">{task.warehouseName}</td>
+                    <td className="px-4 py-3 sm:px-5">
+                      <Badge variant={getBadgeVariant(task.status)}>{translateStatus(task.status)}</Badge>
+                    </td>
+                    <td className="px-4 py-3 sm:px-5">{task.assignedToName ?? '-'}</td>
+                    <td className="px-4 py-3 sm:px-5">{formatDate(task.createdAt)}</td>
+                    <td className="px-4 py-3 sm:px-5">
+                      <Link
+                        href={`/wms/${task.id}`}
+                        className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+                      >
+                        <Eye className="size-4" />
+                        Ver
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  icon: Icon,
+  attention,
+}: {
+  label: string;
+  value: string;
+  icon: React.ComponentType<{ className?: string }>;
+  attention?: boolean;
+}): React.ReactNode {
+  return (
+    <Card>
+      <div className="flex items-center gap-3 p-4 sm:p-5">
+        <div
+          className={`flex size-10 items-center justify-center rounded-lg ${
+            attention ? 'bg-warning/10 text-warning' : 'bg-muted/40 text-muted'
+          }`}
+        >
+          <Icon className="size-5" />
+        </div>
+        <div className="flex-1">
+          <div className="text-xs text-muted">{label}</div>
+          <div className="mt-0.5 text-2xl font-semibold">{value}</div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function translateStatus(status: string): string {
+  const map: Record<string, string> = {
+    PENDING: 'Pendente',
+    IN_PROGRESS: 'Em andamento',
+    COMPLETED: 'Concluída',
+    CANCELED: 'Cancelada',
+  };
+  return map[status] ?? status;
+}
+
+function getBadgeVariant(status: string): 'warning' | 'success' | 'default' | 'error' {
+  const map: Record<string, 'warning' | 'success' | 'default' | 'error'> = {
+    PENDING: 'warning',
+    IN_PROGRESS: 'default',
+    COMPLETED: 'success',
+    CANCELED: 'error',
+  };
+  return map[status] ?? 'default';
+}
