@@ -13,6 +13,7 @@ import { DomainError } from '../common/http';
 import { toDecimal } from '../common/numeric';
 import { DatabaseService } from '../database/database.service';
 import {
+  auditEvents,
   pickingTaskItems,
   pickingTasks,
   products,
@@ -269,7 +270,7 @@ export class WmsService {
           ),
         );
 
-      await tx.insert(this.audit.events.auditEvents).values(
+      await tx.insert(auditEvents).values(
         this.audit.event({
           organizationId: principal.organizationId,
           actorUserId: principal.userId,
@@ -328,7 +329,7 @@ export class WmsService {
           ),
         );
 
-      await tx.insert(this.audit.events.auditEvents).values(
+      await tx.insert(auditEvents).values(
         this.audit.event({
           organizationId: principal.organizationId,
           actorUserId: principal.userId,
@@ -489,7 +490,7 @@ export class WmsService {
           ),
         );
 
-      await tx.insert(this.audit.events.auditEvents).values(
+      await tx.insert(auditEvents).values(
         this.audit.event({
           organizationId: principal.organizationId,
           actorUserId: principal.userId,
@@ -567,7 +568,7 @@ export class WmsService {
           ),
         );
 
-      await tx.insert(this.audit.events.auditEvents).values(
+      await tx.insert(auditEvents).values(
         this.audit.event({
           organizationId: principal.organizationId,
           actorUserId: principal.userId,
@@ -701,7 +702,7 @@ export class WmsService {
           ),
         );
 
-      await tx.insert(this.audit.events.auditEvents).values(
+      await tx.insert(auditEvents).values(
         this.audit.event({
           organizationId: principal.organizationId,
           actorUserId: principal.userId,

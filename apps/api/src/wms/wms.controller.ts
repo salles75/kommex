@@ -13,8 +13,9 @@ import {
   StartPickingRequest,
   startPickingRequestSchema,
 } from '@kommex/contracts';
-import { zodValidate } from '../common/zod';
-import { Authn, AuthenticatedUser } from '../identity/identity.module';
+import { ZodValidationPipe } from '../common/http';
+import { AuthenticatedUser } from '../identity/identity.module';
+import { CurrentTenant } from '../tenants/tenants.module';
 import { WmsService } from './wms.service';
 
 @Controller('wms')
@@ -22,67 +23,61 @@ export class WmsController {
   constructor(private readonly wms: WmsService) {}
 
   @Get('picking-tasks')
-  async listPickingTasks(@Authn() user: AuthenticatedUser, @Query('status') status?: string) {
+  async listPickingTasks(@CurrentTenant() user: AuthenticatedUser, @Query('status') status?: string) {
     return this.wms.listPickingTasks(user.organizationId, status);
   }
 
   @Get('picking-tasks/:id')
-  async getPickingTask(@Authn() user: AuthenticatedUser, @Param('id') id: string) {
+  async getPickingTask(@CurrentTenant() user: AuthenticatedUser, @Param('id') id: string) {
     return this.wms.getPickingTask(user.organizationId, id);
   }
 
   @Post('picking-tasks')
   async createPickingTask(
-    @Authn() user: AuthenticatedUser,
-    @Body() body: CreatePickingTaskRequest,
+    @CurrentTenant() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createPickingTaskRequestSchema)) body: CreatePickingTaskRequest,
   ) {
-    const input = zodValidate(createPickingTaskRequestSchema, body);
-    return this.wms.createPickingTask(user, input);
+    return this.wms.createPickingTask(user, body);
   }
 
   @Post('picking-tasks/:id/start')
   async startPicking(
-    @Authn() user: AuthenticatedUser,
+    @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() body: StartPickingRequest,
+    @Body(new ZodValidationPipe(startPickingRequestSchema)) body: StartPickingRequest,
   ) {
-    zodValidate(startPickingRequestSchema, body);
     return this.wms.startPicking(user, id);
   }
 
   @Post('picking-tasks/:id/scan')
   async scanAndPick(
-    @Authn() user: AuthenticatedUser,
+    @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() body: ScanAndPickItemRequest,
+    @Body(new ZodValidationPipe(scanAndPickItemRequestSchema)) body: ScanAndPickItemRequest,
   ) {
-    const input = zodValidate(scanAndPickItemRequestSchema, body);
-    return this.wms.scanAndPick(user, id, input);
+    return this.wms.scanAndPick(user, id, body);
   }
 
   @Post('picking-tasks/:id/complete')
   async completePicking(
-    @Authn() user: AuthenticatedUser,
+    @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() body: CompletePickingTaskRequest,
+    @Body(new ZodValidationPipe(completePickingTaskRequestSchema)) body: CompletePickingTaskRequest,
   ) {
-    const input = zodValidate(completePickingTaskRequestSchema, body);
-    return this.wms.completePicking(user, id, input);
+    return this.wms.completePicking(user, id, body);
   }
 
   @Post('picking-tasks/:id/cancel')
   async cancelPickingTask(
-    @Authn() user: AuthenticatedUser,
+    @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() body: CancelPickingTaskRequest,
+    @Body(new ZodValidationPipe(cancelPickingTaskRequestSchema)) body: CancelPickingTaskRequest,
   ) {
-    const input = zodValidate(cancelPickingTaskRequestSchema, body);
-    return this.wms.cancelPickingTask(user, id, input);
+    return this.wms.cancelPickingTask(user, id, body);
   }
 
   @Post('shipments')
-  async createShipment(@Authn() user: AuthenticatedUser, @Body() body: CreateShipmentRequest) {
-    const input = zodValidate(createShipmentRequestSchema, body);
-    return this.wms.createShipment(user, input);
+  async createShipment(@CurrentTenant() user: AuthenticatedUser, @Body(new ZodValidationPipe(createShipmentRequestSchema)) body: CreateShipmentRequest) {
+    return this.wms.createShipment(user, body);
   }
 }
