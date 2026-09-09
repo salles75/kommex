@@ -1,0 +1,47 @@
+import { Controller, Get, Module } from '@nestjs/common';
+import { AuditModule } from './audit/audit.module';
+import { CatalogModule } from './catalog/catalog.module';
+import { CustomersModule } from './customers/customers.module';
+import { DashboardModule } from './dashboard/dashboard.module';
+import { DatabaseModule } from './database/database.module';
+import { DatabaseService } from './database/database.service';
+import { IdentityModule, Public } from './identity/identity.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { PricingModule } from './pricing/pricing.module';
+import { PurchasesModule } from './purchases/purchases.module';
+import { ReturnsModule } from './returns/returns.module';
+import { SalesModule } from './sales/sales.module';
+import { SuppliersModule } from './suppliers/suppliers.module';
+import { TenantsModule } from './tenants/tenants.module';
+
+@Controller('actuator')
+export class HealthController {
+  constructor(private readonly database: DatabaseService) {}
+
+  @Public()
+  @Get('health')
+  async health() {
+    await this.database.pool.query('SELECT 1');
+    return { status: 'UP', service: 'kommex-api' };
+  }
+}
+
+@Module({
+  imports: [
+    DatabaseModule,
+    AuditModule,
+    IdentityModule,
+    TenantsModule,
+    CustomersModule,
+    SuppliersModule,
+    CatalogModule,
+    InventoryModule,
+    SalesModule,
+    PurchasesModule,
+    PricingModule,
+    ReturnsModule,
+    DashboardModule,
+  ],
+  controllers: [HealthController],
+})
+export class AppModule {}

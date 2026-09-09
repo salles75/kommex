@@ -1,0 +1,92 @@
+@import 'tailwindcss';
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 8px 24px rgb(15 23 42 / 0.04);
+}
+
+:root {
+  color-scheme: light;
+  --background: #f4f6f8;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --foreground: #172033;
+  --muted: #667085;
+  --border: #dfe4ea;
+  --primary: #155eef;
+  --primary-hover: #004eeb;
+  --primary-soft: #eff4ff;
+  --danger: #d92d20;
+  --danger-soft: #fef3f2;
+  --success: #067647;
+  --success-soft: #ecfdf3;
+  --warning: #b54708;
+  --warning-soft: #fffaeb;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #0e1420;
+  --surface: #151d2b;
+  --surface-subtle: #1b2535;
+  --foreground: #f1f5f9;
+  --muted: #9ba8ba;
+  --border: #2a3546;
+  --primary: #6d9cff;
+  --primary-hover: #8aadff;
+  --primary-soft: #17284d;
+  --danger: #ff8b83;
+  --danger-soft: #3b1d20;
+  --success: #5fdaa2;
+  --success-soft: #123629;
+  --warning: #fdbb74;
+  --warning-soft: #3a2a16;
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  min-width: 320px;
+  background: var(--background);
+}
+
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+  text-rendering: optimizeLegibility;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  outline: none;
+}
+
+:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+
+::selection {
+  background: var(--primary);
+  color: white;
+}

@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Kommex",
+    "slug": "kommex-mobile",
+    "version": "0.1.0",
+    "orientation": "default",
+    "scheme": "kommex",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.kommex.mobile"
+    },
+    "android": {
+      "package": "com.kommex.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F766E"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "headers": {
+            "Cross-Origin-Embedder-Policy": "credentialless",
+            "Cross-Origin-Opener-Policy": "same-origin"
+          }
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": "Permita que o Kommex use o Face ID."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

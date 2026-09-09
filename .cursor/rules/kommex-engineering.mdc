@@ -1,0 +1,19 @@
+---
+description: Contrato de engenharia do Kommex — donos de domínio, tenancy, migrations e o que não reescrever
+alwaysApply: true
+---
+
+# Kommex — engenharia
+
+Leia o módulo, contratos e testes antes de alterar. Mudança mínima. Não reescrever o sistema.
+
+- API é a autoridade. UI não calcula preço, estoque, crédito, permissão nem confirmação.
+- Tenant é `organization_id` (ADR-0002). Nunca do body. Não criar `tenant_id`.
+- Identidade é JWT da API (ADR-0001). Sem Supabase Auth e sem `service_role` no cliente.
+- Estoque só via InventoryService / ledger. Sem movimento, sem mudança de saldo.
+- Pedido só via SalesService. Sem `UPDATE` livre de `status`.
+- Preço só via PricingService. Crédito só via CreditService. Fiscal só via FiscalService.
+- Dinheiro e quantidade: `numeric` / Decimal. Nunca float.
+- Schema: SQL novo em `apps/api/src/database/migrations/000N_*.sql` + `schema.ts`. Não editar migration aplicada (ADR-0006).
+- Ao alterar arquivo gordo (controller+service juntos), fatiar no mesmo PR.
+- Não apagar testes para passar o build. Dúvida de negócio: não inventar; registrar.

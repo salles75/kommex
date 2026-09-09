@@ -1,0 +1,41 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+config.env
+
+# Node / Next.js
+node_modules/
+**/node_modules/
+.pnpm-store/
+.next/
+**/.next/
+**/dist/
+out/
+coverage/
+*.tsbuildinfo
+
+# Runtime data
+*.log
+logs/
+backups/
+*.dump
+*.rdb
+postgres_data/
+
+# IDE and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local tooling
+tmp/
+temp/
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
+
+

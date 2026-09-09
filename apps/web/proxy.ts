@@ -1,0 +1,26 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+import { AUTH_COOKIE_NAME } from '@/lib/auth';
+
+export function proxy(request: NextRequest): NextResponse {
+  if (request.cookies.has(AUTH_COOKIE_NAME)) return NextResponse.next();
+
+  const loginUrl = new URL('/login', request.url);
+  loginUrl.searchParams.set('next', `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  return NextResponse.redirect(loginUrl);
+}
+
+export const config = {
+  matcher: [
+    '/dashboard/:path*',
+    '/clientes/:path*',
+    '/produtos/:path*',
+    '/fornecedores/:path*',
+    '/precos/:path*',
+    '/estoque/:path*',
+    '/compras/:path*',
+    '/vendas/:path*',
+    '/devolucoes/:path*',
+    '/auditoria/:path*',
+  ],
+};

@@ -1,0 +1,16 @@
+---
+description: Donos de mutação e invariantes de vendas, estoque, preço e crédito
+globs: apps/api/src/**/*.ts
+alwaysApply: false
+---
+
+# API — donos de domínio
+
+- Movimento e saldo: `inventory/` (`inventory.ledger.ts`, putaway, occupancy). Outro módulo pede operação ao serviço; não dá `UPDATE` em `stock_balances`.
+- Venda: `sales/` chama ledger (reserve / consume / release) e CreditService. Create/confirm/cancel são comandos, não PATCH genérico.
+- Compras: recebimento grava `RECEIPT` pelo ledger; NF-e XML cria rascunho, não baixa estoque sozinha.
+- Preço: `pricing/price-resolve.ts` é a conta. Tela só exibe.
+- Crédito: não comparar `credit_limit` no controller de vendas. Chamar CreditService.
+- Auditoria em preço, desconto, crédito, estoque, pedido e permissão.
+- Erros de domínio: códigos estáveis (`INSUFFICIENT_STOCK`, `CREDIT_BLOCKED`, …), não texto de UI.
+- Testes de concorrência quando a mudança toca reserva ou crédito.

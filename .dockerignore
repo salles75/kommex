@@ -1,0 +1,11 @@
+.git
+.github
+.cursor
+.env
+**/.env
+**/node_modules
+**/.next
+**/dist
+**/coverage
+apps/mobile
+docs
