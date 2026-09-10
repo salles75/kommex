@@ -1,14 +1,14 @@
 'use client';
 
-import { CheckCircle2, Clock3, Eye, Plus, Search, ShoppingCart, WalletCards } from 'lucide-react';
+import { CheckCircle2, Clock3, Eye, Plus, ShoppingCart, WalletCards } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
+import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { Input, Select } from '@/components/ui/fields';
 import { apiFetch, normalizeCustomers, normalizeOrders, normalizeWarehouses } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import type { OrderView } from '@/lib/types';
@@ -60,71 +60,63 @@ export default function SalesPage(): React.ReactNode {
   return (
     <StickyPageLayout
       header={
-        <>
-          <PageHeader
-            title="Vendas"
-            description="Acompanhe pedidos e confirme vendas separadamente."
-            actions={
-              <Link
-                href="/vendas/nova"
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
-              >
+        <PageHeader
+          title="Vendas"
+          actions={
+            <Button asChild>
+              <Link href="/vendas/nova">
                 <Plus className="size-4" />
                 Nova venda
               </Link>
-            }
-          />
-          {data?.length ? (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <SaleMetric label="Total de vendas" value={String(data.length)} icon={ShoppingCart} />
-              <SaleMetric
-                label="Aguardando confirmação"
-                value={String(drafts.length)}
-                icon={Clock3}
-                attention={drafts.length > 0}
-              />
-              <SaleMetric
-                label="Receita confirmada"
-                value={formatCurrency(confirmedTotal)}
-                icon={WalletCards}
-              />
-            </div>
-          ) : null}
-        </>
+            </Button>
+          }
+        />
       }
       toolbar={
-        <Card>
-          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="sale-search"
-                type="search"
-                className="pl-9"
-                placeholder="Buscar: número, cliente, depósito"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select
-              id="sale-status"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="w-36 shrink-0"
-            >
-              <option value="ALL">Todos</option>
-              <option value="DRAFT">Rascunho</option>
-              <option value="PENDING">Pendente</option>
-              <option value="CONFIRMED">Confirmada</option>
-              <option value="CANCELED">Cancelada</option>
-            </Select>
-            <p className="shrink-0 text-sm text-muted" aria-live="polite">
+        <ListToolbar
+          searchId="sale-search"
+          searchPlaceholder="Buscar: número, cliente, depósito"
+          searchValue={search}
+          onSearchChange={setSearch}
+          filters={[
+            {
+              id: 'sale-status',
+              value: status,
+              onChange: setStatus,
+              options: [
+                { value: 'ALL', label: 'Todos' },
+                { value: 'DRAFT', label: 'Rascunho' },
+                { value: 'PENDING', label: 'Pendente' },
+                { value: 'CONFIRMED', label: 'Confirmada' },
+                { value: 'CANCELED', label: 'Cancelada' },
+              ],
+            },
+          ]}
+          count={
+            <>
               {filtered.length} {filtered.length === 1 ? 'venda' : 'vendas'}
-            </p>
-          </div>
-        </Card>
+            </>
+          }
+        />
       }
     >
+      {data?.length ? (
+        <div className="grid gap-2 sm:grid-cols-3">
+          <SaleMetric label="Total de vendas" value={String(data.length)} icon={ShoppingCart} />
+          <SaleMetric
+            label="Aguardando confirmação"
+            value={String(drafts.length)}
+            icon={Clock3}
+            attention={drafts.length > 0}
+          />
+          <SaleMetric
+            label="Receita confirmada"
+            value={formatCurrency(confirmedTotal)}
+            icon={WalletCards}
+          />
+        </div>
+      ) : null}
+
       <Card>
         {loading ? <LoadingState label="Carregando vendas..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
@@ -184,14 +176,14 @@ export default function SalesPage(): React.ReactNode {
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[860px] text-left text-sm">
-                <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+                <thead className="sticky top-0 z-10 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
-                    <th className="px-5 py-3 font-semibold">Venda</th>
-                    <th className="px-5 py-3 font-semibold">Cliente</th>
-                    <th className="px-5 py-3 font-semibold">Depósito</th>
-                    <th className="px-5 py-3 font-semibold">Total</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
-                    <th className="px-5 py-3 text-right font-semibold">Ação</th>
+                    <th className="px-3 py-2 font-semibold">Venda</th>
+                    <th className="px-3 py-2 font-semibold">Cliente</th>
+                    <th className="px-3 py-2 font-semibold">Depósito</th>
+                    <th className="px-3 py-2 font-semibold">Total</th>
+                    <th className="px-3 py-2 font-semibold">Status</th>
+                    <th className="px-3 py-2 text-right font-semibold">Ação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -199,7 +191,7 @@ export default function SalesPage(): React.ReactNode {
                     const confirmable = ['DRAFT', 'PENDING'].includes(order.status.toUpperCase());
                     return (
                       <tr key={order.id} className="hover:bg-surface-subtle">
-                        <td className="px-5 py-4">
+                        <td className="px-3 py-2">
                           <Link
                             href={`/vendas/${order.id}`}
                             className="font-medium hover:text-primary"
@@ -208,7 +200,7 @@ export default function SalesPage(): React.ReactNode {
                           </Link>
                           <p className="mt-0.5 text-xs text-muted">{formatDate(order.createdAt)}</p>
                         </td>
-                        <td className="px-5 py-4">
+                        <td className="px-3 py-2">
                           <p className="font-medium">
                             {order.customerName ?? 'Cliente não informado'}
                           </p>
@@ -216,16 +208,16 @@ export default function SalesPage(): React.ReactNode {
                             {order.items.length} {order.items.length === 1 ? 'item' : 'itens'}
                           </p>
                         </td>
-                        <td className="px-5 py-4 text-muted">
+                        <td className="px-3 py-2 text-muted">
                           {order.warehouseName ?? order.warehouseId}
                         </td>
-                        <td className="px-5 py-4 font-semibold">{formatCurrency(order.total)}</td>
-                        <td className="px-5 py-4">
+                        <td className="px-3 py-2 font-semibold">{formatCurrency(order.total)}</td>
+                        <td className="px-3 py-2">
                           <Badge tone={statusTone(order.status)}>
                             {humanizeStatus(order.status)}
                           </Badge>
                         </td>
-                        <td className="px-5 py-4 text-right">
+                        <td className="px-3 py-2 text-right">
                           <div className="flex justify-end gap-1">
                             <Button variant="ghost" asChild className="min-h-9 px-2">
                               <Link
@@ -281,18 +273,14 @@ function SaleMetric({
   attention?: boolean;
 }): React.ReactNode {
   return (
-    <Card className="p-4">
-      <span
-        className={
-          attention
-            ? 'inline-flex rounded-lg bg-warning-soft p-2.5 text-warning'
-            : 'inline-flex rounded-lg bg-primary-soft p-2.5 text-primary'
-        }
-      >
-        <Icon className="size-5" />
-      </span>
-      <p className="mt-3 text-sm text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold">{value}</p>
+    <Card className="p-3">
+      <div className="flex items-center gap-2">
+        <span className={attention ? 'rounded-md p-1.5 text-warning' : 'rounded-md p-1.5 text-muted'}>
+          <Icon className="size-4" />
+        </span>
+        <p className="text-xs font-medium text-muted">{label}</p>
+      </div>
+      <p className="mt-2 text-xl font-semibold tracking-tight">{value}</p>
     </Card>
   );
 }

@@ -7,7 +7,6 @@ import {
   Boxes,
   PackageCheck,
   Plus,
-  Search,
   Warehouse,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -17,6 +16,7 @@ import { InventoryNav } from '@/components/layout/inventory-nav';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/fields';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
+import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import {
@@ -99,7 +99,6 @@ export default function InventoryPage(): React.ReactNode {
         <>
           <PageHeader
             title="Estoque"
-            description="Consulte saldos, reservas, endereços e o mínimo calculado pelas vendas."
             actions={
               <>
                 <Button variant="secondary" asChild>
@@ -122,83 +121,73 @@ export default function InventoryPage(): React.ReactNode {
             }
           />
           <InventoryNav />
-          {data?.stock.length ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <InventoryMetric
-                label="Saldo total"
-                value={formatNumber(totalQuantity)}
-                icon={Boxes}
-              />
-              <InventoryMetric
-                label="Reservado"
-                value={formatNumber(reservedQuantity)}
-                icon={PackageCheck}
-                attention={reservedQuantity > 0}
-              />
-              <InventoryMetric
-                label="Itens monitorados"
-                value={formatNumber(data.stock.length)}
-                icon={PackageCheck}
-              />
-              <InventoryMetric
-                label="Estoque baixo"
-                value={formatNumber(lowCount)}
-                icon={AlertTriangle}
-                attention={lowCount > 0}
-              />
-              <InventoryMetric
-                label="Depósitos"
-                value={formatNumber(warehouses.length)}
-                icon={Warehouse}
-              />
-            </div>
-          ) : null}
         </>
       }
       toolbar={
-        <Card>
-          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="stock-search"
-                type="search"
-                className="pl-9"
-                placeholder="Buscar: nome ou SKU"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select
-              id="stock-warehouse"
-              value={warehouseFilter}
-              onChange={(event) => setWarehouseFilter(event.target.value)}
-              className="w-40 shrink-0"
-            >
-              <option value="ALL">Todos os depósitos</option>
-              {warehouses.map((warehouse) => (
-                <option key={warehouse.id} value={warehouse.id}>
-                  {warehouse.name}
-                </option>
-              ))}
-            </Select>
-            <Select
-              id="stock-situation"
-              value={situation}
-              onChange={(event) => setSituation(event.target.value)}
-              className="w-32 shrink-0"
-            >
-              <option value="ALL">Todas</option>
-              <option value="REGULAR">Regular</option>
-              <option value="LOW">Estoque baixo</option>
-            </Select>
-            <p className="shrink-0 text-sm text-muted" aria-live="polite">
+        <ListToolbar
+          searchId="stock-search"
+          searchPlaceholder="Buscar: nome ou SKU"
+          searchValue={search}
+          onSearchChange={setSearch}
+          filters={[
+            {
+              id: 'stock-warehouse',
+              value: warehouseFilter,
+              onChange: setWarehouseFilter,
+              className: 'w-40 shrink-0',
+              options: [
+                { value: 'ALL', label: 'Todos os depósitos' },
+                ...warehouses.map((w) => ({ value: w.id, label: w.name })),
+              ],
+            },
+            {
+              id: 'stock-situation',
+              value: situation,
+              onChange: setSituation,
+              className: 'w-32 shrink-0',
+              options: [
+                { value: 'ALL', label: 'Todas' },
+                { value: 'REGULAR', label: 'Regular' },
+                { value: 'LOW', label: 'Estoque baixo' },
+              ],
+            },
+          ]}
+          count={
+            <>
               {filtered.length} {filtered.length === 1 ? 'saldo' : 'saldos'}
-            </p>
-          </div>
-        </Card>
+            </>
+          }
+        />
       }
     >
+      {data?.stock.length ? (
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+          <InventoryMetric label="Saldo total" value={formatNumber(totalQuantity)} icon={Boxes} />
+          <InventoryMetric
+            label="Reservado"
+            value={formatNumber(reservedQuantity)}
+            icon={PackageCheck}
+            attention={reservedQuantity > 0}
+          />
+          <InventoryMetric
+            label="Itens monitorados"
+            value={formatNumber(data.stock.length)}
+            icon={PackageCheck}
+          />
+          <InventoryMetric
+            label="Estoque baixo"
+            value={formatNumber(lowCount)}
+            icon={AlertTriangle}
+            attention={lowCount > 0}
+          />
+          <InventoryMetric
+            label="Depósitos"
+            value={formatNumber(warehouses.length)}
+            icon={Warehouse}
+          />
+        </div>
+      ) : null}
+
       <Card>
         {loading ? <LoadingState label="Carregando estoque..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
@@ -265,16 +254,16 @@ export default function InventoryPage(): React.ReactNode {
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[720px] text-left text-sm">
-                <thead className="bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+                <thead className="sticky top-0 z-10 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
-                    <th className="px-5 py-3 font-semibold">Produto</th>
-                    <th className="px-5 py-3 font-semibold">Depósito</th>
-                    <th className="px-5 py-3 font-semibold">Local</th>
-                    <th className="px-5 py-3 text-right font-semibold">Físico</th>
-                    <th className="px-5 py-3 text-right font-semibold">Reservado</th>
-                    <th className="px-5 py-3 text-right font-semibold">Disponível</th>
-                    <th className="px-5 py-3 text-right font-semibold">Mínimo</th>
-                    <th className="px-5 py-3 font-semibold">Situação</th>
+                    <th className="px-3 py-2 font-semibold">Produto</th>
+                    <th className="px-3 py-2 font-semibold">Depósito</th>
+                    <th className="px-3 py-2 font-semibold">Local</th>
+                    <th className="px-3 py-2 text-right font-semibold">Físico</th>
+                    <th className="px-3 py-2 text-right font-semibold">Reservado</th>
+                    <th className="px-3 py-2 text-right font-semibold">Disponível</th>
+                    <th className="px-3 py-2 text-right font-semibold">Mínimo</th>
+                    <th className="px-3 py-2 font-semibold">Situação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -283,39 +272,39 @@ export default function InventoryPage(): React.ReactNode {
                       item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
                     return (
                       <tr key={item.id} className="hover:bg-surface-subtle">
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-3">
-                            <span className="rounded-lg bg-primary-soft p-2 text-primary">
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-md p-1.5 text-muted">
                               <Boxes className="size-4" />
                             </span>
                             <div>
                               <p className="font-medium">{item.productName}</p>
-                              <p className="text-muted">{item.sku ?? 'SKU não informado'}</p>
+                              <p className="text-xs text-muted">{item.sku ?? 'SKU não informado'}</p>
                             </div>
                           </div>
                         </td>
-                        <td className="px-5 py-4 text-muted">{item.warehouseName}</td>
-                        <td className="px-5 py-4 text-muted">
+                        <td className="px-3 py-2 text-muted">{item.warehouseName}</td>
+                        <td className="px-3 py-2 text-muted">
                           {item.locationCode
                             ? `${item.locationCode}${item.locationName ? ` · ${item.locationName}` : ''}`
                             : 'Sem endereço'}
                         </td>
-                        <td className="px-5 py-4 text-right font-semibold tabular-nums">
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
                           {formatNumber(item.quantity)}
                         </td>
-                        <td className="px-5 py-4 text-right tabular-nums text-muted">
+                        <td className="px-3 py-2 text-right tabular-nums text-muted">
                           {formatNumber(item.reservedQuantity)}
                         </td>
-                        <td className="px-5 py-4 text-right font-semibold tabular-nums">
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
                           {formatNumber(item.availableQuantity)}
                         </td>
-                        <td className="px-5 py-4 text-right tabular-nums text-muted">
+                        <td className="px-3 py-2 text-right tabular-nums text-muted">
                           {formatNumber(item.minimumQuantity)}
                           {item.minimumStockSource === 'AUTOMATIC' ? (
                             <span className="mt-1 block text-xs">auto</span>
                           ) : null}
                         </td>
-                        <td className="px-5 py-4">
+                        <td className="px-3 py-2">
                           <Badge tone={low ? 'warning' : 'success'}>
                             {low ? 'Estoque baixo' : 'Regular'}
                           </Badge>
@@ -358,18 +347,14 @@ function InventoryMetric({
   attention?: boolean;
 }): React.ReactNode {
   return (
-    <Card className="p-4">
-      <span
-        className={
-          attention
-            ? 'inline-flex rounded-lg bg-warning-soft p-2.5 text-warning'
-            : 'inline-flex rounded-lg bg-primary-soft p-2.5 text-primary'
-        }
-      >
-        <Icon className="size-5" />
-      </span>
-      <p className="mt-3 text-sm text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold">{value}</p>
+    <Card className="p-3">
+      <div className="flex items-center gap-2">
+        <span className={attention ? 'rounded-md p-1.5 text-warning' : 'rounded-md p-1.5 text-muted'}>
+          <Icon className="size-4" />
+        </span>
+        <p className="text-xs font-medium text-muted">{label}</p>
+      </div>
+      <p className="mt-2 text-xl font-semibold tracking-tight">{value}</p>
     </Card>
   );
 }
