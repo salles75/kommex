@@ -475,6 +475,39 @@ export class WmsService {
         );
       }
 
+      const items = await tx
+        .select({
+          pickedQuantity: pickingTaskItems.pickedQuantity,
+          trackStock: products.trackStock,
+        })
+        .from(pickingTaskItems)
+        .innerJoin(
+          products,
+          and(
+            eq(products.organizationId, pickingTaskItems.organizationId),
+            eq(products.id, pickingTaskItems.productId),
+          ),
+        )
+        .where(
+          and(
+            eq(pickingTaskItems.organizationId, principal.organizationId),
+            eq(pickingTaskItems.pickingTaskId, taskId),
+          ),
+        );
+
+      const hasAnyPicked = items.some(
+        (item) => item.trackStock && toDecimal(item.pickedQuantity).greaterThan(0),
+      );
+
+      if (!hasAnyPicked) {
+        throw new DomainError(
+          'Cannot complete picking without scanning any items',
+          HttpStatus.CONFLICT,
+          'https://kommex.local/problems/nothing-picked',
+          'NOTHING_PICKED',
+        );
+      }
+
       await tx
         .update(pickingTasks)
         .set({
@@ -639,6 +672,7 @@ export class WmsService {
       const items = await tx
         .select({
           productId: pickingTaskItems.productId,
+          productName: products.name,
           pickedQuantity: pickingTaskItems.pickedQuantity,
           trackStock: products.trackStock,
         })
@@ -656,6 +690,20 @@ export class WmsService {
             eq(pickingTaskItems.pickingTaskId, input.pickingTaskId),
           ),
         );
+
+      // Validar que todos os itens tracked foram separados
+      const unpickedItems = items.filter(
+        (item) => item.trackStock && toDecimal(item.pickedQuantity).lessThanOrEqualTo(0),
+      );
+
+      if (unpickedItems.length > 0) {
+        throw new DomainError(
+          'Cannot ship without picking tracked items',
+          HttpStatus.CONFLICT,
+          'https://kommex.local/problems/nothing-picked',
+          'NOTHING_PICKED',
+        );
+      }
 
       for (const item of items) {
         if (!item.trackStock) continue;

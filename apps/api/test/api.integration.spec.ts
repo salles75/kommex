@@ -11,6 +11,7 @@ import {
   inventoryMovements,
   organizationMemberships,
   organizations,
+  pickingTasks,
   products,
   purchaseOrders,
   stockBalances,
@@ -2439,6 +2440,175 @@ describe('Kommex API integration', () => {
       });
       expect(Number(balance!.quantity)).toBe(75);
       expect(Number(balance!.reservedQuantity)).toBe(0);
+    });
+
+    it('blocks complete without any picked items', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: `WMS-NOPICK-${Date.now()}`,
+          barcode: `777${Date.now()}`,
+          name: 'No Pick Test Product',
+          price: '45.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 50,
+          reason: 'Initial stock',
+          idempotencyKey: `nopick-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 10 }],
+          idempotencyKey: `nopick-order-${Date.now()}`,
+        },
+      });
+      const order = orderResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+
+      const tasksResponse = await app.inject({
+        method: 'GET',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      const task = tasksResponse
+        .json()
+        .find((t: { salesOrderId: string }) => t.salesOrderId === order.id);
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      const completeResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      expect(completeResponse.statusCode).toBe(409);
+      expect(completeResponse.json().code).toBe('NOTHING_PICKED');
+    });
+
+    it('blocks shipment without picked items', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: `WMS-NOSHIP-${Date.now()}`,
+          barcode: `766${Date.now()}`,
+          name: 'No Ship Test Product',
+          price: '55.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 50,
+          reason: 'Initial stock',
+          idempotencyKey: `noship-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 10 }],
+          idempotencyKey: `noship-order-${Date.now()}`,
+        },
+      });
+      const order = orderResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+
+      const tasksResponse = await app.inject({
+        method: 'GET',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      const task = tasksResponse
+        .json()
+        .find((t: { salesOrderId: string }) => t.salesOrderId === order.id);
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      // Forçar status COMPLETED sem separar itens (bypass da validação normal)
+      await db
+        .update(pickingTasks)
+        .set({ status: 'COMPLETED', completedAt: new Date() })
+        .where(eq(pickingTasks.id, task.id));
+
+      const shipmentResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/shipments',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          pickingTaskId: task.id,
+          trackingCode: `NOSHIP-${Date.now()}`,
+          carrierName: 'Test Carrier',
+          idempotencyKey: `noship-${Date.now()}`,
+        },
+      });
+
+      expect(shipmentResponse.statusCode).toBe(409);
+      expect(shipmentResponse.json().code).toBe('NOTHING_PICKED');
     });
   });
 });

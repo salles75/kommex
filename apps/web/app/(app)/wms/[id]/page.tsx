@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, CheckCircle, Package, Truck, XCircle } from 'lucide-react';
+import { ArrowLeft, Barcode, CheckCircle, Package, Truck, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { use, useCallback, useState } from 'react';
 
@@ -16,6 +16,7 @@ type PickingTaskItem = {
   productId: string;
   productName: string;
   sku: string | null;
+  ean: string | null;
   requestedQuantity: number;
   pickedQuantity: number;
 };
@@ -34,14 +35,6 @@ type PickingTask = {
   items: PickingTaskItem[];
 };
 
-type Shipment = {
-  id: string;
-  number: string;
-  shippedAt: string;
-  trackingCode: string | null;
-  carrierName: string | null;
-};
-
 type SalesOrder = {
   status: string;
 };
@@ -54,24 +47,102 @@ export default function WmsTaskDetailPage({
   const resolvedParams = use(params);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [scanCode, setScanCode] = useState('');
+  const [scanQuantity, setScanQuantity] = useState('1');
 
   const loader = useCallback(async () => {
-    const [taskResponse, shipmentsResponse, orderResponse] = await Promise.all([
-      apiFetch(`wms/picking-tasks/${resolvedParams.id}`),
-      apiFetch(`wms/shipments?pickingTaskId=${resolvedParams.id}`).catch(() => []),
-      apiFetch(`wms/picking-tasks/${resolvedParams.id}`).then(async (task: any) => {
-        return apiFetch(`sales/orders/${task.salesOrderId}`);
-      }).catch(() => null),
-    ]);
+    const taskResponse = await apiFetch(`wms/picking-tasks/${resolvedParams.id}`);
+    const task = taskResponse as PickingTask;
+    const orderResponse = await apiFetch(`sales/orders/${task.salesOrderId}`).catch(() => null);
     
     return {
-      task: taskResponse as PickingTask,
-      shipments: (Array.isArray(shipmentsResponse) ? shipmentsResponse : []) as Shipment[],
+      task,
       order: orderResponse as SalesOrder | null,
     };
   }, [resolvedParams.id]);
 
   const { data, error, loading, reload } = useResource(loader);
+
+  const handleScan = useCallback(
+    async (productId: string, code: string, quantity: number) => {
+      setActionLoading(true);
+      setActionError(null);
+      try {
+        await apiFetch(`wms/picking-tasks/${resolvedParams.id}/scan`, {
+          method: 'POST',
+          body: JSON.stringify({
+            productId,
+            scannedCode: code,
+            quantity,
+          }),
+        });
+        setScanCode('');
+        setScanQuantity('1');
+        await reload();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Erro ao escanear item';
+        setActionError(
+          message.includes('SCAN_MISMATCH')
+            ? 'Código bipado não corresponde ao SKU/EAN do produto'
+            : message,
+        );
+      } finally {
+        setActionLoading(false);
+      }
+    },
+    [resolvedParams.id, reload],
+  );
+
+  const handleManualScan = useCallback(async () => {
+    if (!data || !scanCode.trim()) {
+      setActionError('Digite um código para bipar');
+      return;
+    }
+
+    const qty = Number(scanQuantity);
+    if (isNaN(qty) || qty <= 0) {
+      setActionError('Quantidade inválida');
+      return;
+    }
+
+    const matchedItem = data.task.items.find(
+      (item) => item.sku === scanCode.trim() || item.ean === scanCode.trim(),
+    );
+
+    if (!matchedItem) {
+      setActionError('Código não encontrado nos itens da tarefa');
+      return;
+    }
+
+    await handleScan(matchedItem.productId, scanCode.trim(), qty);
+  }, [data, scanCode, scanQuantity, handleScan]);
+
+  const handlePickRemaining = useCallback(async () => {
+    if (!data) return;
+
+    setActionLoading(true);
+    setActionError(null);
+    try {
+      for (const item of data.task.items) {
+        const remaining = item.requestedQuantity - item.pickedQuantity;
+        if (remaining > 0 && item.sku) {
+          await apiFetch(`wms/picking-tasks/${resolvedParams.id}/scan`, {
+            method: 'POST',
+            body: JSON.stringify({
+              productId: item.productId,
+              scannedCode: item.sku,
+              quantity: remaining,
+            }),
+          });
+        }
+      }
+      await reload();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Erro ao separar restante');
+    } finally {
+      setActionLoading(false);
+    }
+  }, [data, resolvedParams.id, reload]);
 
   const handleAction = useCallback(
     async (action: 'start' | 'complete' | 'ship') => {
@@ -101,7 +172,12 @@ export default function WmsTaskDetailPage({
         }
         await reload();
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Erro ao executar ação');
+        const message = err instanceof Error ? err.message : 'Erro ao executar ação';
+        setActionError(
+          message.includes('NOTHING_PICKED')
+            ? 'Separe ao menos 1 item antes de concluir ou expedir'
+            : message,
+        );
       } finally {
         setActionLoading(false);
       }
@@ -113,8 +189,8 @@ export default function WmsTaskDetailPage({
   if (error) return <ErrorState message={error} />;
   if (!data) return <ErrorState message="Tarefa não encontrada" />;
 
-  const { task, shipments, order } = data;
-  const hasShipment = shipments.length > 0 || order?.status === 'SHIPPED';
+  const { task, order } = data;
+  const isShipped = order?.status === 'SHIPPED';
 
   return (
     <div className="space-y-6">
@@ -134,7 +210,7 @@ export default function WmsTaskDetailPage({
 
       {actionError && <InlineAlert tone="danger">{actionError}</InlineAlert>}
 
-      {hasShipment && shipments[0] && (
+      {isShipped && (
         <Card>
           <div className="p-4 sm:p-5">
             <div className="flex items-center gap-3">
@@ -142,10 +218,8 @@ export default function WmsTaskDetailPage({
                 <Truck className="size-5" />
               </div>
               <div className="flex-1">
-                <div className="font-semibold">Expedição {shipments[0].number}</div>
-                <div className="text-sm text-muted">
-                  {shipments[0].trackingCode ? `Rastreio: ${shipments[0].trackingCode}` : 'Expedida'} em {formatDate(shipments[0].shippedAt)}
-                </div>
+                <div className="font-semibold">Pedido Expedido</div>
+                <div className="text-sm text-muted">A ordem de venda foi expedida com sucesso</div>
               </div>
             </div>
           </div>
@@ -206,6 +280,9 @@ export default function WmsTaskDetailPage({
                 <tr key={item.id}>
                   <td className="px-4 py-3 sm:px-5">
                     <div className="font-medium">{item.productName}</div>
+                    {item.ean && (
+                      <div className="text-sm text-muted">EAN: {item.ean}</div>
+                    )}
                   </td>
                   <td className="px-4 py-3 sm:px-5">{item.sku ?? '-'}</td>
                   <td className="px-4 py-3 sm:px-5">{item.requestedQuantity}</td>
@@ -226,6 +303,67 @@ export default function WmsTaskDetailPage({
         </div>
       </Card>
 
+      {task.status === 'IN_PROGRESS' && (
+        <Card>
+          <div className="border-b p-4 sm:p-5">
+            <h2 className="text-lg font-semibold">Bipagem</h2>
+          </div>
+          <div className="space-y-4 p-4 sm:p-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="scanCode" className="mb-2 block text-sm font-medium">
+                  Código (SKU ou EAN)
+                </label>
+                <input
+                  id="scanCode"
+                  type="text"
+                  value={scanCode}
+                  onChange={(e) => setScanCode(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleManualScan();
+                    }
+                  }}
+                  placeholder="Digite ou escaneie o código"
+                  disabled={actionLoading}
+                  className="w-full rounded-lg border px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label htmlFor="scanQuantity" className="mb-2 block text-sm font-medium">
+                  Quantidade
+                </label>
+                <input
+                  id="scanQuantity"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={scanQuantity}
+                  onChange={(e) => setScanQuantity(e.target.value)}
+                  disabled={actionLoading}
+                  className="w-full rounded-lg border px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={handleManualScan} disabled={actionLoading || !scanCode.trim()}>
+                <Barcode className="size-4" />
+                Bipar Item
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={handlePickRemaining}
+                disabled={actionLoading}
+              >
+                <Package className="size-4" />
+                Separar Restante
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <Card>
         <div className="p-4 sm:p-5">
           <h2 className="mb-4 text-lg font-semibold">Ações</h2>
@@ -242,7 +380,7 @@ export default function WmsTaskDetailPage({
                 Concluir Separação
               </Button>
             )}
-            {task.status === 'COMPLETED' && !hasShipment && (
+            {task.status === 'COMPLETED' && !isShipped && (
               <Button onClick={() => handleAction('ship')} disabled={actionLoading}>
                 <Truck className="size-4" />
                 Criar Expedição
