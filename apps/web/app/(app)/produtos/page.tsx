@@ -1,12 +1,12 @@
 'use client';
 
-import { ChevronRight, Package, Plus, Search } from 'lucide-react';
+import { ChevronRight, Package, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/fields';
+import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizeProducts } from '@/lib/api';
 import { formatCurrency } from '@/lib/format';
@@ -47,7 +47,6 @@ export default function ProductsPage(): React.ReactNode {
       header={
         <PageHeader
           title="Produtos"
-          description="Gerencie produtos, serviços, preços e regras de estoque."
           actions={
             <Button asChild>
               <Link href="/produtos/novo">
@@ -59,44 +58,39 @@ export default function ProductsPage(): React.ReactNode {
         />
       }
       toolbar={
-        <Card>
-          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="product-search"
-                type="search"
-                className="pl-9"
-                placeholder="Buscar: nome, código, SKU, código de barras"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select
-              id="product-kind-filter"
-              value={kind}
-              onChange={(event) => setKind(event.target.value)}
-              className="w-36 shrink-0"
-            >
-              <option value="ALL">Todos os tipos</option>
-              <option value="PRODUCT">Produtos</option>
-              <option value="SERVICE">Serviços</option>
-            </Select>
-            <Select
-              id="product-status-filter"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="w-36 shrink-0"
-            >
-              <option value="ALL">Todos os status</option>
-              <option value="ACTIVE">Ativos</option>
-              <option value="INACTIVE">Inativos</option>
-            </Select>
-            <p className="shrink-0 text-sm text-muted" aria-live="polite">
+        <ListToolbar
+          searchId="product-search"
+          searchPlaceholder="Buscar: nome, código, SKU, EAN"
+          searchValue={search}
+          onSearchChange={setSearch}
+          filters={[
+            {
+              id: 'product-kind-filter',
+              value: kind,
+              onChange: setKind,
+              options: [
+                { value: 'ALL', label: 'Todos os tipos' },
+                { value: 'PRODUCT', label: 'Produtos' },
+                { value: 'SERVICE', label: 'Serviços' },
+              ],
+            },
+            {
+              id: 'product-status-filter',
+              value: status,
+              onChange: setStatus,
+              options: [
+                { value: 'ALL', label: 'Todos os status' },
+                { value: 'ACTIVE', label: 'Ativos' },
+                { value: 'INACTIVE', label: 'Inativos' },
+              ],
+            },
+          ]}
+          count={
+            <span aria-live="polite">
               {filtered.length} {filtered.length === 1 ? 'item' : 'itens'}
-            </p>
-          </div>
-        </Card>
+            </span>
+          }
+        />
       }
     >
       <Card>
@@ -153,20 +147,20 @@ export default function ProductsPage(): React.ReactNode {
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
-                    <th className="px-5 py-3 font-semibold">Produto</th>
-                    <th className="px-5 py-3 font-semibold">Código</th>
-                    <th className="px-5 py-3 font-semibold">Tipo</th>
-                    <th className="px-5 py-3 font-semibold">Categoria/marca</th>
-                    <th className="px-5 py-3 font-semibold">Unidade</th>
-                    <th className="px-5 py-3 text-right font-semibold">Preço</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
-                    <th className="px-5 py-3 text-right font-semibold">Ações</th>
+                    <th className="px-3 py-2 font-semibold">Produto</th>
+                    <th className="px-3 py-2 font-semibold">Código</th>
+                    <th className="px-3 py-2 font-semibold">Tipo</th>
+                    <th className="px-3 py-2 font-semibold">Categoria/marca</th>
+                    <th className="px-3 py-2 font-semibold">Unidade</th>
+                    <th className="px-3 py-2 text-right font-semibold">Preço</th>
+                    <th className="px-3 py-2 font-semibold">Status</th>
+                    <th className="px-3 py-2 text-right font-semibold">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {filtered.map((product) => (
                     <tr key={product.id} className="hover:bg-surface-subtle">
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         <Link
                           href={`/produtos/${product.id}`}
                           className="font-semibold hover:text-primary"
@@ -178,26 +172,26 @@ export default function ProductsPage(): React.ReactNode {
                           {product.barcode ? ` · ${product.barcode}` : ''}
                         </p>
                       </td>
-                      <td className="px-5 py-4 font-mono text-sm">
+                      <td className="px-3 py-2 font-mono text-sm">
                         {product.sku ?? product.code ?? '—'}
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         {product.kind === 'SERVICE' ? 'Serviço' : 'Produto'}
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         <p>{product.category ?? 'Sem categoria'}</p>
                         <p className="text-muted">{product.brand ?? 'Marca não informada'}</p>
                       </td>
-                      <td className="px-5 py-4">{product.unit}</td>
-                      <td className="px-5 py-4 text-right font-semibold">
+                      <td className="px-3 py-2">{product.unit}</td>
+                      <td className="px-3 py-2 text-right font-semibold">
                         {formatCurrency(product.price)}
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         <Badge tone={product.active ? 'success' : 'neutral'}>
                           {product.active ? 'Ativo' : 'Inativo'}
                         </Badge>
                       </td>
-                      <td className="px-5 py-4 text-right">
+                      <td className="px-3 py-2 text-right">
                         <Button variant="ghost" asChild className="min-h-9 px-3">
                           <Link
                             href={`/produtos/${product.id}`}

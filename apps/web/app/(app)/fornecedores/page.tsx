@@ -1,12 +1,12 @@
 'use client';
 
-import { Building2, ChevronRight, Plus, Search } from 'lucide-react';
+import { Building2, ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/fields';
+import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizeSuppliers } from '@/lib/api';
 import type { SupplierView } from '@/lib/types';
@@ -53,48 +53,40 @@ export default function SuppliersPage(): React.ReactNode {
         />
       }
       toolbar={
-        <Card>
-          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1 max-w-md">
-              <Search
-                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
-                aria-hidden="true"
-              />
-              <Input
-                id="supplier-search"
-                type="search"
-                className="pl-9"
-                placeholder="Buscar: nome, código, documento, e-mail"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select
-              id="supplier-kind-filter"
-              value={kind}
-              onChange={(event) => setKind(event.target.value)}
-              className="w-36 shrink-0"
-            >
-              <option value="ALL">Todos os tipos</option>
-              <option value="PERSON">Pessoa física</option>
-              <option value="COMPANY">Pessoa jurídica</option>
-            </Select>
-            <Select
-              id="supplier-status-filter"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="w-36 shrink-0"
-            >
-              <option value="ALL">Todos os status</option>
-              <option value="ACTIVE">Ativos</option>
-              <option value="INACTIVE">Inativos</option>
-              <option value="BLOCKED">Bloqueados</option>
-            </Select>
-            <p className="shrink-0 text-sm text-muted" aria-live="polite">
+        <ListToolbar
+          searchId="supplier-search"
+          searchPlaceholder="Buscar: nome, código, documento, e-mail"
+          searchValue={search}
+          onSearchChange={setSearch}
+          filters={[
+            {
+              id: 'supplier-kind-filter',
+              value: kind,
+              onChange: setKind,
+              options: [
+                { value: 'ALL', label: 'Todos os tipos' },
+                { value: 'PERSON', label: 'Pessoa física' },
+                { value: 'COMPANY', label: 'Pessoa jurídica' },
+              ],
+            },
+            {
+              id: 'supplier-status-filter',
+              value: status,
+              onChange: setStatus,
+              options: [
+                { value: 'ALL', label: 'Todos os status' },
+                { value: 'ACTIVE', label: 'Ativos' },
+                { value: 'INACTIVE', label: 'Inativos' },
+                { value: 'BLOCKED', label: 'Bloqueados' },
+              ],
+            },
+          ]}
+          count={
+            <span aria-live="polite">
               {filtered.length} {filtered.length === 1 ? 'fornecedor' : 'fornecedores'}
-            </p>
-          </div>
-        </Card>
+            </span>
+          }
+        />
       }
     >
       <Card>
@@ -152,18 +144,18 @@ export default function SuppliersPage(): React.ReactNode {
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
-                    <th className="px-5 py-3 font-semibold">Fornecedor</th>
-                    <th className="px-5 py-3 font-semibold">Tipo/documento</th>
-                    <th className="px-5 py-3 font-semibold">Contato</th>
-                    <th className="px-5 py-3 font-semibold">Localidade</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
-                    <th className="px-5 py-3 text-right font-semibold">Ação</th>
+                    <th className="px-3 py-2 font-semibold">Fornecedor</th>
+                    <th className="px-3 py-2 font-semibold">Tipo/documento</th>
+                    <th className="px-3 py-2 font-semibold">Contato</th>
+                    <th className="px-3 py-2 font-semibold">Localidade</th>
+                    <th className="px-3 py-2 font-semibold">Status</th>
+                    <th className="px-3 py-2 text-right font-semibold">Ação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {filtered.map((supplier) => (
                     <tr key={supplier.id} className="hover:bg-surface-subtle">
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         <Link
                           href={`/fornecedores/${encodeURIComponent(supplier.id)}`}
                           className="font-semibold hover:text-primary"
@@ -174,24 +166,24 @@ export default function SuppliersPage(): React.ReactNode {
                           {supplier.tradeName || supplier.code || 'Sem nome fantasia'}
                         </p>
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         <p>{supplier.kind === 'COMPANY' ? 'Pessoa jurídica' : 'Pessoa física'}</p>
                         <p className="text-muted">{supplier.document ?? 'Não informado'}</p>
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         <p>{supplier.email ?? 'E-mail não informado'}</p>
                         <p className="text-muted">
                           {supplier.mobile ?? supplier.phone ?? 'Telefone não informado'}
                         </p>
                       </td>
-                      <td className="px-5 py-4 text-muted">
+                      <td className="px-3 py-2 text-muted">
                         {[supplier.city, supplier.state].filter(Boolean).join(' / ') ||
                           'Não informada'}
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         <SupplierStatusBadge supplier={supplier} />
                       </td>
-                      <td className="px-5 py-4 text-right">
+                      <td className="px-3 py-2 text-right">
                         <Button variant="ghost" asChild className="min-h-9 px-3">
                           <Link
                             href={`/fornecedores/${encodeURIComponent(supplier.id)}`}
