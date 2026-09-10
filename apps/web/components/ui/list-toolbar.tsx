@@ -32,7 +32,7 @@ export function ListToolbar({
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2 p-2 sm:p-2.5 md:flex-nowrap">
-        <div className="relative min-w-0 flex-1 min-w-[12rem] max-w-sm">
+        <div className="relative min-w-0 flex-1 basis-[12rem] max-w-sm">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <Input
             id={searchId}
