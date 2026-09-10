@@ -9,7 +9,7 @@ import {
 } from './common';
 
 // Picking task status
-export const pickingTaskStatusSchema = z.enum(['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELED']);
+export const pickingTaskStatusSchema = z.enum(['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CHECKED', 'CANCELED']);
 export type PickingTaskStatus = z.infer<typeof pickingTaskStatusSchema>;
 
 // Create picking task request
@@ -34,6 +34,7 @@ export const pickingTaskItemSchema = z.object({
   locationCode: z.string().nullable().optional(),
   requestedQuantity: z.number().positive(),
   pickedQuantity: z.number().nonnegative(),
+  checkedQuantity: z.number().nonnegative(),
 });
 export type PickingTaskItem = z.infer<typeof pickingTaskItemSchema>;
 
@@ -51,6 +52,7 @@ export const pickingTaskSchema = z.object({
   assignedAt: timestampSchema.nullable(),
   startedAt: timestampSchema.nullable(),
   completedAt: timestampSchema.nullable(),
+  checkedAt: timestampSchema.nullable(),
   canceledAt: timestampSchema.nullable(),
   notes: z.string().nullable(),
   createdBy: uuidSchema,
@@ -82,6 +84,24 @@ export const completePickingTaskRequestSchema = z
   })
   .strict();
 export type CompletePickingTaskRequest = z.infer<typeof completePickingTaskRequestSchema>;
+
+// Scan and check item request (conference/packing check)
+export const scanAndCheckItemRequestSchema = z
+  .object({
+    productId: uuidSchema,
+    scannedCode: z.string().trim().min(1).max(100),
+    quantity: decimalInputSchema.positive(),
+  })
+  .strict();
+export type ScanAndCheckItemRequest = z.infer<typeof scanAndCheckItemRequestSchema>;
+
+// Complete check request (finish conference)
+export const completeCheckRequestSchema = z
+  .object({
+    notes: optionalNullableString(z.string().trim().min(1).max(5000)),
+  })
+  .strict();
+export type CompleteCheckRequest = z.infer<typeof completeCheckRequestSchema>;
 
 // Cancel picking task request
 export const cancelPickingTaskRequestSchema = z

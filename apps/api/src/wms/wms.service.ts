@@ -3,9 +3,11 @@ import Decimal from 'decimal.js';
 import { and, eq, sql } from 'drizzle-orm';
 import {
   CancelPickingTaskRequest,
+  CompleteCheckRequest,
   CompletePickingTaskRequest,
   CreatePickingTaskRequest,
   CreateShipmentRequest,
+  ScanAndCheckItemRequest,
   ScanAndPickItemRequest,
 } from '@kommex/contracts';
 import { AuditService } from '../audit/audit.module';
@@ -537,6 +539,218 @@ export class WmsService {
     });
   }
 
+  async scanAndCheck(
+    principal: AuthenticatedUser,
+    taskId: string,
+    input: ScanAndCheckItemRequest,
+  ) {
+    assertPermission(principal, 'wms.picking.execute');
+
+    return this.database.db.transaction(async (tx) => {
+      const task = await tx.query.pickingTasks.findFirst({
+        where: and(
+          eq(pickingTasks.organizationId, principal.organizationId),
+          eq(pickingTasks.id, taskId),
+        ),
+      });
+
+      if (!task) {
+        throw new DomainError('Picking task not found', HttpStatus.NOT_FOUND);
+      }
+
+      if (task.status !== 'COMPLETED') {
+        throw new DomainError(
+          'Only completed picking tasks can be checked',
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const product = await tx.query.products.findFirst({
+        where: and(
+          eq(products.organizationId, principal.organizationId),
+          eq(products.id, input.productId),
+        ),
+      });
+
+      if (!product) {
+        throw new DomainError('Product not found', HttpStatus.NOT_FOUND);
+      }
+
+      if (
+        product.sku !== input.scannedCode &&
+        product.barcode !== input.scannedCode
+      ) {
+        throw new DomainError(
+          'Scanned code does not match product SKU or barcode',
+          HttpStatus.CONFLICT,
+          undefined,
+          'SCAN_MISMATCH',
+        );
+      }
+
+      const item = await tx.query.pickingTaskItems.findFirst({
+        where: and(
+          eq(pickingTaskItems.organizationId, principal.organizationId),
+          eq(pickingTaskItems.pickingTaskId, taskId),
+          eq(pickingTaskItems.productId, input.productId),
+        ),
+      });
+
+      if (!item) {
+        throw new DomainError(
+          'Product is not part of this picking task',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      const newCheckedQuantity = toDecimal(item.checkedQuantity).plus(input.quantity);
+      const pickedQuantity = toDecimal(item.pickedQuantity);
+
+      // Allow up to 110% divergence (same as picking)
+      if (newCheckedQuantity.greaterThan(pickedQuantity.times(1.1))) {
+        throw new DomainError(
+          'Checked quantity exceeds 110% of picked quantity',
+          HttpStatus.CONFLICT,
+          undefined,
+          'EXCESSIVE_QUANTITY',
+        );
+      }
+
+      await tx
+        .update(pickingTaskItems)
+        .set({
+          checkedQuantity: newCheckedQuantity.toFixed(4),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(pickingTaskItems.organizationId, principal.organizationId),
+            eq(pickingTaskItems.id, item.id),
+          ),
+        );
+
+      return {
+        productId: input.productId,
+        checkedQuantity: Number(newCheckedQuantity),
+        pickedQuantity: Number(pickedQuantity),
+      };
+    });
+  }
+
+  async completeCheck(
+    principal: AuthenticatedUser,
+    taskId: string,
+    input: CompleteCheckRequest,
+  ) {
+    assertPermission(principal, 'wms.picking.execute');
+
+    return this.database.db.transaction(async (tx) => {
+      const locked = await tx.execute(sql`
+        select id from picking_tasks
+        where organization_id = ${principal.organizationId} and id = ${taskId}
+        for update
+      `);
+      if (locked.rowCount !== 1) {
+        throw new DomainError('Picking task not found', HttpStatus.NOT_FOUND);
+      }
+
+      const task = await tx.query.pickingTasks.findFirst({
+        where: and(
+          eq(pickingTasks.organizationId, principal.organizationId),
+          eq(pickingTasks.id, taskId),
+        ),
+      });
+
+      if (!task) {
+        throw new DomainError('Picking task not found', HttpStatus.NOT_FOUND);
+      }
+
+      if (task.status !== 'COMPLETED') {
+        throw new DomainError(
+          'Only completed picking tasks can be checked',
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const items = await tx
+        .select({
+          pickedQuantity: pickingTaskItems.pickedQuantity,
+          checkedQuantity: pickingTaskItems.checkedQuantity,
+          trackStock: products.trackStock,
+        })
+        .from(pickingTaskItems)
+        .innerJoin(
+          products,
+          and(
+            eq(products.organizationId, pickingTaskItems.organizationId),
+            eq(products.id, pickingTaskItems.productId),
+          ),
+        )
+        .where(
+          and(
+            eq(pickingTaskItems.organizationId, principal.organizationId),
+            eq(pickingTaskItems.pickingTaskId, taskId),
+          ),
+        );
+
+      // Validate all tracked items have been checked and match picked quantities
+      for (const item of items) {
+        if (!item.trackStock) continue;
+
+        const picked = toDecimal(item.pickedQuantity);
+        const checked = toDecimal(item.checkedQuantity);
+
+        if (checked.lessThanOrEqualTo(0)) {
+          throw new DomainError(
+            'All items must be checked before completing conference',
+            HttpStatus.CONFLICT,
+            'https://kommex.local/problems/nothing-checked',
+            'NOTHING_CHECKED',
+          );
+        }
+
+        // Check for shortage (checked < picked)
+        if (checked.lessThan(picked)) {
+          throw new DomainError(
+            'Conference shortage detected: checked quantity is less than picked',
+            HttpStatus.CONFLICT,
+            'https://kommex.local/problems/conference-shortage',
+            'CONFERENCE_SHORTAGE',
+          );
+        }
+
+        // Excess is allowed up to 110%, already validated in scanAndCheck
+      }
+
+      await tx
+        .update(pickingTasks)
+        .set({
+          status: 'CHECKED',
+          checkedAt: new Date(),
+          notes: input.notes || task.notes,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(pickingTasks.organizationId, principal.organizationId),
+            eq(pickingTasks.id, taskId),
+          ),
+        );
+
+      await tx.insert(auditEvents).values(
+        this.audit.event({
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'picking_task.checked',
+          entityType: 'picking_task',
+          entityId: taskId,
+        }),
+      );
+
+      return { success: true };
+    });
+  }
+
   async cancelPickingTask(
     principal: AuthenticatedUser,
     taskId: string,
@@ -649,9 +863,9 @@ export class WmsService {
         throw new DomainError('Picking task not found', HttpStatus.NOT_FOUND);
       }
 
-      if (task.status !== 'COMPLETED') {
+      if (task.status !== 'CHECKED') {
         throw new DomainError(
-          'Only completed picking tasks can be shipped',
+          'Only checked picking tasks can be shipped',
           HttpStatus.CONFLICT,
         );
       }
@@ -674,6 +888,7 @@ export class WmsService {
           productId: pickingTaskItems.productId,
           productName: products.name,
           pickedQuantity: pickingTaskItems.pickedQuantity,
+          checkedQuantity: pickingTaskItems.checkedQuantity,
           trackStock: products.trackStock,
         })
         .from(pickingTaskItems)
@@ -691,28 +906,29 @@ export class WmsService {
           ),
         );
 
-      // Validar que todos os itens tracked foram separados
-      const unpickedItems = items.filter(
-        (item) => item.trackStock && toDecimal(item.pickedQuantity).lessThanOrEqualTo(0),
+      // Validar que todos os itens tracked foram conferidos
+      const uncheckedItems = items.filter(
+        (item) => item.trackStock && toDecimal(item.checkedQuantity).lessThanOrEqualTo(0),
       );
 
-      if (unpickedItems.length > 0) {
+      if (uncheckedItems.length > 0) {
         throw new DomainError(
-          'Cannot ship without picking tracked items',
+          'Cannot ship without checking tracked items',
           HttpStatus.CONFLICT,
-          'https://kommex.local/problems/nothing-picked',
-          'NOTHING_PICKED',
+          'https://kommex.local/problems/nothing-checked',
+          'NOTHING_CHECKED',
         );
       }
 
       for (const item of items) {
         if (!item.trackStock) continue;
 
+        // Use checked quantity for consumption (conference result)
         await consumeReservation(tx, {
           organizationId: principal.organizationId,
           warehouseId: task.warehouseId,
           productId: item.productId,
-          quantity: item.pickedQuantity,
+          quantity: item.checkedQuantity,
         });
 
         await recordMovement(tx, {
@@ -720,7 +936,7 @@ export class WmsService {
           warehouseId: task.warehouseId,
           productId: item.productId,
           type: 'SALE',
-          quantity: new Decimal(item.pickedQuantity).negated(),
+          quantity: new Decimal(item.checkedQuantity).negated(),
           idempotencyKey: `shipment:${input.pickingTaskId}:${item.productId}`,
           reason: `Shipment for picking task ${task.number}`,
           referenceId: task.id,

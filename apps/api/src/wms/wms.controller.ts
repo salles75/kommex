@@ -2,12 +2,16 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import {
   CancelPickingTaskRequest,
   cancelPickingTaskRequestSchema,
+  CompleteCheckRequest,
+  completeCheckRequestSchema,
   CompletePickingTaskRequest,
   completePickingTaskRequestSchema,
   CreatePickingTaskRequest,
   createPickingTaskRequestSchema,
   CreateShipmentRequest,
   createShipmentRequestSchema,
+  ScanAndCheckItemRequest,
+  scanAndCheckItemRequestSchema,
   ScanAndPickItemRequest,
   scanAndPickItemRequestSchema,
   StartPickingRequest,
@@ -65,6 +69,24 @@ export class WmsController {
     @Body(new ZodValidationPipe(completePickingTaskRequestSchema)) body: CompletePickingTaskRequest,
   ) {
     return this.wms.completePicking(user, id, body);
+  }
+
+  @Post('picking-tasks/:id/scan-check')
+  async scanAndCheck(
+    @CurrentTenant() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(scanAndCheckItemRequestSchema)) body: ScanAndCheckItemRequest,
+  ) {
+    return this.wms.scanAndCheck(user, id, body);
+  }
+
+  @Post('picking-tasks/:id/complete-check')
+  async completeCheck(
+    @CurrentTenant() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(completeCheckRequestSchema)) body: CompleteCheckRequest,
+  ) {
+    return this.wms.completeCheck(user, id, body);
   }
 
   @Post('picking-tasks/:id/cancel')

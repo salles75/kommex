@@ -44,6 +44,7 @@ export const pickingTaskStatus = pgEnum('picking_task_status', [
   'PENDING',
   'IN_PROGRESS',
   'COMPLETED',
+  'CHECKED',
   'CANCELED',
 ]);
 export const priceListKind = pgEnum('price_list_kind', ['RETAIL', 'WHOLESALE', 'PROMOTIONAL']);
@@ -1036,6 +1037,7 @@ export const pickingTasks = pgTable(
     assignedAt: timestamp('assigned_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    checkedAt: timestamp('checked_at', { withTimezone: true }),
     canceledAt: timestamp('canceled_at', { withTimezone: true }),
     notes: text('notes'),
     createdBy: uuid('created_by')
@@ -1076,6 +1078,7 @@ export const pickingTaskItems = pgTable(
     locationId: uuid('location_id'),
     requestedQuantity: numeric('requested_quantity', { precision: 19, scale: 4 }).notNull(),
     pickedQuantity: numeric('picked_quantity', { precision: 19, scale: 4 }).notNull().default('0'),
+    checkedQuantity: numeric('checked_quantity', { precision: 19, scale: 4 }).notNull().default('0'),
     sku: varchar('sku', { length: 100 }),
     ean: varchar('ean', { length: 14 }),
     ...timestamps,
