@@ -15,6 +15,7 @@ import {
 import Link from 'next/link';
 import { useCallback } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Card, PageHeader } from '@/components/ui/page';
 import { ApiError, apiFetch, normalizeAuditEvents, normalizeDashboard } from '@/lib/api';
@@ -37,18 +38,16 @@ export default function DashboardPage(): React.ReactNode {
   const audit = useResource(auditLoader);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <PageHeader
         title="Dashboard"
-        description="Indicadores da operação. Crédito, desconto e estoque são decididos na API no momento da venda — não nesta tela."
         actions={
-          <Link
-            href="/vendas/nova"
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
-          >
-            <ShoppingCart className="size-4" />
-            Nova venda
-          </Link>
+          <Button asChild>
+            <Link href="/vendas/nova">
+              <ShoppingCart className="size-4" />
+              Nova venda
+            </Link>
+          </Button>
         }
       />
 
@@ -56,7 +55,7 @@ export default function DashboardPage(): React.ReactNode {
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {data ? (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
             <Metric label="Clientes" value={formatNumber(data.customers)} icon={Users} />
             <Metric label="Produtos" value={formatNumber(data.products)} icon={Package} />
             <Metric
@@ -107,35 +106,6 @@ export default function DashboardPage(): React.ReactNode {
               />
             ) : null}
           </div>
-
-          <Card className="p-5 sm:p-6">
-            <h2 className="text-lg font-semibold">Acessos rápidos</h2>
-            <p className="mt-1 text-sm text-muted">
-              Continue as principais atividades da sua operação.
-            </p>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                ['Cadastrar cliente', '/clientes/novo'],
-                ['Cadastrar produto', '/produtos/novo'],
-                ['Cadastrar fornecedor', '/fornecedores/novo'],
-                ['Cadastrar lista de preço', '/precos/novo'],
-                ['Criar nova compra', '/compras/nova'],
-                ['Transferir estoque', '/estoque/transferencias/nova'],
-                ['Registrar devolução', '/devolucoes/nova'],
-                ['Movimentar estoque', '/estoque'],
-                ['Consultar vendas', '/vendas'],
-                ['Consultar auditoria', '/auditoria'],
-              ].map(([label, href]) => (
-                <Link
-                  key={href}
-                  href={href}
-                  className="rounded-lg border bg-surface-subtle px-4 py-3 text-sm font-semibold hover:border-primary hover:text-primary"
-                >
-                  {label}
-                </Link>
-              ))}
-            </div>
-          </Card>
           {audit.data?.items.length ? (
             <Card className="p-5 sm:p-6">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -199,20 +169,20 @@ function Metric({
   attention?: boolean;
 }): React.ReactNode {
   return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between gap-3">
+    <Card className="p-3">
+      <div className="flex items-center gap-2">
         <span
           className={
             attention
-              ? 'rounded-lg bg-warning-soft p-2.5 text-warning'
-              : 'rounded-lg bg-primary-soft p-2.5 text-primary'
+              ? 'rounded-md p-1.5 text-warning'
+              : 'rounded-md p-1.5 text-muted'
           }
         >
-          <Icon className="size-5" />
+          <Icon className="size-4" />
         </span>
+        <p className="text-xs font-medium text-muted">{label}</p>
       </div>
-      <p className="mt-5 text-sm font-medium text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight">{value}</p>
+      <p className="mt-2 text-xl font-semibold tracking-tight">{value}</p>
     </Card>
   );
 }
