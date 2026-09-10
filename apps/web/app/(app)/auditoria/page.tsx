@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/fields';
-import { Card, PageHeader } from '@/components/ui/page';
+import { Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizeAuditEvents } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
@@ -40,37 +40,34 @@ export default function AuditPage(): React.ReactNode {
   }, [data, search]);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Auditoria"
-        description="Consulta os eventos gravados pela API. Esta tela não calcula indicadores e não substitui um BI."
-      />
-      <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_16rem_auto] lg:items-end">
-          <div>
-            <label htmlFor="audit-search" className="mb-1.5 block text-sm font-medium">
-              Buscar
-            </label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="audit-search"
-                type="search"
-                className="pl-9"
-                placeholder="Ação, entidade, e-mail ou id"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
+    <StickyPageLayout
+      header={
+        <PageHeader
+          title="Auditoria"
+          description="Consulta os eventos gravados pela API. Esta tela não calcula indicadores e não substitui um BI."
+        />
+      }
+      toolbar={
+        <Card>
+          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
+            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+                <Input
+                  id="audit-search"
+                  type="search"
+                  className="pl-9"
+                  placeholder="Buscar: ação, entidade, e-mail, id"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
             </div>
-          </div>
-          <div>
-            <label htmlFor="audit-entity" className="mb-1.5 block text-sm font-medium">
-              Entidade
-            </label>
             <Select
               id="audit-entity"
               value={entityType}
               onChange={(event) => setEntityType(event.target.value)}
+              className="w-48"
             >
               {ENTITY_TYPES.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -78,11 +75,14 @@ export default function AuditPage(): React.ReactNode {
                 </option>
               ))}
             </Select>
+            <p className="min-w-fit text-sm text-muted" aria-live="polite">
+              {filtered.length} {filtered.length === 1 ? 'evento' : 'eventos'}
+            </p>
           </div>
-          <p className="pb-2 text-sm text-muted" aria-live="polite">
-            {filtered.length} {filtered.length === 1 ? 'evento' : 'eventos'}
-          </p>
-        </div>
+        </Card>
+      }
+    >
+      <Card>
         {loading ? <LoadingState label="Carregando auditoria..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !filtered.length && !loading ? (
@@ -123,7 +123,7 @@ export default function AuditPage(): React.ReactNode {
           </div>
         ) : null}
       </Card>
-    </div>
+    </StickyPageLayout>
   );
 }
 

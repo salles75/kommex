@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/fields';
-import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizeCustomers } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
 
@@ -36,70 +36,66 @@ export default function CustomersPage(): React.ReactNode {
   );
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Clientes"
-        description="Consulte, filtre e mantenha a base comercial da organização."
-        actions={
-          <Button asChild>
-            <Link href="/clientes/novo">
-              <Plus className="size-4" />
-              Novo cliente
-            </Link>
-          </Button>
-        }
-      />
-      <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_14rem_auto] lg:items-end">
-          <div>
-            <label htmlFor="customer-search" className="mb-1.5 block text-sm font-medium">
-              Buscar
-            </label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="customer-search"
-                type="search"
-                className="pl-9"
-                placeholder="Nome, código, documento ou e-mail"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
+    <StickyPageLayout
+      header={
+        <PageHeader
+          title="Clientes"
+          description="Consulte, filtre e mantenha a base comercial da organização."
+          actions={
+            <Button asChild>
+              <Link href="/clientes/novo">
+                <Plus className="size-4" />
+                Novo cliente
+              </Link>
+            </Button>
+          }
+        />
+      }
+      toolbar={
+        <Card>
+          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
+            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+                <Input
+                  id="customer-search"
+                  type="search"
+                  className="pl-9"
+                  placeholder="Buscar: nome, código, documento, e-mail"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
             </div>
-          </div>
-          <div>
-            <label htmlFor="customer-kind-filter" className="mb-1.5 block text-sm font-medium">
-              Tipo
-            </label>
             <Select
               id="customer-kind-filter"
               value={kind}
               onChange={(event) => setKind(event.target.value)}
+              className="w-40"
             >
               <option value="ALL">Todos os tipos</option>
               <option value="PERSON">Pessoa física</option>
               <option value="COMPANY">Pessoa jurídica</option>
             </Select>
-          </div>
-          <div>
-            <label htmlFor="customer-status-filter" className="mb-1.5 block text-sm font-medium">
-              Status
-            </label>
             <Select
               id="customer-status-filter"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
+              className="w-40"
             >
               <option value="ALL">Todos os status</option>
               <option value="ACTIVE">Ativos</option>
               <option value="INACTIVE">Inativos</option>
               <option value="BLOCKED">Bloqueados</option>
             </Select>
+            <p className="min-w-fit text-sm text-muted" aria-live="polite">
+              {filtered.length} {filtered.length === 1 ? 'cliente' : 'clientes'}
+            </p>
           </div>
-          <p className="pb-2 text-sm text-muted" aria-live="polite">
-            {filtered.length} {filtered.length === 1 ? 'cliente' : 'clientes'}
-          </p>
-        </div>
+        </Card>
+      }
+    >
+      <Card>
         {loading ? <LoadingState label="Carregando clientes..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !data.length ? (
@@ -166,7 +162,7 @@ export default function CustomersPage(): React.ReactNode {
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[900px] text-left text-sm">
-                <thead className="bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+                <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Cliente</th>
                     <th className="px-5 py-3 font-semibold">Tipo/documento</th>
@@ -240,6 +236,6 @@ export default function CustomersPage(): React.ReactNode {
           </>
         ) : null}
       </Card>
-    </div>
+    </StickyPageLayout>
   );
 }

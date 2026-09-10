@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/fields';
-import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizePriceLists } from '@/lib/api';
 import { formatDate, humanizeStatus } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
@@ -33,55 +33,55 @@ export default function PriceListsPage(): React.ReactNode {
   );
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Listas de preço"
-        description="Cadastre tabelas de varejo, atacado ou promoção e atribua-as aos clientes."
-        actions={
-          <Button asChild>
-            <Link href="/precos/novo">
-              <Plus className="size-4" />
-              Nova lista
-            </Link>
-          </Button>
-        }
-      />
-      <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_auto] lg:items-end">
-          <div>
-            <label htmlFor="price-search" className="mb-1.5 block text-sm font-medium">
-              Buscar
-            </label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="price-search"
-                type="search"
-                className="pl-9"
-                placeholder="Nome ou código"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
+    <StickyPageLayout
+      header={
+        <PageHeader
+          title="Listas de preço"
+          description="Cadastre tabelas de varejo, atacado ou promoção e atribua-as aos clientes."
+          actions={
+            <Button asChild>
+              <Link href="/precos/novo">
+                <Plus className="size-4" />
+                Nova lista
+              </Link>
+            </Button>
+          }
+        />
+      }
+      toolbar={
+        <Card>
+          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
+            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+                <Input
+                  id="price-search"
+                  type="search"
+                  className="pl-9"
+                  placeholder="Buscar: nome ou código"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
             </div>
-          </div>
-          <div>
-            <label htmlFor="price-status" className="mb-1.5 block text-sm font-medium">
-              Situação
-            </label>
             <Select
               id="price-status"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
+              className="w-32"
             >
               <option value="ALL">Todas</option>
               <option value="ACTIVE">Ativas</option>
               <option value="INACTIVE">Inativas</option>
             </Select>
+            <p className="min-w-fit text-sm text-muted">
+              {filtered.length} {filtered.length === 1 ? 'lista' : 'listas'}
+            </p>
           </div>
-          <p className="pb-2 text-sm text-muted">
-            {filtered.length} {filtered.length === 1 ? 'lista' : 'listas'}
-          </p>
-        </div>
+        </Card>
+      }
+    >
+      <Card>
         {loading ? <LoadingState label="Carregando listas de preço..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !data.length ? (
@@ -133,6 +133,6 @@ export default function PriceListsPage(): React.ReactNode {
           </div>
         ) : null}
       </Card>
-    </div>
+    </StickyPageLayout>
   );
 }

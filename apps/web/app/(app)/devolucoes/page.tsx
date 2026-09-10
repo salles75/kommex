@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/fields';
-import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizePurchaseReturns, normalizeSalesReturns } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import type { ReturnView } from '@/lib/types';
@@ -51,44 +51,55 @@ export default function ReturnsPage(): React.ReactNode {
   );
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Devoluções"
-        description="Devolva itens de vendas confirmadas ou de compras recebidas. A API valida quantidade restante e estoque."
-        actions={
-          <Button asChild>
-            <Link href="/devolucoes/nova">
-              <Plus className="size-4" />
-              Nova devolução
-            </Link>
-          </Button>
-        }
-      />
-      <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(14rem,1fr)_12rem_12rem_auto] lg:items-end">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-            <Input
-              type="search"
-              className="pl-9"
-              placeholder="Número ou depósito"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+    <StickyPageLayout
+      header={
+        <PageHeader
+          title="Devoluções"
+          description="Devolva itens de vendas confirmadas ou de compras recebidas. A API valida quantidade restante e estoque."
+          actions={
+            <Button asChild>
+              <Link href="/devolucoes/nova">
+                <Plus className="size-4" />
+                Nova devolução
+              </Link>
+            </Button>
+          }
+        />
+      }
+      toolbar={
+        <Card>
+          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
+            <div className="relative min-w-0 flex-1" style={{ minWidth: '14rem' }}>
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+              <Input
+                type="search"
+                className="pl-9"
+                placeholder="Buscar: número ou depósito"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            <Select value={kind} onChange={(event) => setKind(event.target.value)} className="w-36">
+              <option value="ALL">Todos os tipos</option>
+              <option value="SALE">Vendas</option>
+              <option value="PURCHASE">Compras</option>
+            </Select>
+            <Select
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+              className="w-36"
+            >
+              <option value="ALL">Todas</option>
+              <option value="DRAFT">Rascunho</option>
+              <option value="CONFIRMED">Confirmada</option>
+              <option value="CANCELED">Cancelada</option>
+            </Select>
+            <p className="min-w-fit text-sm text-muted">{filtered.length} registros</p>
           </div>
-          <Select value={kind} onChange={(event) => setKind(event.target.value)}>
-            <option value="ALL">Todos os tipos</option>
-            <option value="SALE">Vendas</option>
-            <option value="PURCHASE">Compras</option>
-          </Select>
-          <Select value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="ALL">Todas</option>
-            <option value="DRAFT">Rascunho</option>
-            <option value="CONFIRMED">Confirmada</option>
-            <option value="CANCELED">Cancelada</option>
-          </Select>
-          <p className="pb-2 text-sm text-muted">{filtered.length} registros</p>
-        </div>
+        </Card>
+      }
+    >
+      <Card>
         {loading ? <LoadingState label="Carregando devoluções..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !data.length ? (
@@ -133,6 +144,6 @@ export default function ReturnsPage(): React.ReactNode {
           );
         })}
       </Card>
-    </div>
+    </StickyPageLayout>
   );
 }

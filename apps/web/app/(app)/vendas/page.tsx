@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
-import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { Input, Select } from '@/components/ui/fields';
 import { apiFetch, normalizeCustomers, normalizeOrders, normalizeWarehouses } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
@@ -58,64 +58,61 @@ export default function SalesPage(): React.ReactNode {
   const confirmedTotal = confirmed.reduce((sum, order) => sum + (order.total ?? 0), 0);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Vendas"
-        description="Acompanhe pedidos e confirme vendas separadamente."
-        actions={
-          <Link
-            href="/vendas/nova"
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
-          >
-            <Plus className="size-4" />
-            Nova venda
-          </Link>
-        }
-      />
-
-      {data?.length ? (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <SaleMetric label="Total de vendas" value={String(data.length)} icon={ShoppingCart} />
-          <SaleMetric
-            label="Aguardando confirmação"
-            value={String(drafts.length)}
-            icon={Clock3}
-            attention={drafts.length > 0}
+    <StickyPageLayout
+      header={
+        <>
+          <PageHeader
+            title="Vendas"
+            description="Acompanhe pedidos e confirme vendas separadamente."
+            actions={
+              <Link
+                href="/vendas/nova"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
+              >
+                <Plus className="size-4" />
+                Nova venda
+              </Link>
+            }
           />
-          <SaleMetric
-            label="Receita confirmada"
-            value={formatCurrency(confirmedTotal)}
-            icon={WalletCards}
-          />
-        </div>
-      ) : null}
-
-      <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_auto] lg:items-end">
-          <div>
-            <label htmlFor="sale-search" className="mb-1.5 block text-sm font-medium">
-              Buscar
-            </label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="sale-search"
-                type="search"
-                className="pl-9"
-                placeholder="Número, cliente ou depósito"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+          {data?.length ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <SaleMetric label="Total de vendas" value={String(data.length)} icon={ShoppingCart} />
+              <SaleMetric
+                label="Aguardando confirmação"
+                value={String(drafts.length)}
+                icon={Clock3}
+                attention={drafts.length > 0}
+              />
+              <SaleMetric
+                label="Receita confirmada"
+                value={formatCurrency(confirmedTotal)}
+                icon={WalletCards}
               />
             </div>
-          </div>
-          <div>
-            <label htmlFor="sale-status" className="mb-1.5 block text-sm font-medium">
-              Status
-            </label>
+          ) : null}
+        </>
+      }
+      toolbar={
+        <Card>
+          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
+            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+                <Input
+                  id="sale-search"
+                  type="search"
+                  className="pl-9"
+                  placeholder="Buscar: número, cliente, depósito"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+            </div>
             <Select
               id="sale-status"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
+              className="w-40"
             >
               <option value="ALL">Todos</option>
               <option value="DRAFT">Rascunho</option>
@@ -123,11 +120,14 @@ export default function SalesPage(): React.ReactNode {
               <option value="CONFIRMED">Confirmada</option>
               <option value="CANCELED">Cancelada</option>
             </Select>
+            <p className="min-w-fit text-sm text-muted" aria-live="polite">
+              {filtered.length} {filtered.length === 1 ? 'venda' : 'vendas'}
+            </p>
           </div>
-          <p className="pb-2 text-sm text-muted" aria-live="polite">
-            {filtered.length} {filtered.length === 1 ? 'venda' : 'vendas'}
-          </p>
-        </div>
+        </Card>
+      }
+    >
+      <Card>
         {loading ? <LoadingState label="Carregando vendas..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !data.length ? (
@@ -186,7 +186,7 @@ export default function SalesPage(): React.ReactNode {
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[860px] text-left text-sm">
-                <thead className="bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+                <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Venda</th>
                     <th className="px-5 py-3 font-semibold">Cliente</th>
@@ -267,7 +267,7 @@ export default function SalesPage(): React.ReactNode {
           reload();
         }}
       />
-    </div>
+    </StickyPageLayout>
   );
 }
 
@@ -283,7 +283,7 @@ function SaleMetric({
   attention?: boolean;
 }): React.ReactNode {
   return (
-    <Card className="p-5">
+    <Card className="p-4">
       <span
         className={
           attention
@@ -293,7 +293,7 @@ function SaleMetric({
       >
         <Icon className="size-5" />
       </span>
-      <p className="mt-4 text-sm text-muted">{label}</p>
+      <p className="mt-3 text-sm text-muted">{label}</p>
       <p className="mt-1 text-2xl font-semibold">{value}</p>
     </Card>
   );

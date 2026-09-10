@@ -37,7 +37,7 @@ export default function DashboardPage(): React.ReactNode {
   const audit = useResource(auditLoader);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Dashboard"
         description="Indicadores da operação. Crédito, desconto e estoque são decididos na API no momento da venda — não nesta tela."

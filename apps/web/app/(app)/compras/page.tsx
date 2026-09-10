@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/fields';
-import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizePurchaseOrders } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import type { PurchaseOrderStatus, PurchaseOrderView } from '@/lib/types';
@@ -37,82 +37,79 @@ export default function PurchasesPage(): React.ReactNode {
   );
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Compras"
-        description="Acompanhe pedidos, aprovações e recebimentos de estoque."
-        actions={
-          <>
-            <Button variant="secondary" asChild>
-              <Link href="/compras/importar-nfe">
-                <FileUp className="size-4" />
-                Importar NF-e
-              </Link>
-            </Button>
-            <Button asChild>
-              <Link href="/compras/nova">
-                <Plus className="size-4" />
-                Nova compra
-              </Link>
-            </Button>
-          </>
-        }
-      />
-
-      {data ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <PurchaseMetric
-            label="Rascunhos"
-            value={String(countStatus(data, 'DRAFT'))}
-            icon={Clock3}
+    <StickyPageLayout
+      header={
+        <>
+          <PageHeader
+            title="Compras"
+            description="Acompanhe pedidos, aprovações e recebimentos de estoque."
+            actions={
+              <>
+                <Button variant="secondary" asChild>
+                  <Link href="/compras/importar-nfe">
+                    <FileUp className="size-4" />
+                    Importar NF-e
+                  </Link>
+                </Button>
+                <Button asChild>
+                  <Link href="/compras/nova">
+                    <Plus className="size-4" />
+                    Nova compra
+                  </Link>
+                </Button>
+              </>
+            }
           />
-          <PurchaseMetric
-            label="Aprovadas"
-            value={String(countStatus(data, 'APPROVED'))}
-            icon={CheckCircle2}
-          />
-          <PurchaseMetric
-            label="Recebidas"
-            value={String(countStatus(data, 'RECEIVED'))}
-            icon={PackageCheck}
-          />
-          <PurchaseMetric
-            label="Valor dos pedidos carregados"
-            value={formatCurrency(data.reduce((sum, order) => sum + order.total, 0))}
-            icon={WalletCards}
-          />
-        </div>
-      ) : null}
-
-      <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_auto] lg:items-end">
-          <div>
-            <label htmlFor="purchase-search" className="mb-1.5 block text-sm font-medium">
-              Buscar
-            </label>
-            <div className="relative">
-              <Search
-                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
-                aria-hidden="true"
+          {data ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <PurchaseMetric
+                label="Rascunhos"
+                value={String(countStatus(data, 'DRAFT'))}
+                icon={Clock3}
               />
-              <Input
-                id="purchase-search"
-                type="search"
-                className="pl-9"
-                placeholder="Número, fornecedor ou depósito"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+              <PurchaseMetric
+                label="Aprovadas"
+                value={String(countStatus(data, 'APPROVED'))}
+                icon={CheckCircle2}
+              />
+              <PurchaseMetric
+                label="Recebidas"
+                value={String(countStatus(data, 'RECEIVED'))}
+                icon={PackageCheck}
+              />
+              <PurchaseMetric
+                label="Valor dos pedidos carregados"
+                value={formatCurrency(data.reduce((sum, order) => sum + order.total, 0))}
+                icon={WalletCards}
               />
             </div>
-          </div>
-          <div>
-            <label htmlFor="purchase-status" className="mb-1.5 block text-sm font-medium">
-              Status
-            </label>
+          ) : null}
+        </>
+      }
+      toolbar={
+        <Card>
+          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
+            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
+              <div className="relative">
+                <Search
+                  className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="purchase-search"
+                  type="search"
+                  className="pl-9"
+                  placeholder="Buscar: número, fornecedor, depósito"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+            </div>
             <Select
               id="purchase-status"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
+              className="w-40"
             >
               <option value="ALL">Todos</option>
               <option value="DRAFT">Rascunho</option>
@@ -120,12 +117,14 @@ export default function PurchasesPage(): React.ReactNode {
               <option value="RECEIVED">Recebida</option>
               <option value="CANCELED">Cancelada</option>
             </Select>
+            <p className="min-w-fit text-sm text-muted" aria-live="polite">
+              {filtered.length} {filtered.length === 1 ? 'compra' : 'compras'}
+            </p>
           </div>
-          <p className="pb-2 text-sm text-muted" aria-live="polite">
-            {filtered.length} {filtered.length === 1 ? 'compra' : 'compras'}
-          </p>
-        </div>
-
+        </Card>
+      }
+    >
+      <Card>
         {loading ? <LoadingState label="Carregando compras..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !data.length ? (
@@ -186,7 +185,7 @@ export default function PurchasesPage(): React.ReactNode {
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[880px] text-left text-sm">
-                <thead className="bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+                <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Compra</th>
                     <th className="px-5 py-3 font-semibold">Fornecedor</th>
@@ -239,7 +238,7 @@ export default function PurchasesPage(): React.ReactNode {
           </>
         ) : null}
       </Card>
-    </div>
+    </StickyPageLayout>
   );
 }
 
@@ -257,11 +256,11 @@ function PurchaseMetric({
   icon: typeof Clock3;
 }): React.ReactNode {
   return (
-    <Card className="p-5">
+    <Card className="p-4">
       <span className="inline-flex rounded-lg bg-primary-soft p-2.5 text-primary">
         <Icon className="size-5" aria-hidden="true" />
       </span>
-      <p className="mt-4 text-sm text-muted">{label}</p>
+      <p className="mt-3 text-sm text-muted">{label}</p>
       <p className="mt-1 text-2xl font-semibold">{value}</p>
     </Card>
   );

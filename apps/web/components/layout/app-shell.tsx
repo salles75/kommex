@@ -15,6 +15,7 @@ import {
   Truck,
   Undo2,
   Users,
+  Warehouse,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -41,6 +42,7 @@ const navigation: Array<{
   { href: '/compras', label: 'Compras', icon: ShoppingBasket },
   { href: '/vendas', label: 'Vendas', icon: ShoppingCart },
   { href: '/devolucoes', label: 'Devoluções', icon: Undo2 },
+  { href: '/wms', label: 'WMS', icon: Warehouse },
   { href: '/auditoria', label: 'Auditoria', icon: ScrollText, permission: 'audit.read' },
 ];
 
@@ -178,7 +180,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
             </button>
           </div>
         </header>
-        <main id="conteudo-principal" className="mx-auto w-full max-w-[1600px] p-4 sm:p-6 lg:p-8">
+        <main id="conteudo-principal" className="mx-auto w-full max-w-[1600px] p-3 sm:p-4 lg:p-5">
           {children}
         </main>
       </div>

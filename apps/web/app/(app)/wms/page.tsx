@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCallback } from 'react';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
@@ -36,25 +36,28 @@ export default function WmsPage(): React.ReactNode {
   const inProgress = tasks.filter((t) => t.status === 'IN_PROGRESS').length;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="WMS - Separação"
-        description="Gerencie tarefas de picking e expedição."
-      />
-
-      {tasks.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <MetricCard label="Total de tarefas" value={String(tasks.length)} icon={Package} />
-          <MetricCard
-            label="Pendentes"
-            value={String(pending)}
-            icon={Clock}
-            attention={pending > 0}
+    <StickyPageLayout
+      header={
+        <>
+          <PageHeader
+            title="WMS - Separação"
+            description="Gerencie tarefas de picking e expedição."
           />
-          <MetricCard label="Em andamento" value={String(inProgress)} icon={Package} />
-        </div>
-      )}
-
+          {tasks.length > 0 && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <MetricCard label="Total de tarefas" value={String(tasks.length)} icon={Package} />
+              <MetricCard
+                label="Pendentes"
+                value={String(pending)}
+                icon={Clock}
+                attention={pending > 0}
+              />
+              <MetricCard label="Em andamento" value={String(inProgress)} icon={Package} />
+            </div>
+          )}
+        </>
+      }
+    >
       <Card>
         {tasks.length === 0 ? (
           <EmptyState
@@ -64,7 +67,7 @@ export default function WmsPage(): React.ReactNode {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="border-b bg-muted/40">
+              <thead className="sticky top-0 border-b bg-muted/40">
                 <tr className="text-left text-sm font-medium text-muted">
                   <th className="px-4 py-3 sm:px-5">Número</th>
                   <th className="px-4 py-3 sm:px-5">Depósito</th>
@@ -102,7 +105,7 @@ export default function WmsPage(): React.ReactNode {
           </div>
         )}
       </Card>
-    </div>
+    </StickyPageLayout>
   );
 }
 
@@ -119,7 +122,7 @@ function MetricCard({
 }): React.ReactNode {
   return (
     <Card>
-      <div className="flex items-center gap-3 p-4 sm:p-5">
+      <div className="flex items-center gap-3 p-4">
         <div
           className={`flex size-10 items-center justify-center rounded-lg ${
             attention ? 'bg-warning/10 text-warning' : 'bg-muted/40 text-muted'

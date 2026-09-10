@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/fields';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
-import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import {
   apiFetch,
   canSession,
@@ -94,87 +94,88 @@ export default function InventoryPage(): React.ReactNode {
     ).length ?? 0;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Estoque"
-        description="Consulte saldos, reservas, endereços e o mínimo calculado pelas vendas."
-        actions={
-          <>
-            <Button variant="secondary" asChild>
-              <Link href="/compras/importar-nfe">
-                <ArrowDownToLine className="size-4" />
-                Importar NF-e
-              </Link>
-            </Button>
-            <Button variant="secondary" asChild>
-              <Link href="/estoque/transferencias">
-                <ArrowLeftRight className="size-4" />
-                Transferências
-              </Link>
-            </Button>
-            <Button onClick={() => setModalOpen(true)}>
-              <Plus className="size-4" />
-              Nova movimentação
-            </Button>
-          </>
-        }
-      />
-      <InventoryNav />
-
-      {data?.stock.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <InventoryMetric label="Saldo total" value={formatNumber(totalQuantity)} icon={Boxes} />
-          <InventoryMetric
-            label="Reservado"
-            value={formatNumber(reservedQuantity)}
-            icon={PackageCheck}
-            attention={reservedQuantity > 0}
+    <StickyPageLayout
+      header={
+        <>
+          <PageHeader
+            title="Estoque"
+            description="Consulte saldos, reservas, endereços e o mínimo calculado pelas vendas."
+            actions={
+              <>
+                <Button variant="secondary" asChild>
+                  <Link href="/compras/importar-nfe">
+                    <ArrowDownToLine className="size-4" />
+                    Importar NF-e
+                  </Link>
+                </Button>
+                <Button variant="secondary" asChild>
+                  <Link href="/estoque/transferencias">
+                    <ArrowLeftRight className="size-4" />
+                    Transferências
+                  </Link>
+                </Button>
+                <Button onClick={() => setModalOpen(true)}>
+                  <Plus className="size-4" />
+                  Nova movimentação
+                </Button>
+              </>
+            }
           />
-          <InventoryMetric
-            label="Itens monitorados"
-            value={formatNumber(data.stock.length)}
-            icon={PackageCheck}
-          />
-          <InventoryMetric
-            label="Estoque baixo"
-            value={formatNumber(lowCount)}
-            icon={AlertTriangle}
-            attention={lowCount > 0}
-          />
-          <InventoryMetric
-            label="Depósitos"
-            value={formatNumber(warehouses.length)}
-            icon={Warehouse}
-          />
-        </div>
-      ) : null}
-
-      <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_14rem_auto] lg:items-end">
-          <div>
-            <label htmlFor="stock-search" className="mb-1.5 block text-sm font-medium">
-              Produto
-            </label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="stock-search"
-                type="search"
-                className="pl-9"
-                placeholder="Nome ou SKU"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+          <InventoryNav />
+          {data?.stock.length ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <InventoryMetric
+                label="Saldo total"
+                value={formatNumber(totalQuantity)}
+                icon={Boxes}
+              />
+              <InventoryMetric
+                label="Reservado"
+                value={formatNumber(reservedQuantity)}
+                icon={PackageCheck}
+                attention={reservedQuantity > 0}
+              />
+              <InventoryMetric
+                label="Itens monitorados"
+                value={formatNumber(data.stock.length)}
+                icon={PackageCheck}
+              />
+              <InventoryMetric
+                label="Estoque baixo"
+                value={formatNumber(lowCount)}
+                icon={AlertTriangle}
+                attention={lowCount > 0}
+              />
+              <InventoryMetric
+                label="Depósitos"
+                value={formatNumber(warehouses.length)}
+                icon={Warehouse}
               />
             </div>
-          </div>
-          <div>
-            <label htmlFor="stock-warehouse" className="mb-1.5 block text-sm font-medium">
-              Depósito
-            </label>
+          ) : null}
+        </>
+      }
+      toolbar={
+        <Card>
+          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
+            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+                <Input
+                  id="stock-search"
+                  type="search"
+                  className="pl-9"
+                  placeholder="Buscar: nome ou SKU"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+            </div>
             <Select
               id="stock-warehouse"
               value={warehouseFilter}
               onChange={(event) => setWarehouseFilter(event.target.value)}
+              className="w-44"
             >
               <option value="ALL">Todos os depósitos</option>
               {warehouses.map((warehouse) => (
@@ -183,25 +184,24 @@ export default function InventoryPage(): React.ReactNode {
                 </option>
               ))}
             </Select>
-          </div>
-          <div>
-            <label htmlFor="stock-situation" className="mb-1.5 block text-sm font-medium">
-              Situação
-            </label>
             <Select
               id="stock-situation"
               value={situation}
               onChange={(event) => setSituation(event.target.value)}
+              className="w-36"
             >
               <option value="ALL">Todas</option>
               <option value="REGULAR">Regular</option>
               <option value="LOW">Estoque baixo</option>
             </Select>
+            <p className="min-w-fit text-sm text-muted" aria-live="polite">
+              {filtered.length} {filtered.length === 1 ? 'saldo' : 'saldos'}
+            </p>
           </div>
-          <p className="pb-2 text-sm text-muted" aria-live="polite">
-            {filtered.length} {filtered.length === 1 ? 'saldo' : 'saldos'}
-          </p>
-        </div>
+        </Card>
+      }
+    >
+      <Card>
         {loading ? <LoadingState label="Carregando estoque..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !data.stock.length ? (
@@ -344,7 +344,7 @@ export default function InventoryPage(): React.ReactNode {
           reload();
         }}
       />
-    </div>
+    </StickyPageLayout>
   );
 }
 
@@ -360,7 +360,7 @@ function InventoryMetric({
   attention?: boolean;
 }): React.ReactNode {
   return (
-    <Card className="p-5">
+    <Card className="p-4">
       <span
         className={
           attention
@@ -370,7 +370,7 @@ function InventoryMetric({
       >
         <Icon className="size-5" />
       </span>
-      <p className="mt-4 text-sm text-muted">{label}</p>
+      <p className="mt-3 text-sm text-muted">{label}</p>
       <p className="mt-1 text-2xl font-semibold">{value}</p>
     </Card>
   );

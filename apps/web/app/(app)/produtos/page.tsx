@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/fields';
-import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizeProducts } from '@/lib/api';
 import { formatCurrency } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
@@ -43,69 +43,65 @@ export default function ProductsPage(): React.ReactNode {
     [data, kind, search, status],
   );
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Produtos"
-        description="Gerencie produtos, serviços, preços e regras de estoque."
-        actions={
-          <Button asChild>
-            <Link href="/produtos/novo">
-              <Plus className="size-4" />
-              Novo produto
-            </Link>
-          </Button>
-        }
-      />
-      <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_14rem_auto] lg:items-end">
-          <div>
-            <label htmlFor="product-search" className="mb-1.5 block text-sm font-medium">
-              Buscar
-            </label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="product-search"
-                type="search"
-                className="pl-9"
-                placeholder="Nome, código, referência, SKU ou código de barras"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
+    <StickyPageLayout
+      header={
+        <PageHeader
+          title="Produtos"
+          description="Gerencie produtos, serviços, preços e regras de estoque."
+          actions={
+            <Button asChild>
+              <Link href="/produtos/novo">
+                <Plus className="size-4" />
+                Novo produto
+              </Link>
+            </Button>
+          }
+        />
+      }
+      toolbar={
+        <Card>
+          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
+            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+                <Input
+                  id="product-search"
+                  type="search"
+                  className="pl-9"
+                  placeholder="Buscar: nome, código, SKU, código de barras"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
             </div>
-          </div>
-          <div>
-            <label htmlFor="product-kind-filter" className="mb-1.5 block text-sm font-medium">
-              Tipo
-            </label>
             <Select
               id="product-kind-filter"
               value={kind}
               onChange={(event) => setKind(event.target.value)}
+              className="w-40"
             >
               <option value="ALL">Todos os tipos</option>
               <option value="PRODUCT">Produtos</option>
               <option value="SERVICE">Serviços</option>
             </Select>
-          </div>
-          <div>
-            <label htmlFor="product-status-filter" className="mb-1.5 block text-sm font-medium">
-              Status
-            </label>
             <Select
               id="product-status-filter"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
+              className="w-40"
             >
               <option value="ALL">Todos os status</option>
               <option value="ACTIVE">Ativos</option>
               <option value="INACTIVE">Inativos</option>
             </Select>
+            <p className="min-w-fit text-sm text-muted" aria-live="polite">
+              {filtered.length} {filtered.length === 1 ? 'item' : 'itens'}
+            </p>
           </div>
-          <p className="pb-2 text-sm text-muted" aria-live="polite">
-            {filtered.length} {filtered.length === 1 ? 'item' : 'itens'}
-          </p>
-        </div>
+        </Card>
+      }
+    >
+      <Card>
         {loading ? <LoadingState label="Carregando produtos..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !data.length ? (
@@ -157,7 +153,7 @@ export default function ProductsPage(): React.ReactNode {
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[900px] text-left text-sm">
-                <thead className="bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+                <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Produto</th>
                     <th className="px-5 py-3 font-semibold">Código</th>
@@ -222,6 +218,6 @@ export default function ProductsPage(): React.ReactNode {
           </>
         ) : null}
       </Card>
-    </div>
+    </StickyPageLayout>
   );
 }
