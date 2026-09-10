@@ -4,7 +4,7 @@ import { Search } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/fields';
+import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizeAuditEvents } from '@/lib/api';
 import { formatDate } from '@/lib/format';
@@ -42,42 +42,29 @@ export default function AuditPage(): React.ReactNode {
   return (
     <StickyPageLayout
       header={
-        <PageHeader
-          title="Auditoria"
-          description="Consulta os eventos gravados pela API. Esta tela não calcula indicadores e não substitui um BI."
-        />
+        <PageHeader title="Auditoria" />
       }
       toolbar={
-        <Card>
-          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="audit-search"
-                type="search"
-                className="pl-9"
-                placeholder="Buscar: ação, entidade, e-mail, id"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select
-              id="audit-entity"
-              value={entityType}
-              onChange={(event) => setEntityType(event.target.value)}
-              className="w-44 shrink-0"
-            >
-              {ENTITY_TYPES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-            <p className="shrink-0 text-sm text-muted" aria-live="polite">
+        <ListToolbar
+          searchId="audit-search"
+          searchPlaceholder="Buscar: ação, entidade, e-mail, id"
+          searchValue={search}
+          onSearchChange={setSearch}
+          filters={[
+            {
+              id: 'audit-entity-filter',
+              value: entityType,
+              onChange: setEntityType,
+              options: ENTITY_TYPES,
+              className: 'w-44 shrink-0',
+            },
+          ]}
+          count={
+            <span aria-live="polite">
               {filtered.length} {filtered.length === 1 ? 'evento' : 'eventos'}
-            </p>
-          </div>
-        </Card>
+            </span>
+          }
+        />
       }
     >
       <Card>

@@ -1,12 +1,12 @@
 'use client';
 
-import { CheckCircle2, Clock3, Eye, FileUp, PackageCheck, Plus, Search, WalletCards } from 'lucide-react';
+import { CheckCircle2, Clock3, Eye, FileUp, PackageCheck, Plus, WalletCards } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/fields';
+import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizePurchaseOrders } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
@@ -39,90 +39,80 @@ export default function PurchasesPage(): React.ReactNode {
   return (
     <StickyPageLayout
       header={
-        <>
-          <PageHeader
-            title="Compras"
-            description="Acompanhe pedidos, aprovações e recebimentos de estoque."
-            actions={
-              <>
-                <Button variant="secondary" asChild>
-                  <Link href="/compras/importar-nfe">
-                    <FileUp className="size-4" />
-                    Importar NF-e
-                  </Link>
-                </Button>
-                <Button asChild>
-                  <Link href="/compras/nova">
-                    <Plus className="size-4" />
-                    Nova compra
-                  </Link>
-                </Button>
-              </>
-            }
-          />
-          {data ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <PurchaseMetric
-                label="Rascunhos"
-                value={String(countStatus(data, 'DRAFT'))}
-                icon={Clock3}
-              />
-              <PurchaseMetric
-                label="Aprovadas"
-                value={String(countStatus(data, 'APPROVED'))}
-                icon={CheckCircle2}
-              />
-              <PurchaseMetric
-                label="Recebidas"
-                value={String(countStatus(data, 'RECEIVED'))}
-                icon={PackageCheck}
-              />
-              <PurchaseMetric
-                label="Valor dos pedidos carregados"
-                value={formatCurrency(data.reduce((sum, order) => sum + order.total, 0))}
-                icon={WalletCards}
-              />
-            </div>
-          ) : null}
-        </>
+        <PageHeader
+          title="Compras"
+          actions={
+            <>
+              <Button variant="secondary" asChild>
+                <Link href="/compras/importar-nfe">
+                  <FileUp className="size-4" />
+                  Importar NF-e
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link href="/compras/nova">
+                  <Plus className="size-4" />
+                  Nova compra
+                </Link>
+              </Button>
+            </>
+          }
+        />
       }
       toolbar={
-        <Card>
-          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1 max-w-md">
-              <Search
-                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
-                aria-hidden="true"
-              />
-              <Input
-                id="purchase-search"
-                type="search"
-                className="pl-9"
-                placeholder="Buscar: número, fornecedor, depósito"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select
-              id="purchase-status"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="w-36 shrink-0"
-            >
-              <option value="ALL">Todos</option>
-              <option value="DRAFT">Rascunho</option>
-              <option value="APPROVED">Aprovada</option>
-              <option value="RECEIVED">Recebida</option>
-              <option value="CANCELED">Cancelada</option>
-            </Select>
-            <p className="shrink-0 text-sm text-muted" aria-live="polite">
+        <ListToolbar
+          searchId="purchase-search"
+          searchPlaceholder="Buscar: número, fornecedor, depósito"
+          searchValue={search}
+          onSearchChange={setSearch}
+          filters={[
+            {
+              id: 'purchase-status-filter',
+              value: status,
+              onChange: setStatus,
+              options: [
+                { value: 'ALL', label: 'Todos' },
+                { value: 'DRAFT', label: 'Rascunho' },
+                { value: 'APPROVED', label: 'Aprovada' },
+                { value: 'RECEIVED', label: 'Recebida' },
+                { value: 'CANCELED', label: 'Cancelada' },
+              ],
+            },
+          ]}
+          count={
+            <span aria-live="polite">
               {filtered.length} {filtered.length === 1 ? 'compra' : 'compras'}
-            </p>
-          </div>
-        </Card>
+            </span>
+          }
+        />
       }
     >
-      <Card>
+      <>
+        {data ? (
+          <div className="mb-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <PurchaseMetric
+              label="Rascunhos"
+              value={String(countStatus(data, 'DRAFT'))}
+              icon={Clock3}
+            />
+            <PurchaseMetric
+              label="Aprovadas"
+              value={String(countStatus(data, 'APPROVED'))}
+              icon={CheckCircle2}
+            />
+            <PurchaseMetric
+              label="Recebidas"
+              value={String(countStatus(data, 'RECEIVED'))}
+              icon={PackageCheck}
+            />
+            <PurchaseMetric
+              label="Valor dos pedidos carregados"
+              value={formatCurrency(data.reduce((sum, order) => sum + order.total, 0))}
+              icon={WalletCards}
+            />
+          </div>
+        ) : null}
+        <Card>
         {loading ? <LoadingState label="Carregando compras..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
         {data && !data.length ? (
@@ -185,18 +175,18 @@ export default function PurchasesPage(): React.ReactNode {
               <table className="w-full min-w-[880px] text-left text-sm">
                 <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
-                    <th className="px-5 py-3 font-semibold">Compra</th>
-                    <th className="px-5 py-3 font-semibold">Fornecedor</th>
-                    <th className="px-5 py-3 font-semibold">Depósito</th>
-                    <th className="px-5 py-3 font-semibold">Total</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
-                    <th className="px-5 py-3 text-right font-semibold">Ação</th>
+                    <th className="px-3 py-2 font-semibold">Compra</th>
+                    <th className="px-3 py-2 font-semibold">Fornecedor</th>
+                    <th className="px-3 py-2 font-semibold">Depósito</th>
+                    <th className="px-3 py-2 font-semibold">Total</th>
+                    <th className="px-3 py-2 font-semibold">Status</th>
+                    <th className="px-3 py-2 text-right font-semibold">Ação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {filtered.map((order) => (
                     <tr key={order.id} className="hover:bg-surface-subtle">
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2">
                         <Link
                           href={`/compras/${encodeURIComponent(order.id)}`}
                           className="font-medium hover:text-primary"
@@ -205,19 +195,19 @@ export default function PurchasesPage(): React.ReactNode {
                         </Link>
                         <p className="mt-0.5 text-xs text-muted">{formatDate(order.createdAt)}</p>
                       </td>
-                      <td className="px-5 py-4 font-medium">
+                      <td className="px-3 py-2 font-medium">
                         {order.supplierName ?? order.supplierId}
                       </td>
-                      <td className="px-5 py-4 text-muted">
+                      <td className="px-3 py-2 text-muted">
                         {order.warehouseName ?? order.warehouseId}
                       </td>
-                      <td className="px-5 py-4 font-semibold">{formatCurrency(order.total)}</td>
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-2 font-semibold">{formatCurrency(order.total)}</td>
+                      <td className="px-3 py-2">
                         <Badge tone={purchaseStatusTone(order.status)}>
                           {humanizeStatus(order.status)}
                         </Badge>
                       </td>
-                      <td className="px-5 py-4 text-right">
+                      <td className="px-3 py-2 text-right">
                         <Button variant="ghost" asChild className="min-h-9 px-3">
                           <Link
                             href={`/compras/${encodeURIComponent(order.id)}`}
@@ -235,7 +225,8 @@ export default function PurchasesPage(): React.ReactNode {
             </div>
           </>
         ) : null}
-      </Card>
+        </Card>
+      </>
     </StickyPageLayout>
   );
 }

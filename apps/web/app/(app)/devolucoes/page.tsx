@@ -1,12 +1,12 @@
 'use client';
 
-import { Eye, Plus, Search } from 'lucide-react';
+import { Eye, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/fields';
+import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizePurchaseReturns, normalizeSalesReturns } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
@@ -65,42 +65,6 @@ export default function ReturnsPage(): React.ReactNode {
             </Button>
           }
         />
-      }
-      toolbar={
-        <Card>
-          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                type="search"
-                className="pl-9"
-                placeholder="Buscar: número ou depósito"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select
-              value={kind}
-              onChange={(event) => setKind(event.target.value)}
-              className="w-32 shrink-0"
-            >
-              <option value="ALL">Todos os tipos</option>
-              <option value="SALE">Vendas</option>
-              <option value="PURCHASE">Compras</option>
-            </Select>
-            <Select
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="w-32 shrink-0"
-            >
-              <option value="ALL">Todas</option>
-              <option value="DRAFT">Rascunho</option>
-              <option value="CONFIRMED">Confirmada</option>
-              <option value="CANCELED">Cancelada</option>
-            </Select>
-            <p className="shrink-0 text-sm text-muted">{filtered.length} registros</p>
-          </div>
-        </Card>
       }
     >
       <Card>

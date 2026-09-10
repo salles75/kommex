@@ -1,12 +1,12 @@
 'use client';
 
-import { Eye, Plus, Search } from 'lucide-react';
+import { Eye, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/fields';
+import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch, normalizePriceLists } from '@/lib/api';
 import { formatDate, humanizeStatus } from '@/lib/format';
@@ -47,36 +47,6 @@ export default function PriceListsPage(): React.ReactNode {
             </Button>
           }
         />
-      }
-      toolbar={
-        <Card>
-          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <Input
-                id="price-search"
-                type="search"
-                className="pl-9"
-                placeholder="Buscar: nome ou código"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select
-              id="price-status"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="w-28 shrink-0"
-            >
-              <option value="ALL">Todas</option>
-              <option value="ACTIVE">Ativas</option>
-              <option value="INACTIVE">Inativas</option>
-            </Select>
-            <p className="shrink-0 text-sm text-muted">
-              {filtered.length} {filtered.length === 1 ? 'lista' : 'listas'}
-            </p>
-          </div>
-        </Card>
       }
     >
       <Card>
