@@ -1098,7 +1098,9 @@ describe('Kommex API integration', () => {
     });
     expect(confirmed.json()).toMatchObject({ status: 'CONFIRMED', idempotent: false });
 
-    const stockAfterSale = (
+    // Novo comportamento WMS: confirmação mantém reserva, não consome estoque
+    // Estoque só é consumido na expedição (createShipment)
+    const stockAfterConfirm = (
       await app.inject({
         method: 'GET',
         url: '/api/v1/inventory/stock',
@@ -1110,9 +1112,9 @@ describe('Kommex API integration', () => {
         (row: { productId: string; warehouseId: string }) =>
           row.productId === productId && row.warehouseId === warehouseA,
       );
-    expect(stockAfterSale).toMatchObject({
-      quantity: 3,
-      reservedQuantity: 0,
+    expect(stockAfterConfirm).toMatchObject({
+      quantity: 10, // Estoque on-hand mantido (não consumido no confirm)
+      reservedQuantity: 7, // Reserva mantida para WMS
       availableQuantity: 3,
     });
 
@@ -1965,7 +1967,144 @@ describe('Kommex API integration', () => {
           eq(stockBalances.productId, product!.id),
         ),
       });
+      // Após expedição: estoque on-hand reduzido, reserva consumida
       expect(Number(balance!.quantity)).toBe(90);
+      expect(Number(balance!.reservedQuantity)).toBe(0);
+    });
+
+    it('maintains reserve on confirm, consumes on ship', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: 'WMS-RESERVE-001',
+          barcode: '7891234567899',
+          name: 'Reserve Test Product',
+          price: '50.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 50,
+          reason: 'Initial stock',
+          idempotencyKey: `reserve-test-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 15 }],
+          idempotencyKey: `reserve-test-order-${Date.now()}`,
+        },
+      });
+      expect(orderResponse.statusCode).toBe(201);
+      const order = orderResponse.json();
+
+      // Após create: reserva criada, estoque não consumido
+      let balance = await db.query.stockBalances.findFirst({
+        where: and(
+          eq(stockBalances.warehouseId, warehouseA),
+          eq(stockBalances.productId, product!.id),
+        ),
+      });
+      expect(Number(balance!.quantity)).toBe(50);
+      expect(Number(balance!.reservedQuantity)).toBe(15);
+
+      const confirmResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      expect(confirmResponse.statusCode).toBe(200);
+
+      // Após confirm: reserva mantida, estoque NÃO consumido (novo comportamento WMS)
+      balance = await db.query.stockBalances.findFirst({
+        where: and(
+          eq(stockBalances.warehouseId, warehouseA),
+          eq(stockBalances.productId, product!.id),
+        ),
+      });
+      expect(Number(balance!.quantity)).toBe(50);
+      expect(Number(balance!.reservedQuantity)).toBe(15);
+
+      // Criar e completar picking task
+      const taskResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          salesOrderId: order.id,
+          warehouseId: warehouseA,
+        },
+      });
+      const task = taskResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: '7891234567899',
+          quantity: 15,
+        },
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      // Criar expedição: aqui o estoque é consumido
+      const shipmentResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/shipments',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          pickingTaskId: task.id,
+          trackingCode: `TRACK-${Date.now()}`,
+          carrierName: 'Test Carrier',
+          idempotencyKey: `reserve-test-shipment-${Date.now()}`,
+        },
+      });
+      expect(shipmentResponse.statusCode).toBe(201);
+
+      // Após expedição: estoque consumido, reserva zerada
+      balance = await db.query.stockBalances.findFirst({
+        where: and(
+          eq(stockBalances.warehouseId, warehouseA),
+          eq(stockBalances.productId, product!.id),
+        ),
+      });
+      expect(Number(balance!.quantity)).toBe(35); // 50 - 15
       expect(Number(balance!.reservedQuantity)).toBe(0);
     });
 

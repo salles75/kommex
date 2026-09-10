@@ -398,21 +398,23 @@ export class SalesService {
 
       for (const item of items) {
         if (!item.trackStock) continue;
+        
+        // No fluxo WMS (reserved=true), a confirmação mantém a reserva
+        // A baixa de estoque ocorre apenas na expedição (createShipment)
         if (order.reserved) {
-          await consumeReservation(tx, {
-            organizationId: principal.organizationId,
-            warehouseId: order.warehouseId,
-            productId: item.productId,
-            quantity: item.quantity,
-          });
-        } else {
-          await applyOnHandDelta(tx, {
-            organizationId: principal.organizationId,
-            warehouseId: order.warehouseId,
-            productId: item.productId,
-            delta: new Decimal(item.quantity).negated(),
-          });
+          // Pedido com reserva: não consumir agora, apenas confirmar
+          // A reserva já existe desde o create() e será consumida no ship
+          continue;
         }
+        
+        // Fluxo direto sem WMS (reserved=false): baixa imediata
+        await applyOnHandDelta(tx, {
+          organizationId: principal.organizationId,
+          warehouseId: order.warehouseId,
+          productId: item.productId,
+          delta: new Decimal(item.quantity).negated(),
+        });
+        
         await recordMovement(tx, {
           organizationId: principal.organizationId,
           warehouseId: order.warehouseId,
