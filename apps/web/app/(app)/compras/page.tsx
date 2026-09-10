@@ -88,28 +88,26 @@ export default function PurchasesPage(): React.ReactNode {
       }
       toolbar={
         <Card>
-          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
-            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
-              <div className="relative">
-                <Search
-                  className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
-                  aria-hidden="true"
-                />
-                <Input
-                  id="purchase-search"
-                  type="search"
-                  className="pl-9"
-                  placeholder="Buscar: número, fornecedor, depósito"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </div>
+          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
+            <div className="relative min-w-0 flex-1">
+              <Search
+                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+                aria-hidden="true"
+              />
+              <Input
+                id="purchase-search"
+                type="search"
+                className="pl-9"
+                placeholder="Buscar: número, fornecedor, depósito"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
             </div>
             <Select
               id="purchase-status"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
-              className="w-40"
+              className="w-36 shrink-0"
             >
               <option value="ALL">Todos</option>
               <option value="DRAFT">Rascunho</option>
@@ -117,7 +115,7 @@ export default function PurchasesPage(): React.ReactNode {
               <option value="RECEIVED">Recebida</option>
               <option value="CANCELED">Cancelada</option>
             </Select>
-            <p className="min-w-fit text-sm text-muted" aria-live="polite">
+            <p className="shrink-0 text-sm text-muted" aria-live="polite">
               {filtered.length} {filtered.length === 1 ? 'compra' : 'compras'}
             </p>
           </div>

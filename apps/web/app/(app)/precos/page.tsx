@@ -50,31 +50,29 @@ export default function PriceListsPage(): React.ReactNode {
       }
       toolbar={
         <Card>
-          <div className="flex flex-wrap items-end gap-2 p-3 sm:p-4">
-            <div className="min-w-0 flex-1" style={{ minWidth: '16rem' }}>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                <Input
-                  id="price-search"
-                  type="search"
-                  className="pl-9"
-                  placeholder="Buscar: nome ou código"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </div>
+          <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+              <Input
+                id="price-search"
+                type="search"
+                className="pl-9"
+                placeholder="Buscar: nome ou código"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
             </div>
             <Select
               id="price-status"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
-              className="w-32"
+              className="w-28 shrink-0"
             >
               <option value="ALL">Todas</option>
               <option value="ACTIVE">Ativas</option>
               <option value="INACTIVE">Inativas</option>
             </Select>
-            <p className="min-w-fit text-sm text-muted">
+            <p className="shrink-0 text-sm text-muted">
               {filtered.length} {filtered.length === 1 ? 'lista' : 'listas'}
             </p>
           </div>
