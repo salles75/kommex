@@ -54,7 +54,7 @@ export default function CustomersPage(): React.ReactNode {
       toolbar={
         <Card>
           <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3 md:flex-nowrap">
-            <div className="relative min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1 max-w-md">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
               <Input
                 id="customer-search"
