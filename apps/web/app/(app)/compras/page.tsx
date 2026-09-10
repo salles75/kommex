@@ -173,7 +173,7 @@ export default function PurchasesPage(): React.ReactNode {
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[880px] text-left text-sm">
-                <thead className="sticky top-0 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+                <thead className="sticky top-0 z-10 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
                     <th className="px-3 py-2 font-semibold">Compra</th>
                     <th className="px-3 py-2 font-semibold">Fornecedor</th>

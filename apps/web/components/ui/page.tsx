@@ -31,11 +31,13 @@ export function StickyPageLayout({
 }): React.ReactNode {
   return (
     <div className="flex flex-col" style={{ height: 'calc(100vh - 4rem)' }}>
-      <div className="sticky top-0 z-10 space-y-3 bg-background pb-3">
+      <div className="sticky top-0 z-20 space-y-3 bg-background pb-3">
         {header}
         {toolbar}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">{children}</div>
+      <div className="relative min-h-0 flex-1 overflow-auto">
+        {children}
+      </div>
     </div>
   );
 }

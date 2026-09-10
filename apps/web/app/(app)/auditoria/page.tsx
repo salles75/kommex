@@ -79,7 +79,7 @@ export default function AuditPage(): React.ReactNode {
         {filtered.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+              <thead className="sticky top-0 z-10 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th className="px-5 py-3 font-semibold">Quando</th>
                   <th className="px-5 py-3 font-semibold">Quem</th>

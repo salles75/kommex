@@ -65,7 +65,7 @@ export default function WmsPage(): React.ReactNode {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
-              <thead className="sticky top-0 border-b bg-surface-subtle">
+              <thead className="sticky top-0 z-10 border-b bg-surface-subtle">
                 <tr className="text-left text-xs uppercase tracking-wide text-muted">
                   <th className="px-3 py-2 font-semibold sm:px-4">Número</th>
                   <th className="px-3 py-2 font-semibold sm:px-4">Depósito</th>
