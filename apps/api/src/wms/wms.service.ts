@@ -606,13 +606,13 @@ export class WmsService {
       const newCheckedQuantity = toDecimal(item.checkedQuantity).plus(input.quantity);
       const pickedQuantity = toDecimal(item.pickedQuantity);
 
-      // Allow up to 110% divergence (same as picking)
-      if (newCheckedQuantity.greaterThan(pickedQuantity.times(1.1))) {
+      // Conference requires exact match: reject any checked > picked
+      if (newCheckedQuantity.greaterThan(pickedQuantity)) {
         throw new DomainError(
-          'Checked quantity exceeds 110% of picked quantity',
+          'Checked quantity exceeds picked quantity',
           HttpStatus.CONFLICT,
-          undefined,
-          'EXCESSIVE_QUANTITY',
+          'https://kommex.local/problems/conference-excess',
+          'CONFERENCE_EXCESS',
         );
       }
 
@@ -719,7 +719,15 @@ export class WmsService {
           );
         }
 
-        // Excess is allowed up to 110%, already validated in scanAndCheck
+        // Check for excess (checked > picked) - conference must be exact match
+        if (checked.greaterThan(picked)) {
+          throw new DomainError(
+            'Conference excess detected: checked quantity exceeds picked',
+            HttpStatus.CONFLICT,
+            'https://kommex.local/problems/conference-excess',
+            'CONFERENCE_EXCESS',
+          );
+        }
       }
 
       await tx

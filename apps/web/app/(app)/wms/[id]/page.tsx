@@ -7,9 +7,30 @@ import { use, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
-import { apiFetch } from '@/lib/api';
+import { ApiError, apiFetch } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
+
+function getWmsErrorMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return error instanceof Error ? error.message : 'Erro inesperado';
+  }
+
+  const errorMessages: Record<string, string> = {
+    SCAN_MISMATCH: 'Código bipado não corresponde ao SKU/EAN do produto',
+    NOTHING_PICKED: 'Separe ao menos 1 item antes de concluir',
+    NOTHING_CHECKED: 'Confira todos os itens antes de concluir conferência ou expedir',
+    CONFERENCE_SHORTAGE: 'Falta na conferência: quantidade conferida é menor que a separada',
+    CONFERENCE_EXCESS: 'Excesso na conferência: quantidade conferida é maior que a separada',
+    EXCESSIVE_QUANTITY: 'Quantidade excede o limite permitido',
+  };
+
+  if (error.code && errorMessages[error.code]) {
+    return errorMessages[error.code];
+  }
+
+  return error.message || 'Erro ao executar operação';
+}
 
 type PickingTaskItem = {
   id: string;
@@ -84,12 +105,7 @@ export default function WmsTaskDetailPage({
         setScanQuantity('1');
         await reload();
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Erro ao escanear item';
-        setActionError(
-          message.includes('SCAN_MISMATCH')
-            ? 'Código bipado não corresponde ao SKU/EAN do produto'
-            : message,
-        );
+        setActionError(getWmsErrorMessage(err));
       } finally {
         setActionLoading(false);
       }
@@ -114,16 +130,7 @@ export default function WmsTaskDetailPage({
         setCheckQuantity('1');
         await reload();
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Erro ao conferir item';
-        setActionError(
-          message.includes('SCAN_MISMATCH')
-            ? 'Código não corresponde ao SKU/EAN do produto'
-            : message.includes('CONFERENCE_SHORTAGE')
-            ? 'Falta detectada: quantidade conferida menor que separada'
-            : message.includes('EXCESSIVE_QUANTITY')
-            ? 'Quantidade conferida excede 110% da quantidade separada'
-            : message,
-        );
+        setActionError(getWmsErrorMessage(err));
       } finally {
         setActionLoading(false);
       }
@@ -200,7 +207,7 @@ export default function WmsTaskDetailPage({
       }
       await reload();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Erro ao separar restante');
+      setActionError(getWmsErrorMessage(err));
     } finally {
       setActionLoading(false);
     }
@@ -227,7 +234,7 @@ export default function WmsTaskDetailPage({
       }
       await reload();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Erro ao conferir todos');
+      setActionError(getWmsErrorMessage(err));
     } finally {
       setActionLoading(false);
     }
@@ -266,16 +273,7 @@ export default function WmsTaskDetailPage({
         }
         await reload();
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Erro ao executar ação';
-        setActionError(
-          message.includes('NOTHING_PICKED')
-            ? 'Separe ao menos 1 item antes de concluir'
-            : message.includes('NOTHING_CHECKED')
-            ? 'Confira todos os itens antes de concluir conferência ou expedir'
-            : message.includes('CONFERENCE_SHORTAGE')
-            ? 'Falta detectada na conferência: verifique as quantidades'
-            : message,
-        );
+        setActionError(getWmsErrorMessage(err));
       } finally {
         setActionLoading(false);
       }
@@ -395,7 +393,7 @@ export default function WmsTaskDetailPage({
                   <td className="px-4 py-3 sm:px-5">{item.requestedQuantity}</td>
                   <td className="px-4 py-3 sm:px-5">{item.pickedQuantity}</td>
                   {(task.status === 'COMPLETED' || task.status === 'CHECKED') && (
-                    <td className="px-4 py-3 sm:px-5">{item.checkedQuantity}</td>
+                    <td className="px-4 py-3 sm:px-5">{item.checkedQuantity ?? 0}</td>
                   )}
                   <td className="px-4 py-3 sm:px-5">
                     {task.status === 'CHECKED' && item.checkedQuantity >= item.pickedQuantity ? (

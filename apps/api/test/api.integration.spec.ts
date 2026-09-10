@@ -1,7 +1,7 @@
 import { hash } from 'argon2';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { createApplication } from '../src/main';
 import { resetEnvironmentForTests } from '../src/config/environment';
 import { DatabaseService } from '../src/database/database.service';
@@ -2609,6 +2609,469 @@ describe('Kommex API integration', () => {
 
       expect(shipmentResponse.statusCode).toBe(409);
       expect(shipmentResponse.json().code).toBe('NOTHING_PICKED');
+    });
+
+    it('requires conference with exact match before shipment', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: `WMS-CONF-${Date.now()}`,
+          barcode: `789CONF${Date.now()}`,
+          name: 'Conference Test Product',
+          price: '100.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 100,
+          reason: 'Initial stock for conference test',
+          idempotencyKey: `conf-test-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 10 }],
+          idempotencyKey: `conf-test-order-${Date.now()}`,
+        },
+      });
+      const order = orderResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+
+      const taskResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          salesOrderId: order.id,
+          warehouseId: warehouseA,
+        },
+      });
+      const task = taskResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.barcode!,
+          quantity: 10,
+        },
+      });
+
+      const completePickingResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+      expect(completePickingResponse.statusCode).toBe(200);
+
+      // Cannot ship without conference
+      const earlyShipResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/shipments',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          pickingTaskId: task.id,
+          idempotencyKey: `conf-early-ship-${Date.now()}`,
+        },
+      });
+      expect(earlyShipResponse.statusCode).toBe(409);
+
+      // Scan-check matching the picked quantity
+      const scanCheckResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.barcode!,
+          quantity: 10,
+        },
+      });
+      expect(scanCheckResponse.statusCode).toBe(200);
+
+      // Complete conference
+      const completeCheckResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+      expect(completeCheckResponse.statusCode).toBe(200);
+
+      // Now shipment should succeed
+      const shipResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/shipments',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          pickingTaskId: task.id,
+          idempotencyKey: `conf-test-ship-${Date.now()}`,
+        },
+      });
+      expect(shipResponse.statusCode).toBe(201);
+    });
+
+    it('rejects scan-check when checked quantity exceeds picked', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: `WMS-EXCESS-${Date.now()}`,
+          barcode: `789EXCESS${Date.now()}`,
+          name: 'Excess Conference Product',
+          price: '50.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 100,
+          reason: 'Initial stock',
+          idempotencyKey: `excess-test-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 5 }],
+          idempotencyKey: `excess-test-order-${Date.now()}`,
+        },
+      });
+      const order = orderResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+
+      const taskResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          salesOrderId: order.id,
+          warehouseId: warehouseA,
+        },
+      });
+      const task = taskResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      // Pick 5 units
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.barcode!,
+          quantity: 5,
+        },
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      // Try to check 6 units (excess)
+      const excessCheckResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.barcode!,
+          quantity: 6,
+        },
+      });
+      expect(excessCheckResponse.statusCode).toBe(409);
+      expect(excessCheckResponse.json().code).toBe('CONFERENCE_EXCESS');
+    });
+
+    it('blocks complete-check when checked < picked (shortage)', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: `WMS-SHORT-${Date.now()}`,
+          barcode: `789SHORT${Date.now()}`,
+          name: 'Shortage Conference Product',
+          price: '50.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 100,
+          reason: 'Initial stock',
+          idempotencyKey: `short-test-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 10 }],
+          idempotencyKey: `short-test-order-${Date.now()}`,
+        },
+      });
+      const order = orderResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+
+      const taskResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          salesOrderId: order.id,
+          warehouseId: warehouseA,
+        },
+      });
+      const task = taskResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      // Pick 10 units
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.barcode!,
+          quantity: 10,
+        },
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      // Check only 8 units (shortage)
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.barcode!,
+          quantity: 8,
+        },
+      });
+
+      // Try to complete check with shortage
+      const completeCheckResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+      expect(completeCheckResponse.statusCode).toBe(409);
+      expect(completeCheckResponse.json().code).toBe('CONFERENCE_SHORTAGE');
+    });
+
+    it('blocks complete-check when checked > picked (excess)', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: `WMS-CEXCESS-${Date.now()}`,
+          barcode: `789CEXCESS${Date.now()}`,
+          name: 'Complete Check Excess Product',
+          price: '50.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 100,
+          reason: 'Initial stock',
+          idempotencyKey: `cexcess-test-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 8 }],
+          idempotencyKey: `cexcess-test-order-${Date.now()}`,
+        },
+      });
+      const order = orderResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+
+      const taskResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          salesOrderId: order.id,
+          warehouseId: warehouseA,
+        },
+      });
+      const task = taskResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      // Pick 8 units
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.barcode!,
+          quantity: 8,
+        },
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      // Manually force check 9 (simulating a race or direct DB write)
+      await db
+        .update(pickingTasks)
+        .set({ status: 'COMPLETED' })
+        .where(eq(pickingTasks.id, task.id));
+
+      // Manually update checked_quantity to 9 via raw SQL to bypass scan-check validation
+      await db.execute(
+        sql`UPDATE picking_task_items SET checked_quantity = 9 WHERE picking_task_id = ${task.id}`,
+      );
+
+      // Try to complete check with excess
+      const completeCheckResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+      expect(completeCheckResponse.statusCode).toBe(409);
+      expect(completeCheckResponse.json().code).toBe('CONFERENCE_EXCESS');
     });
   });
 });
