@@ -2210,5 +2210,235 @@ describe('Kommex API integration', () => {
       expect(tasksA.json().length).toBeGreaterThan(0);
       expect(tasksB.json()).toEqual([]);
     });
+
+    it('auto-creates picking task on confirm and prevents duplicates', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: `WMS-AUTO-${Date.now()}`,
+          barcode: `789${Date.now()}`,
+          name: 'Auto Task Product',
+          price: '75.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 100,
+          reason: 'Initial stock',
+          idempotencyKey: `auto-task-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 20 }],
+          idempotencyKey: `auto-task-order-${Date.now()}`,
+        },
+      });
+      expect(orderResponse.statusCode).toBe(201);
+      const order = orderResponse.json();
+      expect(order.reserved).toBe(true);
+
+      const tasksBeforeConfirm = await app.inject({
+        method: 'GET',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      const taskCountBefore = tasksBeforeConfirm.json().length;
+
+      const confirmResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      expect(confirmResponse.statusCode).toBe(200);
+      const confirmedOrder = confirmResponse.json();
+      expect(confirmedOrder.status).toBe('PICKING');
+
+      const tasksAfterConfirm = await app.inject({
+        method: 'GET',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      const taskCountAfter = tasksAfterConfirm.json().length;
+      expect(taskCountAfter).toBe(taskCountBefore + 1);
+
+      const autoCreatedTask = tasksAfterConfirm
+        .json()
+        .find((t: { salesOrderId: string }) => t.salesOrderId === order.id);
+      expect(autoCreatedTask).toBeDefined();
+      expect(autoCreatedTask.status).toBe('PENDING');
+      expect(autoCreatedTask.warehouseId).toBe(warehouseA);
+
+      const secondConfirmResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      expect(secondConfirmResponse.statusCode).toBe(200);
+      expect(secondConfirmResponse.json().idempotent).toBe(true);
+
+      const tasksAfterSecondConfirm = await app.inject({
+        method: 'GET',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      expect(tasksAfterSecondConfirm.json().length).toBe(taskCountAfter);
+
+      const tasksForOrder = tasksAfterSecondConfirm
+        .json()
+        .filter((t: { salesOrderId: string }) => t.salesOrderId === order.id);
+      expect(tasksForOrder).toHaveLength(1);
+    });
+
+    it('makes shipment creation idempotent on retry', async () => {
+      const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+      const db = app.get(DatabaseService).db;
+
+      const [product] = await db
+        .insert(products)
+        .values({
+          organizationId: (
+            await db.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, 'a@example.com'),
+            })
+          )!.id,
+          sku: `WMS-IDEM-${Date.now()}`,
+          barcode: `788${Date.now()}`,
+          name: 'Idempotent Ship Product',
+          price: '60.00',
+        })
+        .returning();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product!.id,
+          type: 'RECEIPT',
+          quantity: 100,
+          reason: 'Initial stock',
+          idempotencyKey: `idem-ship-receipt-${Date.now()}`,
+        },
+      });
+
+      const orderResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sales',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          warehouseId: warehouseA,
+          items: [{ productId: product!.id, quantity: 25 }],
+          idempotencyKey: `idem-ship-order-${Date.now()}`,
+        },
+      });
+      const order = orderResponse.json();
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/sales/${order.id}/confirm`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+
+      const tasksResponse = await app.inject({
+        method: 'GET',
+        url: '/api/v1/wms/picking-tasks',
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      const task = tasksResponse
+        .json()
+        .find((t: { salesOrderId: string }) => t.salesOrderId === order.id);
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/start`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.sku,
+          quantity: 25,
+        },
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      const firstShipment = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/shipments',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          pickingTaskId: task.id,
+          trackingCode: `IDEM-TRACK-${Date.now()}`,
+          carrierName: 'Test Carrier',
+          idempotencyKey: `idem-ship-${Date.now()}`,
+        },
+      });
+      expect(firstShipment.statusCode).toBe(201);
+      const firstShipmentData = firstShipment.json();
+      expect(firstShipmentData.idempotent).toBe(false);
+      expect(firstShipmentData.number).toMatch(/^SH-/);
+
+      const secondShipment = await app.inject({
+        method: 'POST',
+        url: '/api/v1/wms/shipments',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          pickingTaskId: task.id,
+          trackingCode: 'DIFFERENT-TRACKING',
+          carrierName: 'Different Carrier',
+          idempotencyKey: `different-key-${Date.now()}`,
+        },
+      });
+      expect(secondShipment.statusCode).toBe(201);
+      const secondShipmentData = secondShipment.json();
+      expect(secondShipmentData.idempotent).toBe(true);
+      expect(secondShipmentData.id).toBe(firstShipmentData.id);
+      expect(secondShipmentData.number).toBe(firstShipmentData.number);
+      expect(secondShipmentData.trackingCode).toBe(firstShipmentData.trackingCode);
+
+      const balance = await db.query.stockBalances.findFirst({
+        where: and(
+          eq(stockBalances.warehouseId, warehouseA),
+          eq(stockBalances.productId, product!.id),
+        ),
+      });
+      expect(Number(balance!.quantity)).toBe(75);
+      expect(Number(balance!.reservedQuantity)).toBe(0);
+    });
   });
 });

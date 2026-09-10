@@ -10,6 +10,8 @@ import {
   auditEvents,
   customers,
   priceLists,
+  pickingTaskItems,
+  pickingTasks,
   products,
   salesOrderItems,
   salesOrders,
@@ -19,6 +21,7 @@ import { AuthenticatedUser } from '../identity/identity.module';
 import { assertPermission, can } from '../identity/permissions';
 import {
   applyOnHandDelta,
+  AppTransaction,
   consumeReservation,
   lockActiveWarehouse,
   recordMovement,
@@ -453,8 +456,100 @@ export class SalesService {
           entityId: order.id,
         }),
       );
+
+      // Criar picking task automaticamente se houver reserva (fluxo WMS)
+      if (confirmed.reserved) {
+        await this.createPickingTaskForOrder(tx, principal, confirmed);
+      }
+
       return { ...confirmed, total: Number(confirmed.total), idempotent: false };
     });
+  }
+
+  private async createPickingTaskForOrder(
+    tx: AppTransaction,
+    principal: AuthenticatedUser,
+    order: typeof salesOrders.$inferSelect,
+  ) {
+    // Verificar se já existe picking task ativa para este pedido
+    const existingTask = await tx.query.pickingTasks.findFirst({
+      where: and(
+        eq(pickingTasks.organizationId, principal.organizationId),
+        eq(pickingTasks.salesOrderId, order.id),
+        sql`${pickingTasks.status} != 'CANCELED'`,
+      ),
+    });
+
+    if (existingTask) {
+      // Já existe tarefa ativa, não criar duplicata
+      return;
+    }
+
+    const task = (
+      await tx
+        .insert(pickingTasks)
+        .values({
+          organizationId: principal.organizationId,
+          salesOrderId: order.id,
+          warehouseId: order.warehouseId,
+          notes: 'Tarefa criada automaticamente na confirmação',
+          createdBy: principal.userId,
+        })
+        .returning()
+    )[0]!;
+
+    const orderItems = await tx
+      .select({
+        productId: salesOrderItems.productId,
+        quantity: salesOrderItems.quantity,
+        sku: products.sku,
+        barcode: products.barcode,
+      })
+      .from(salesOrderItems)
+      .innerJoin(
+        products,
+        and(
+          eq(products.organizationId, salesOrderItems.organizationId),
+          eq(products.id, salesOrderItems.productId),
+        ),
+      )
+      .where(
+        and(
+          eq(salesOrderItems.organizationId, principal.organizationId),
+          eq(salesOrderItems.salesOrderId, order.id),
+        ),
+      );
+
+    await tx.insert(pickingTaskItems).values(
+      orderItems.map((item) => ({
+        organizationId: principal.organizationId,
+        pickingTaskId: task.id,
+        productId: item.productId,
+        requestedQuantity: item.quantity,
+        sku: item.sku,
+        ean: item.barcode,
+      })),
+    );
+
+    await tx
+      .update(salesOrders)
+      .set({ status: 'PICKING', updatedAt: new Date() })
+      .where(
+        and(
+          eq(salesOrders.organizationId, principal.organizationId),
+          eq(salesOrders.id, order.id),
+        ),
+      );
+
+    await tx.insert(auditEvents).values(
+      this.audit.event({
+        organizationId: principal.organizationId,
+        actorUserId: principal.userId,
+        action: 'picking_task.created',
+        entityType: 'picking_task',
+        entityId: task.id,
+      }),
+    );
   }
 
   async cancel(principal: AuthenticatedUser, orderId: string) {

@@ -587,18 +587,22 @@ export class WmsService {
     assertPermission(principal, 'wms.shipment.create');
 
     return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(
-        hashtext(${principal.organizationId}), hashtext(${input.idempotencyKey})
-      )`);
-
-      const existing = await tx.query.shipments.findFirst({
+      // Verificar se já existe shipment para esta picking task (idempotência)
+      const existingShipment = await tx.query.shipments.findFirst({
         where: and(
           eq(shipments.organizationId, principal.organizationId),
-          sql`tracking_code = ${input.trackingCode}`,
+          eq(shipments.pickingTaskId, input.pickingTaskId),
         ),
       });
-      if (existing && input.trackingCode) {
-        return { ...existing, idempotent: true };
+
+      if (existingShipment) {
+        return {
+          ...existingShipment,
+          shippedAt: existingShipment.shippedAt.toISOString(),
+          createdAt: existingShipment.createdAt.toISOString(),
+          updatedAt: existingShipment.updatedAt.toISOString(),
+          idempotent: true,
+        };
       }
 
       const task = await tx.query.pickingTasks.findFirst({

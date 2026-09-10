@@ -34,6 +34,18 @@ type PickingTask = {
   items: PickingTaskItem[];
 };
 
+type Shipment = {
+  id: string;
+  number: string;
+  shippedAt: string;
+  trackingCode: string | null;
+  carrierName: string | null;
+};
+
+type SalesOrder = {
+  status: string;
+};
+
 export default function WmsTaskDetailPage({
   params,
 }: {
@@ -44,8 +56,19 @@ export default function WmsTaskDetailPage({
   const [actionError, setActionError] = useState<string | null>(null);
 
   const loader = useCallback(async () => {
-    const response = await apiFetch(`wms/picking-tasks/${resolvedParams.id}`);
-    return response as PickingTask;
+    const [taskResponse, shipmentsResponse, orderResponse] = await Promise.all([
+      apiFetch(`wms/picking-tasks/${resolvedParams.id}`),
+      apiFetch(`wms/shipments?pickingTaskId=${resolvedParams.id}`).catch(() => []),
+      apiFetch(`wms/picking-tasks/${resolvedParams.id}`).then(async (task: any) => {
+        return apiFetch(`sales/orders/${task.salesOrderId}`);
+      }).catch(() => null),
+    ]);
+    
+    return {
+      task: taskResponse as PickingTask,
+      shipments: (Array.isArray(shipmentsResponse) ? shipmentsResponse : []) as Shipment[],
+      order: orderResponse as SalesOrder | null,
+    };
   }, [resolvedParams.id]);
 
   const { data, error, loading, reload } = useResource(loader);
@@ -90,7 +113,8 @@ export default function WmsTaskDetailPage({
   if (error) return <ErrorState message={error} />;
   if (!data) return <ErrorState message="Tarefa não encontrada" />;
 
-  const task = data;
+  const { task, shipments, order } = data;
+  const hasShipment = shipments.length > 0 || order?.status === 'SHIPPED';
 
   return (
     <div className="space-y-6">
@@ -109,6 +133,24 @@ export default function WmsTaskDetailPage({
       />
 
       {actionError && <InlineAlert tone="danger">{actionError}</InlineAlert>}
+
+      {hasShipment && shipments[0] && (
+        <Card>
+          <div className="p-4 sm:p-5">
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 items-center justify-center rounded-lg bg-success-soft text-success">
+                <Truck className="size-5" />
+              </div>
+              <div className="flex-1">
+                <div className="font-semibold">Expedição {shipments[0].number}</div>
+                <div className="text-sm text-muted">
+                  {shipments[0].trackingCode ? `Rastreio: ${shipments[0].trackingCode}` : 'Expedida'} em {formatDate(shipments[0].shippedAt)}
+                </div>
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
 
       <Card>
         <div className="border-b p-4 sm:p-5">
@@ -200,7 +242,7 @@ export default function WmsTaskDetailPage({
                 Concluir Separação
               </Button>
             )}
-            {task.status === 'COMPLETED' && (
+            {task.status === 'COMPLETED' && !hasShipment && (
               <Button onClick={() => handleAction('ship')} disabled={actionLoading}>
                 <Truck className="size-4" />
                 Criar Expedição
