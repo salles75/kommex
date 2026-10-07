@@ -11,11 +11,10 @@ import {
 export const purchaseOrderStatusSchema = z.enum(['DRAFT', 'APPROVED', 'RECEIVED', 'CANCELED']);
 export type PurchaseOrderStatus = z.infer<typeof purchaseOrderStatusSchema>;
 
-export const createPurchaseOrderRequestSchema = z
+const purchaseOrderRequestBaseSchema = z
   .object({
     supplierId: uuidSchema,
     warehouseId: uuidSchema,
-    idempotencyKey: idempotencyKeySchema,
     notes: optionalNullableString(z.string().trim().min(1).max(5000)),
     items: z
       .array(
@@ -30,8 +29,12 @@ export const createPurchaseOrderRequestSchema = z
       .min(1)
       .max(100),
   })
-  .strict()
-  .superRefine((value, context) => {
+  .strict();
+
+function enforceUniqueProducts(
+  value: { items: Array<{ productId: string }> },
+  context: z.RefinementCtx,
+) {
     const seen = new Set<string>();
     value.items.forEach((item, index) => {
       if (seen.has(item.productId)) {
@@ -43,8 +46,17 @@ export const createPurchaseOrderRequestSchema = z
       }
       seen.add(item.productId);
     });
-  });
+}
+
+export const createPurchaseOrderRequestSchema = purchaseOrderRequestBaseSchema
+  .extend({ idempotencyKey: idempotencyKeySchema })
+  .strict()
+  .superRefine(enforceUniqueProducts);
 export type CreatePurchaseOrderRequest = z.infer<typeof createPurchaseOrderRequestSchema>;
+
+export const updatePurchaseOrderRequestSchema =
+  purchaseOrderRequestBaseSchema.superRefine(enforceUniqueProducts);
+export type UpdatePurchaseOrderRequest = z.infer<typeof updatePurchaseOrderRequestSchema>;
 
 export const purchaseOrderItemSchema = z.object({
   id: uuidSchema,

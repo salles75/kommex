@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft } from 'lucide-react';
+import { IconArrowLeft } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback } from 'react';
@@ -24,7 +24,7 @@ export default function EditPriceListPage(): React.ReactNode {
       products: normalizeProducts(productsPayload).filter((product) => product.status === 'ACTIVE'),
     };
   }, [id]);
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, { key: `pricing/lists/${id}+products`, tags: ['pricing', 'products'] });
 
   return (
     <div className="space-y-6">
@@ -34,7 +34,7 @@ export default function EditPriceListPage(): React.ReactNode {
         actions={
           <Button variant="secondary" asChild>
             <Link href={data ? `/precos/${data.list.id}` : '/precos'}>
-              <ArrowLeft className="size-4" />
+              <IconArrowLeft className="size-4" />
               Voltar
             </Link>
           </Button>

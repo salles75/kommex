@@ -1,10 +1,11 @@
 'use client';
 
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { IconArrowLeft, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 
+import { LineEditor } from '@/components/forms/line-editor';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
@@ -39,7 +40,7 @@ export default function NewReturnPage(): React.ReactNode {
       purchases: purchases.filter((order) => order.status === 'RECEIVED'),
     };
   }, []);
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, { key: 'screen:return-new', tags: ['sales', 'purchases'] });
   const sources = useMemo(
     (): Array<OrderView | PurchaseOrderView> =>
       kind === 'SALE' ? (data?.sales ?? []) : (data?.purchases ?? []),
@@ -103,11 +104,11 @@ export default function NewReturnPage(): React.ReactNode {
     <div className="space-y-6">
       <PageHeader
         title="Nova devolução"
-        description="Escolha a venda confirmada ou a compra recebida e informe as quantidades a devolver."
+        description="O rascunho não mexe no estoque. Confirmar a de venda devolve a quantidade. Confirmar a de compra tira a quantidade."
         actions={
           <Button variant="secondary" asChild>
             <Link href="/devolucoes">
-              <ArrowLeft className="size-4" />
+              <IconArrowLeft className="size-4" />
               Voltar
             </Link>
           </Button>
@@ -119,9 +120,12 @@ export default function NewReturnPage(): React.ReactNode {
         <form onSubmit={submit} className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-6">
             <Card className="p-5 sm:p-6">
-              <h2 className="text-lg font-semibold">Origem</h2>
+              <h2 className="text-lg font-semibold">De onde veio</h2>
+              <p className="mt-1 text-sm text-muted">
+                Só entra venda já confirmada ou compra já recebida. A quantidade não pode passar do que saiu naquele documento.
+              </p>
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
-                <Field id="return-kind" label="Tipo" required>
+                <Field id="return-kind" label="O que está voltando" required>
                   <Select
                     id="return-kind"
                     value={kind}
@@ -130,8 +134,8 @@ export default function NewReturnPage(): React.ReactNode {
                       setSourceId('');
                     }}
                   >
-                    <option value="SALE">Devolução de venda</option>
-                    <option value="PURCHASE">Devolução de compra</option>
+                    <option value="SALE">Cliente devolvendo uma venda</option>
+                    <option value="PURCHASE">Loja devolvendo uma compra</option>
                   </Select>
                 </Field>
                 <Field
@@ -160,7 +164,7 @@ export default function NewReturnPage(): React.ReactNode {
                   </Select>
                 </Field>
                 <div className="sm:col-span-2">
-                  <Field id="return-notes" label="Observações">
+                  <Field id="return-notes" label="Anotação" hint="Só a equipe vê.">
                     <Textarea
                       id="return-notes"
                       value={notes}
@@ -172,7 +176,12 @@ export default function NewReturnPage(): React.ReactNode {
             </Card>
             <Card>
               <div className="flex items-center justify-between gap-3 border-b p-5 sm:px-6">
-                <h2 className="text-lg font-semibold">Itens</h2>
+                <div>
+                  <h2 className="text-lg font-semibold">O que volta</h2>
+                  <p className="mt-1 text-sm text-muted">
+                    A quantidade não pode passar do que saiu no documento.
+                  </p>
+                </div>
                 <Button
                   type="button"
                   variant="secondary"
@@ -184,72 +193,71 @@ export default function NewReturnPage(): React.ReactNode {
                     setNextKey((value) => value + 1);
                   }}
                 >
-                  <Plus className="size-4" />
+                  <IconPlus className="size-4" />
                   Adicionar
                 </Button>
               </div>
-              {items.map((item, index) => (
-                <div
-                  key={item.key}
-                  className="grid gap-4 border-t p-5 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:px-6"
-                >
-                  <Field id={`return-product-${item.key}`} label={`Produto ${index + 1}`} required>
-                    <Select
-                      id={`return-product-${item.key}`}
-                      value={item.productId}
-                      required
-                      onChange={(event) =>
-                        setItems((current) =>
-                          current.map((row) =>
-                            row.key === item.key ? { ...row, productId: event.target.value } : row,
-                          ),
-                        )
-                      }
-                    >
-                      <option value="">Selecione</option>
-                      {sourceItems.map((sourceItem) => (
-                        <option key={sourceItem.productId} value={sourceItem.productId}>
-                          {sourceItem.productName} · original {sourceItem.quantity}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Field id={`return-qty-${item.key}`} label="Quantidade" required>
-                    <Input
-                      type="number"
-                      min="0.001"
-                      step="0.001"
-                      value={item.quantity}
-                      required
-                      onChange={(event) =>
-                        setItems((current) =>
-                          current.map((row) =>
-                            row.key === item.key ? { ...row, quantity: event.target.value } : row,
-                          ),
-                        )
-                      }
-                    />
-                  </Field>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="text-danger"
-                    disabled={items.length === 1}
-                    onClick={() =>
+              <div>
+                {items.map((item, index) => (
+                  <LineEditor
+                    key={item.key}
+                    columns="sm:grid-cols-[minmax(0,1fr)_8rem_2.75rem]"
+                    removeLabel={`Remover produto ${index + 1}`}
+                    removeDisabled={items.length === 1}
+                    onRemove={() =>
                       setItems((current) => current.filter((row) => row.key !== item.key))
                     }
                   >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </div>
-              ))}
+                    <Field id={`return-product-${item.key}`} label={`Produto ${index + 1}`} required>
+                      <Select
+                        id={`return-product-${item.key}`}
+                        value={item.productId}
+                        required
+                        onChange={(event) =>
+                          setItems((current) =>
+                            current.map((row) =>
+                              row.key === item.key ? { ...row, productId: event.target.value } : row,
+                            ),
+                          )
+                        }
+                      >
+                        <option value="">Selecione</option>
+                        {sourceItems.map((sourceItem) => (
+                          <option key={sourceItem.productId} value={sourceItem.productId}>
+                            {sourceItem.productName} · original {sourceItem.quantity}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field id={`return-qty-${item.key}`} label="Quantidade" required>
+                      <Input
+                        id={`return-qty-${item.key}`}
+                        className="tabular-nums"
+                        type="number"
+                        min="0.001"
+                        step="0.001"
+                        value={item.quantity}
+                        required
+                        onChange={(event) =>
+                          setItems((current) =>
+                            current.map((row) =>
+                              row.key === item.key ? { ...row, quantity: event.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                    </Field>
+                  </LineEditor>
+                ))}
+              </div>
             </Card>
           </div>
           <Card className="h-fit p-5 sm:p-6">
             <h2 className="text-lg font-semibold">Criar rascunho</h2>
             <p className="mt-2 text-sm text-muted">
-              A confirmação na tela de detalhes é que devolve o estoque (venda) ou baixa o saldo
-              (compra).
+              {kind === 'SALE'
+                ? 'Ao confirmar, a quantidade volta para o depósito da venda.'
+                : 'Ao confirmar, a quantidade sai do depósito da compra.'}
             </p>
             {selected && 'total' in selected ? (
               <p className="mt-4 text-sm">
@@ -264,9 +272,21 @@ export default function NewReturnPage(): React.ReactNode {
             {!sources.length ? (
               <div className="mt-5">
                 <InlineAlert>
-                  {kind === 'SALE'
-                    ? 'Não há vendas confirmadas para devolver.'
-                    : 'Não há compras recebidas para devolver.'}
+                  {kind === 'SALE' ? (
+                    <>
+                      Nenhuma venda confirmada.{' '}
+                      <Link href="/vendas/nova" className="font-semibold underline">
+                        Novo pedido
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      Nenhuma compra recebida.{' '}
+                      <Link href="/compras/nova" className="font-semibold underline">
+                        Nova compra
+                      </Link>
+                    </>
+                  )}
                 </InlineAlert>
               </div>
             ) : null}

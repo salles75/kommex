@@ -1,3 +1,13 @@
+import {
+  generationForPath,
+  invalidateResourceTag,
+  readFreshGet,
+  readGetFlight,
+  releaseGetFlight,
+  rememberGet,
+  retainGetFlight,
+  tagOfPath,
+} from '@/lib/resource-cache';
 import type {
   AuditEventView,
   CustomerView,
@@ -46,6 +56,20 @@ const PROBLEM_MESSAGES: Record<string, string> = {
   DISCOUNT_UNAUTHORIZED: 'Desconto acima do permitido. Um administrador precisa autorizar.',
   INSUFFICIENT_STOCK: 'Estoque insuficiente para esta operação.',
   FORBIDDEN: 'Você não tem permissão para esta operação.',
+  ROLE_PROTECTED: 'A função de proprietário fica protegida para a empresa não perder o acesso.',
+  ROLE_IN_USE: 'Há pessoas nesta função. Mude o papel delas antes de desativar ou excluir.',
+  ROLE_NAME_TAKEN: 'Já existe uma função com esse nome.',
+  ROLE_NOT_FOUND: 'Função não encontrada.',
+  ROLE_INACTIVE: 'Função inativa não pode ser atribuída.',
+  PAYMENT_SHORT: 'O pagamento não cobre o total da venda.',
+  PAYMENT_EXCEEDS: 'O troco só pode sair do dinheiro.',
+  CASH_SESSION_REQUIRED: 'Abra o caixa antes de vender no balcão.',
+  CASH_SESSION_CLOSED: 'O caixa não está aberto.',
+  FISCAL_DATA_MISSING: 'Faltam dados fiscais da empresa, da filial ou do produto.',
+  FISCAL_PROVIDER_NOT_CONFIGURED: 'Documento na fila. O provedor fiscal ainda não está configurado.',
+  FISCAL_ALREADY_AUTHORIZED: 'Cancele o documento fiscal autorizado antes de cancelar a venda.',
+  TITLE_SETTLED: 'Há recebimento baixado neste pedido. Estorne o título antes de cancelar.',
+  CUSTOMER_REQUIRED: 'Venda a prazo precisa de um cliente.',
 };
 
 export function readApiErrorCode(payload: unknown): string | undefined {
@@ -59,7 +83,31 @@ export function readApiErrorCode(payload: unknown): string | undefined {
 }
 
 export async function apiFetch<T = unknown>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/backend/${path.replace(/^\/+/, '')}`, {
+  const normalized = path.replace(/^\/+/, '');
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') {
+    const cached = readFreshGet<T>(normalized);
+    if (cached !== undefined) return cached;
+    const flight = readGetFlight(normalized);
+    if (flight) return flight as Promise<T>;
+
+    const generation = generationForPath(normalized);
+    const request = performApiFetch<T>(normalized, init).then((payload) => {
+      if (payload !== undefined) rememberGet(normalized, payload, generation);
+      return payload;
+    });
+    retainGetFlight(normalized, request);
+    void request.finally(() => releaseGetFlight(normalized, request));
+    return request;
+  }
+
+  const payload = await performApiFetch<T>(normalized, init);
+  invalidateResourceTag(tagOfPath(normalized));
+  return payload;
+}
+
+async function performApiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api/backend/${path}`, {
     ...init,
     headers: {
       Accept: 'application/json',
@@ -97,7 +145,7 @@ export function collectionFrom(payload: unknown): unknown[] {
     }
   }
 
-  throw new ApiError('A API retornou uma lista em formato inesperado.', 502);
+  throw new ApiError('A lista veio em um formato inesperado.', 502);
 }
 
 export function normalizeSession(payload: unknown): SessionUserView {
@@ -302,6 +350,10 @@ export function normalizeStock(payload: unknown): StockView[] {
       locationId: pickString(root, ['locationId']),
       locationCode: pickString(root, ['locationCode']),
       locationName: pickString(root, ['locationName']),
+      locationAisle: pickString(root, ['locationAisle', 'aisle']),
+      locationRack: pickString(root, ['locationRack', 'rack']),
+      locationShelf: pickString(root, ['locationShelf', 'shelf']),
+      locationBin: pickString(root, ['locationBin', 'bin']),
       storageType: pickString(root, ['storageType']),
     };
   });
@@ -353,6 +405,8 @@ function normalizeOrderRecord(item: unknown): OrderView {
     priceListId: pickString(root, ['priceListId', 'listaPrecoId']),
     priceListName: pickString(root, ['priceListName', 'listaPrecoNome']),
     status: pickString(root, ['status', 'situacao']) ?? 'UNKNOWN',
+    channel: pickString(root, ['channel', 'canal']) ?? undefined,
+    fiscalStatus: pickString(root, ['fiscalStatus', 'situacaoFiscal']) ?? undefined,
     reserved: pickBoolean(root, ['reserved', 'reservado']) ?? false,
     total: pickNumber(root, ['total', 'totalAmount', 'valorTotal']),
     createdAt: pickString(root, ['createdAt', 'date', 'dataCriacao']),
@@ -439,6 +493,8 @@ function normalizeProductRecord(item: unknown): ProductView {
     minimumPrice: pickNumber(root, ['minimumPrice', 'precoMinimo']),
     wholesalePrice: pickNumber(root, ['wholesalePrice', 'precoAtacado']),
     maxDiscountPercent: pickNumber(root, ['maxDiscountPercent', 'descontoMaximo']),
+    markupPercent: pickNumber(root, ['markupPercent', 'markup']),
+    wholesaleMarkupPercent: pickNumber(root, ['wholesaleMarkupPercent', 'markupAtacado']),
     trackStock: pickBoolean(root, ['trackStock', 'controlaEstoque']) ?? kind !== 'SERVICE',
     minimumStockMode:
       pickString(root, ['minimumStockMode'])?.toUpperCase() === 'MANUAL' ? 'MANUAL' : 'AUTOMATIC',
@@ -458,6 +514,15 @@ function normalizeProductRecord(item: unknown): ProductView {
     cest: pickString(root, ['cest']),
     originCode: pickString(root, ['originCode', 'codigoOrigem']),
     taxRate: pickNumber(root, ['taxRate', 'aliquota']),
+    cfopInternal: pickString(root, ['cfopInternal']),
+    cfopInterstate: pickString(root, ['cfopInterstate']),
+    icmsCst: pickString(root, ['icmsCst']),
+    icmsCsosn: pickString(root, ['icmsCsosn']),
+    pisCst: pickString(root, ['pisCst']),
+    cofinsCst: pickString(root, ['cofinsCst']),
+    icmsRate: pickNumber(root, ['icmsRate']),
+    pisRate: pickNumber(root, ['pisRate']),
+    cofinsRate: pickNumber(root, ['cofinsRate']),
     grossWeight: pickNumber(root, ['grossWeight', 'pesoBruto']),
     netWeight: pickNumber(root, ['netWeight', 'pesoLiquido']),
     dimensionsLength: pickNumber(root, ['dimensionsLength', 'comprimento']),
@@ -746,6 +811,7 @@ function normalizePriceListRecord(item: unknown): PriceListView {
     validTo: pickString(root, ['validTo', 'vigenciaFim']),
     isDefault: pickBoolean(root, ['isDefault', 'padrao']) ?? false,
     maxDiscountPercent: pickNumber(root, ['maxDiscountPercent', 'descontoMaximo']),
+    markupPercent: pickNumber(root, ['markupPercent', 'markup']),
     status: rawStatus === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     createdAt: pickString(root, ['createdAt', 'criadoEm']),
     updatedAt: pickString(root, ['updatedAt', 'atualizadoEm']),
@@ -920,7 +986,7 @@ async function readJson(response: Response): Promise<unknown> {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw new ApiError('A API retornou uma resposta inválida.', 502);
+    throw new ApiError('A resposta veio incompleta. Tente de novo.', 502);
   }
 }
 
@@ -984,11 +1050,11 @@ function pickBoolean(record: JsonRecord, keys: string[]): boolean | null {
 function requiredString(record: JsonRecord, keys: string[], entity: string): string {
   const value = pickString(record, keys);
   if (value) return value;
-  throw new ApiError(`A API retornou ${entity} sem identificação.`, 502);
+  throw new ApiError(`${entity} veio sem identificação.`, 502);
 }
 
 function requiredNumber(record: JsonRecord, keys: string[], field: string): number {
   const value = pickNumber(record, keys);
   if (value !== null) return value;
-  throw new ApiError(`A API retornou ${field} inválido.`, 502);
+  throw new ApiError(`${field} veio inválido.`, 502);
 }

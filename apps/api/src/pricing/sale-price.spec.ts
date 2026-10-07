@@ -1,6 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { DomainError } from '../common/http';
-import { decideSaleUnitPrice } from './sale-price';
+import { decideSaleUnitPrice, quoteSaleUnitPrice, stackedDiscountUnitPrice } from './sale-price';
 
 describe('sale unit price', () => {
   it('uses the resolved price when no override is sent', () => {
@@ -59,5 +59,74 @@ describe('sale unit price', () => {
     });
     expect(decision.authorizedOverride).toBe(true);
     expect(decision.discountPercent.toNumber()).toBe(20);
+  });
+
+  it('stacks item and sale discounts without passing the cap', () => {
+    const priced = stackedDiscountUnitPrice({
+      listUnitPrice: 100,
+      itemPercent: 10,
+      orderPercent: 10,
+      maxDiscountPercent: 10,
+    });
+    expect(priced.unitPrice.toNumber()).toBe(90);
+    expect(priced.limited).toBe(true);
+  });
+
+  it('applies the item discount and the sale discount when the cap allows both', () => {
+    const priced = stackedDiscountUnitPrice({
+      listUnitPrice: 100,
+      itemPercent: 10,
+      orderPercent: 10,
+      maxDiscountPercent: 20,
+    });
+    expect(priced.unitPrice.toNumber()).toBe(81);
+    expect(priced.limited).toBe(false);
+  });
+
+  it('keeps the discounted price at the product minimum', () => {
+    const priced = stackedDiscountUnitPrice({
+      listUnitPrice: 100,
+      itemPercent: 20,
+      orderPercent: 0,
+      maxDiscountPercent: 20,
+      minimumPrice: 90,
+    });
+    expect(priced.unitPrice.toNumber()).toBe(90);
+    expect(priced.limited).toBe(true);
+  });
+
+  it('applies a sale discount above the cap when the operator can authorize it', () => {
+    const priced = quoteSaleUnitPrice({
+      catalogUnitPrice: 100,
+      orderPercent: 10,
+      maxDiscountPercent: 0,
+      minimumPrice: null,
+      canOverrideDiscount: true,
+    });
+    expect(priced.unitPrice.toNumber()).toBe(90);
+    expect(priced.limited).toBe(false);
+  });
+
+  it('keeps a sale discount inside the cap when the operator cannot authorize more', () => {
+    const priced = quoteSaleUnitPrice({
+      catalogUnitPrice: 100,
+      orderPercent: 10,
+      maxDiscountPercent: 0,
+      minimumPrice: null,
+      canOverrideDiscount: false,
+    });
+    expect(priced.unitPrice.toNumber()).toBe(100);
+    expect(priced.limited).toBe(true);
+  });
+
+  it('uses a manually typed price for that sale', () => {
+    const priced = quoteSaleUnitPrice({
+      catalogUnitPrice: 100,
+      requestedUnitPrice: 80,
+      maxDiscountPercent: 0,
+      minimumPrice: null,
+      canOverrideDiscount: true,
+    });
+    expect(priced.unitPrice.toNumber()).toBe(80);
   });
 });

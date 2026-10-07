@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Ban, CheckCircle2 } from 'lucide-react';
+import { IconArrowLeft, IconBan, IconCircleCheck } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { usePermission } from '@/lib/access';
 import { apiFetch, normalizeTransfer } from '@/lib/api';
 import { formatDate, formatNumber, humanizeStatus } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
@@ -17,6 +18,7 @@ type TransferAction = 'complete' | 'cancel';
 
 export default function TransferDetailPage(): React.ReactNode {
   const { id } = useParams<{ id: string }>();
+  const closeTransfer = usePermission('inventory.transfers.close');
   const router = useRouter();
   const [action, setAction] = useState<TransferAction | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -25,7 +27,7 @@ export default function TransferDetailPage(): React.ReactNode {
     async () => normalizeTransfer(await apiFetch(`inventory/transfers/${encodeURIComponent(id)}`)),
     [id],
   );
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, `inventory/transfers/${id}`);
   const draft = data?.status === 'DRAFT';
 
   async function run() {
@@ -52,25 +54,25 @@ export default function TransferDetailPage(): React.ReactNode {
         title={data ? `Transferência ${data.number}` : 'Transferência'}
         description={
           data
-            ? `Criada em ${formatDate(data.createdAt)}`
-            : 'Detalhes do movimento entre depósitos.'
+            ? `Criada em ${formatDate(data.createdAt)}. Concluir tira da origem e coloca no destino.`
+            : 'Movimento entre depósitos.'
         }
         actions={
           <>
             <Button variant="secondary" asChild>
               <Link href="/estoque/transferencias">
-                <ArrowLeft className="size-4" />
+                <IconArrowLeft className="size-4" />
                 Voltar
               </Link>
             </Button>
-            {draft ? (
+            {draft && closeTransfer.allowed ? (
               <>
                 <Button variant="danger" onClick={() => setAction('cancel')}>
-                  <Ban className="size-4" />
+                  <IconBan className="size-4" />
                   Cancelar
                 </Button>
                 <Button onClick={() => setAction('complete')}>
-                  <CheckCircle2 className="size-4" />
+                  <IconCircleCheck className="size-4" />
                   Concluir
                 </Button>
               </>
@@ -142,28 +144,30 @@ export default function TransferDetailPage(): React.ReactNode {
         title={action === 'complete' ? 'Concluir transferência' : 'Cancelar transferência'}
         description={
           action === 'complete'
-            ? 'O saldo disponível da origem será transferido para o destino em uma única transação.'
-            : 'O rascunho será encerrado sem movimentar estoque.'
+            ? 'A quantidade sai da origem e entra no destino. Sem saldo livre, não conclui.'
+            : 'O rascunho encerra e o estoque fica como está.'
         }
         onClose={() => setAction(null)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAction(null)} disabled={submitting}>
+              Voltar
+            </Button>
+            <Button
+              variant={action === 'cancel' ? 'danger' : 'primary'}
+              onClick={run}
+              disabled={submitting}
+            >
+              {submitting
+                ? 'Processando...'
+                : action === 'complete'
+                  ? 'Concluir'
+                  : 'Cancelar rascunho'}
+            </Button>
+          </>
+        }
       >
         {submitError ? <InlineAlert>{submitError}</InlineAlert> : null}
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={() => setAction(null)} disabled={submitting}>
-            Voltar
-          </Button>
-          <Button
-            variant={action === 'cancel' ? 'danger' : 'primary'}
-            onClick={run}
-            disabled={submitting}
-          >
-            {submitting
-              ? 'Processando...'
-              : action === 'complete'
-                ? 'Concluir'
-                : 'Cancelar rascunho'}
-          </Button>
-        </div>
       </Modal>
     </div>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2, Clock3, Eye, FileUp, PackageCheck, Plus, WalletCards } from 'lucide-react';
+import { IconCircleCheck, IconClockHour3, IconEye, IconFileUpload, IconPackageExport, IconPlus, IconCreditCard } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -8,19 +8,19 @@ import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { apiFetch, normalizePurchaseOrders } from '@/lib/api';
+import { useRenderWindow } from '@/components/ui/render-window';
+import { usePermission } from '@/lib/access';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
+import { loadPurchaseOrders, purchaseResource } from '@/lib/screen-data';
 import type { PurchaseOrderStatus, PurchaseOrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 
 export default function PurchasesPage(): React.ReactNode {
+  const importNfe = usePermission('purchases.nfe.import');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
-  const loader = useCallback(
-    async () => normalizePurchaseOrders(await apiFetch('purchases/orders')),
-    [],
-  );
-  const { data, error, loading, reload } = useResource(loader);
+  const loader = useCallback(() => loadPurchaseOrders(), []);
+  const { data, error, loading, reload } = useResource(loader, purchaseResource);
   const filtered = useMemo(
     () =>
       (data ?? []).filter((order) => {
@@ -35,6 +35,7 @@ export default function PurchasesPage(): React.ReactNode {
       }),
     [data, search, status],
   );
+  const { visible, sentinel } = useRenderWindow(filtered);
 
   return (
     <StickyPageLayout
@@ -43,15 +44,17 @@ export default function PurchasesPage(): React.ReactNode {
           title="Compras"
           actions={
             <>
+              {importNfe.allowed ? (
               <Button variant="secondary" asChild>
                 <Link href="/compras/importar-nfe">
-                  <FileUp className="size-4" />
+                  <IconFileUpload className="size-4" />
                   Importar NF-e
                 </Link>
               </Button>
+              ) : null}
               <Button asChild>
                 <Link href="/compras/nova">
-                  <Plus className="size-4" />
+                  <IconPlus className="size-4" />
                   Nova compra
                 </Link>
               </Button>
@@ -93,22 +96,22 @@ export default function PurchasesPage(): React.ReactNode {
             <PurchaseMetric
               label="Rascunhos"
               value={String(countStatus(data, 'DRAFT'))}
-              icon={Clock3}
+              icon={IconClockHour3}
             />
             <PurchaseMetric
               label="Aprovadas"
               value={String(countStatus(data, 'APPROVED'))}
-              icon={CheckCircle2}
+              icon={IconCircleCheck}
             />
             <PurchaseMetric
               label="Recebidas"
               value={String(countStatus(data, 'RECEIVED'))}
-              icon={PackageCheck}
+              icon={IconPackageExport}
             />
             <PurchaseMetric
               label="Valor dos pedidos carregados"
               value={formatCurrency(data.reduce((sum, order) => sum + order.total, 0))}
-              icon={WalletCards}
+              icon={IconCreditCard}
             />
           </div>
         ) : null}
@@ -122,7 +125,7 @@ export default function PurchasesPage(): React.ReactNode {
             action={
               <Button asChild>
                 <Link href="/compras/nova">
-                  <Plus className="size-4" />
+                  <IconPlus className="size-4" />
                   Criar compra
                 </Link>
               </Button>
@@ -138,7 +141,7 @@ export default function PurchasesPage(): React.ReactNode {
         {filtered.length ? (
           <>
             <div className="divide-y md:hidden">
-              {filtered.map((order) => (
+              {visible.map((order) => (
                 <article key={order.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -163,7 +166,7 @@ export default function PurchasesPage(): React.ReactNode {
                     </div>
                     <Button variant="ghost" asChild className="min-h-9 px-3">
                       <Link href={`/compras/${encodeURIComponent(order.id)}`}>
-                        <Eye className="size-4" />
+                        <IconEye className="size-4" />
                         Detalhes
                       </Link>
                     </Button>
@@ -184,7 +187,7 @@ export default function PurchasesPage(): React.ReactNode {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filtered.map((order) => (
+                  {visible.map((order) => (
                     <tr key={order.id} className="hover:bg-surface-subtle">
                       <td className="px-3 py-2">
                         <Link
@@ -213,7 +216,7 @@ export default function PurchasesPage(): React.ReactNode {
                             href={`/compras/${encodeURIComponent(order.id)}`}
                             aria-label={`Detalhes da compra ${order.number}`}
                           >
-                            <Eye className="size-4" />
+                            <IconEye className="size-4" />
                             Detalhes
                           </Link>
                         </Button>
@@ -226,6 +229,7 @@ export default function PurchasesPage(): React.ReactNode {
           </>
         ) : null}
         </Card>
+        {sentinel}
       </>
     </StickyPageLayout>
   );
@@ -242,7 +246,7 @@ function PurchaseMetric({
 }: {
   label: string;
   value: string;
-  icon: typeof Clock3;
+  icon: typeof IconClockHour3;
 }): React.ReactNode {
   return (
     <Card className="p-4">

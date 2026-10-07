@@ -1,15 +1,42 @@
-import { AlertCircle, Inbox, LoaderCircle } from 'lucide-react';
+import { IconAlertCircle, IconInbox, IconLoader2 } from '@tabler/icons-react';
 
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/styles';
 
-export function LoadingState({ label = 'Carregando...' }: { label?: string }): React.ReactNode {
+export function LoadingState({
+  label = 'Carregando...',
+  compact = false,
+}: {
+  label?: string;
+  compact?: boolean;
+}): React.ReactNode {
+  if (compact) {
+    return (
+      <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-muted" role="status">
+        <IconLoader2 className="size-6 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <span className="text-sm">{label}</span>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="flex min-h-40 flex-col items-center justify-center gap-3 text-muted"
+      className={cn(
+        'flex min-h-[clamp(14rem,48vh,30rem)] w-full items-center justify-center p-4',
+        'text-muted',
+      )}
       role="status"
+      aria-live="polite"
+      aria-busy="true"
     >
-      <LoaderCircle className="size-6 animate-spin" aria-hidden="true" />
-      <span className="text-sm">{label}</span>
+      <span className="sr-only">{label}</span>
+      <div className="loading-placeholder grid w-full max-w-5xl gap-4 sm:grid-cols-3" aria-hidden="true">
+        <span className="h-24 rounded-2xl border border-border bg-surface-subtle" />
+        <span className="h-24 rounded-2xl border border-border bg-surface-subtle" />
+        <span className="h-24 rounded-2xl border border-border bg-surface-subtle" />
+        <span className="h-44 rounded-2xl border border-border bg-surface-subtle sm:col-span-2" />
+        <span className="h-44 rounded-2xl border border-border bg-surface-subtle" />
+      </div>
     </div>
   );
 }
@@ -26,7 +53,7 @@ export function EmptyState({
   return (
     <div className="flex min-h-56 flex-col items-center justify-center px-6 py-10 text-center">
       <span className="rounded-xl bg-surface-subtle p-3 text-muted">
-        <Inbox className="size-6" aria-hidden="true" />
+        <IconInbox className="size-6" aria-hidden="true" />
       </span>
       <h3 className="mt-4 font-semibold">{title}</h3>
       <p className="mt-1 max-w-md text-sm text-muted">{message}</p>
@@ -50,7 +77,7 @@ export function ErrorState({
       role="alert"
     >
       <span className="rounded-xl bg-danger-soft p-3 text-danger">
-        <AlertCircle className="size-6" aria-hidden="true" />
+        <IconAlertCircle className="size-6" aria-hidden="true" />
       </span>
       <h3 className="mt-4 font-semibold">{title}</h3>
       <p className="mt-1 max-w-md text-sm text-muted">{message}</p>

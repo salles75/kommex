@@ -55,6 +55,8 @@ export function humanizeStatus(status: string): string {
     MANUAL: 'Manual',
     GENERAL: 'Geral',
     PICKING: 'Picking',
+    RESERVED: 'Reservado',
+    SHIPPED: 'Enviado',
     BULK: 'Armazenagem',
     RECEIVING: 'Recebimento',
     QUARANTINE: 'Quarentena',

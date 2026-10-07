@@ -40,7 +40,7 @@ function getBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
   if (!configured) {
     throw new ApiError(
-      "EXPO_PUBLIC_API_URL não foi configurada.",
+      "O endereço do servidor não foi configurado.",
       { code: "configuration" },
     );
   }
@@ -118,7 +118,7 @@ export async function apiRequest<T>(
     try {
       return (await response.json()) as T;
     } catch {
-      throw new ApiError("A API retornou uma resposta inválida.", {
+      throw new ApiError("A resposta veio incompleta. Tente de novo.", {
         code: "invalid_response",
         status: response.status,
       });
@@ -128,7 +128,7 @@ export async function apiRequest<T>(
       throw error;
     }
     if (error instanceof Error && error.name === "AbortError") {
-      throw new ApiError("A API demorou demais para responder.", {
+      throw new ApiError("A operação demorou demais. Tente de novo.", {
         code: "timeout",
       });
     }

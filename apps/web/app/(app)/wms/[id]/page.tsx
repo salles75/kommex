@@ -1,12 +1,14 @@
 'use client';
 
-import { ArrowLeft, Barcode, CheckCircle, ClipboardCheck, Package, Truck, XCircle } from 'lucide-react';
+import { IconArrowLeft, IconBarcode, IconCircleCheck, IconClipboardCheck, IconPackage, IconTruck, IconCircleX } from '@tabler/icons-react';
 import Link from 'next/link';
 import { use, useCallback, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Field, Input } from '@/components/ui/fields';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
@@ -68,6 +70,8 @@ export default function WmsTaskDetailPage({
   params: Promise<{ id: string }>;
 }): React.ReactNode {
   const resolvedParams = use(params);
+  const executePicking = usePermission('wms.picking.execute');
+  const createShipment = usePermission('wms.shipment.create');
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [scanCode, setScanCode] = useState('');
@@ -86,7 +90,7 @@ export default function WmsTaskDetailPage({
     };
   }, [resolvedParams.id]);
 
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, `wms/picking-tasks/${resolvedParams.id}`);
 
   const handleScan = useCallback(
     async (productId: string, code: string, quantity: number) => {
@@ -298,7 +302,7 @@ export default function WmsTaskDetailPage({
             href="/wms"
             className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold hover:bg-muted/40"
           >
-            <ArrowLeft className="size-4" />
+            <IconArrowLeft className="size-4" />
             Voltar
           </Link>
         }
@@ -311,7 +315,7 @@ export default function WmsTaskDetailPage({
           <div className="p-4 sm:p-5">
             <div className="flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-lg bg-success-soft text-success">
-                <Truck className="size-5" />
+                <IconTruck className="size-5" />
               </div>
               <div className="flex-1">
                 <div className="font-semibold">Pedido Expedido</div>
@@ -397,15 +401,15 @@ export default function WmsTaskDetailPage({
                   )}
                   <td className="px-4 py-3 sm:px-5">
                     {task.status === 'CHECKED' && item.checkedQuantity >= item.pickedQuantity ? (
-                      <CheckCircle className="size-5 text-success" />
+                      <IconCircleCheck className="size-5 text-success" />
                     ) : task.status === 'COMPLETED' && item.checkedQuantity > 0 ? (
-                      <ClipboardCheck className="size-5 text-warning" />
+                      <IconClipboardCheck className="size-5 text-warning" />
                     ) : item.pickedQuantity >= item.requestedQuantity ? (
-                      <CheckCircle className="size-5 text-success" />
+                      <IconCircleCheck className="size-5 text-success" />
                     ) : item.pickedQuantity > 0 ? (
-                      <Package className="size-5 text-warning" />
+                      <IconPackage className="size-5 text-warning" />
                     ) : (
-                      <XCircle className="size-5 text-muted" />
+                      <IconCircleX className="size-5 text-muted" />
                     )}
                   </td>
                 </tr>
@@ -415,18 +419,15 @@ export default function WmsTaskDetailPage({
         </div>
       </Card>
 
-      {task.status === 'IN_PROGRESS' && (
+      {task.status === 'IN_PROGRESS' && executePicking.allowed && (
         <Card>
           <div className="border-b p-4 sm:p-5">
             <h2 className="text-lg font-semibold">Bipagem (Separação)</h2>
           </div>
           <div className="space-y-4 p-4 sm:p-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="scanCode" className="mb-2 block text-sm font-medium">
-                  Código (SKU ou EAN)
-                </label>
-                <input
+            <div className="grid items-end gap-4 sm:grid-cols-2">
+              <Field id="scanCode" label="Código (SKU ou EAN)">
+                <Input
                   id="scanCode"
                   type="text"
                   value={scanCode}
@@ -439,28 +440,24 @@ export default function WmsTaskDetailPage({
                   }}
                   placeholder="Digite ou escaneie o código"
                   disabled={actionLoading}
-                  className="w-full rounded-lg border px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
                 />
-              </div>
-              <div>
-                <label htmlFor="scanQuantity" className="mb-2 block text-sm font-medium">
-                  Quantidade
-                </label>
-                <input
+              </Field>
+              <Field id="scanQuantity" label="Quantidade">
+                <Input
                   id="scanQuantity"
+                  className="tabular-nums"
                   type="number"
                   min="0.01"
                   step="0.01"
                   value={scanQuantity}
                   onChange={(e) => setScanQuantity(e.target.value)}
                   disabled={actionLoading}
-                  className="w-full rounded-lg border px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
                 />
-              </div>
+              </Field>
             </div>
             <div className="flex flex-wrap gap-3">
               <Button onClick={handleManualScan} disabled={actionLoading || !scanCode.trim()}>
-                <Barcode className="size-4" />
+                <IconBarcode className="size-4" />
                 Bipar Item
               </Button>
               <Button
@@ -468,7 +465,7 @@ export default function WmsTaskDetailPage({
                 onClick={handlePickRemaining}
                 disabled={actionLoading}
               >
-                <Package className="size-4" />
+                <IconPackage className="size-4" />
                 Separar Restante
               </Button>
             </div>
@@ -476,11 +473,11 @@ export default function WmsTaskDetailPage({
         </Card>
       )}
 
-      {task.status === 'COMPLETED' && (
+      {task.status === 'COMPLETED' && executePicking.allowed && (
         <Card>
           <div className="border-b p-4 sm:p-5">
             <div className="flex items-center gap-3">
-              <ClipboardCheck className="size-5" />
+              <IconClipboardCheck className="size-5" />
               <h2 className="text-lg font-semibold">Conferência (Packing Check)</h2>
             </div>
             <p className="mt-1 text-sm text-muted">
@@ -488,12 +485,9 @@ export default function WmsTaskDetailPage({
             </p>
           </div>
           <div className="space-y-4 p-4 sm:p-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="checkCode" className="mb-2 block text-sm font-medium">
-                  Código (SKU ou EAN)
-                </label>
-                <input
+            <div className="grid items-end gap-4 sm:grid-cols-2">
+              <Field id="checkCode" label="Código (SKU ou EAN)">
+                <Input
                   id="checkCode"
                   type="text"
                   value={checkCode}
@@ -506,28 +500,24 @@ export default function WmsTaskDetailPage({
                   }}
                   placeholder="Digite ou escaneie para conferir"
                   disabled={actionLoading}
-                  className="w-full rounded-lg border px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
                 />
-              </div>
-              <div>
-                <label htmlFor="checkQuantity" className="mb-2 block text-sm font-medium">
-                  Quantidade
-                </label>
-                <input
+              </Field>
+              <Field id="checkQuantity" label="Quantidade">
+                <Input
                   id="checkQuantity"
+                  className="tabular-nums"
                   type="number"
                   min="0.01"
                   step="0.01"
                   value={checkQuantity}
                   onChange={(e) => setCheckQuantity(e.target.value)}
                   disabled={actionLoading}
-                  className="w-full rounded-lg border px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
                 />
-              </div>
+              </Field>
             </div>
             <div className="flex flex-wrap gap-3">
               <Button onClick={handleManualCheck} disabled={actionLoading || !checkCode.trim()}>
-                <ClipboardCheck className="size-4" />
+                <IconClipboardCheck className="size-4" />
                 Conferir Item
               </Button>
               <Button
@@ -535,7 +525,7 @@ export default function WmsTaskDetailPage({
                 onClick={handleCheckAll}
                 disabled={actionLoading}
               >
-                <CheckCircle className="size-4" />
+                <IconCircleCheck className="size-4" />
                 Conferir Todos
               </Button>
             </div>
@@ -547,27 +537,27 @@ export default function WmsTaskDetailPage({
         <div className="p-4 sm:p-5">
           <h2 className="mb-4 text-lg font-semibold">Ações</h2>
           <div className="flex flex-wrap gap-3">
-            {task.status === 'PENDING' && (
+            {task.status === 'PENDING' && executePicking.allowed && (
               <Button onClick={() => handleAction('start')} disabled={actionLoading}>
-                <Package className="size-4" />
+                <IconPackage className="size-4" />
                 Iniciar Separação
               </Button>
             )}
-            {task.status === 'IN_PROGRESS' && (
+            {task.status === 'IN_PROGRESS' && executePicking.allowed && (
               <Button onClick={() => handleAction('complete')} disabled={actionLoading}>
-                <CheckCircle className="size-4" />
+                <IconCircleCheck className="size-4" />
                 Concluir Separação
               </Button>
             )}
-            {task.status === 'COMPLETED' && (
+            {task.status === 'COMPLETED' && executePicking.allowed && (
               <Button onClick={() => handleAction('complete-check')} disabled={actionLoading}>
-                <ClipboardCheck className="size-4" />
+                <IconClipboardCheck className="size-4" />
                 Concluir Conferência
               </Button>
             )}
-            {task.status === 'CHECKED' && !isShipped && (
+            {task.status === 'CHECKED' && !isShipped && createShipment.allowed && (
               <Button onClick={() => handleAction('ship')} disabled={actionLoading}>
-                <Truck className="size-4" />
+                <IconTruck className="size-4" />
                 Criar Expedição
               </Button>
             )}

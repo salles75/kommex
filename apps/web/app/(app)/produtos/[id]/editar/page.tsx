@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft } from 'lucide-react';
+import { IconArrowLeft } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback } from 'react';
@@ -18,7 +18,7 @@ export default function EditProductPage(): React.ReactNode {
     async () => normalizeProduct(await apiFetch(`products/${encodeURIComponent(id)}`)),
     [id],
   );
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, `products/${id}`);
   return (
     <div className="space-y-6">
       <PageHeader
@@ -27,7 +27,7 @@ export default function EditProductPage(): React.ReactNode {
         actions={
           <Button variant="secondary" asChild>
             <Link href={`/produtos/${id}`}>
-              <ArrowLeft className="size-4" />
+              <IconArrowLeft className="size-4" />
               Voltar
             </Link>
           </Button>

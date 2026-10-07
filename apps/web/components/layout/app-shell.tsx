@@ -1,50 +1,96 @@
 'use client';
 
 import {
-  BadgePercent,
-  Boxes,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  Moon,
-  Package,
-  ScrollText,
-  ShoppingBasket,
-  ShoppingCart,
-  Sun,
-  Truck,
-  Undo2,
-  Users,
-  Warehouse,
-  X,
-} from 'lucide-react';
+  IconPercentage,
+  IconApps,
+  IconBoxMultiple,
+  IconLayoutDashboard,
+  IconLogout,
+  IconMenu2,
+  IconMoon,
+  IconPackage,
+  IconPrinter,
+  IconNotes,
+  IconBasket,
+  IconShoppingCart,
+  IconBuildingStore,
+  IconShield,
+  IconSun,
+  IconTruck,
+  IconArrowBackUp,
+  IconUsers,
+  IconWallet,
+  IconBuildingWarehouse,
+  IconX,
+} from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
 
-import { canSession, normalizeSession, readApiMessage } from '@/lib/api';
+import { LogoMark } from '@/components/layout/logo-mark';
+import { canSession } from '@/lib/api';
+import { SessionAccessProvider } from '@/lib/access';
 import { initials } from '@/lib/format';
+import { prefetchRoute, warmShell } from '@/lib/preload';
+import { resetResourceCache } from '@/lib/resource-cache';
+import { clearSessionCache, loadSession } from '@/lib/session';
 import { cn } from '@/lib/styles';
 import type { SessionUserView } from '@/lib/types';
 
-const navigation: Array<{
+type NavItem = {
   href: string;
   label: string;
-  icon: typeof LayoutDashboard;
+  icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' }>;
   permission?: string;
-}> = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/clientes', label: 'Clientes', icon: Users },
-  { href: '/produtos', label: 'Produtos', icon: Package },
-  { href: '/fornecedores', label: 'Fornecedores', icon: Truck },
-  { href: '/precos', label: 'Preços', icon: BadgePercent },
-  { href: '/estoque', label: 'Estoque', icon: Boxes },
-  { href: '/compras', label: 'Compras', icon: ShoppingBasket },
-  { href: '/vendas', label: 'Vendas', icon: ShoppingCart },
-  { href: '/devolucoes', label: 'Devoluções', icon: Undo2 },
-  { href: '/wms', label: 'WMS', icon: Warehouse },
-  { href: '/auditoria', label: 'Auditoria', icon: ScrollText, permission: 'audit.read' },
+};
+
+const railNavigation: Array<NavItem & { tone: string }> = [
+  { href: '/dashboard', label: 'Início', icon: IconLayoutDashboard, tone: 'bg-white text-[#0c3f48]' },
+  { href: '/vendas', label: 'Vendas', icon: IconShoppingCart, tone: 'bg-[#ff9f1c] text-white' },
+  { href: '/pdv', label: 'PDV', icon: IconBuildingStore, tone: 'bg-[#14b8a6] text-white' },
+  { href: '/estoque', label: 'Estoque', icon: IconBoxMultiple, tone: 'bg-[#ff6b6b] text-white' },
+  { href: '/financeiro', label: 'Finanças', icon: IconWallet, tone: 'bg-[#57c46d] text-white' },
+  { href: '/clientes', label: 'Clientes', icon: IconUsers, tone: 'bg-[#3d9be9] text-white' },
 ];
+
+const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
+  {
+    label: 'Cadastros',
+    items: [
+      { href: '/produtos', label: 'Produtos', icon: IconPackage },
+      { href: '/fornecedores', label: 'Fornecedores', icon: IconTruck },
+      { href: '/precos', label: 'Preços', icon: IconPercentage },
+    ],
+  },
+  {
+    label: 'Operação',
+    items: [
+      { href: '/caixa', label: 'Caixa', icon: IconWallet },
+      { href: '/compras', label: 'Compras', icon: IconBasket },
+      { href: '/devolucoes', label: 'Devoluções', icon: IconArrowBackUp },
+      { href: '/wms', label: 'WMS', icon: IconBuildingWarehouse },
+    ],
+  },
+  {
+    label: 'Gestão',
+    items: [
+      { href: '/fiscal', label: 'Fiscal', icon: IconNotes },
+      { href: '/relatorios', label: 'Relatórios', icon: IconNotes, permission: 'reports.read' },
+    ],
+  },
+  {
+    label: 'Sistema',
+    items: [
+      { href: '/empresa', label: 'Empresa', icon: IconBuildingStore },
+      { href: '/impressoras', label: 'Impressoras', icon: IconPrinter, permission: 'organization.write' },
+      { href: '/funcoes', label: 'Funções', icon: IconShield, permission: 'users.manage' },
+      { href: '/usuarios', label: 'Usuários', icon: IconUsers, permission: 'users.manage' },
+      { href: '/auditoria', label: 'Auditoria', icon: IconNotes, permission: 'audit.read' },
+    ],
+  },
+];
+
+const navigation = [...railNavigation, ...moreNavigation.flatMap((group) => group.items)];
 
 export function AppShell({ children }: { children: React.ReactNode }): React.ReactNode {
   const pathname = usePathname();
@@ -53,153 +99,301 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
   const [user, setUser] = useState<SessionUserView | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const modulesPanel = usePresence(moreOpen, 280);
   const currentSection =
     navigation.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
       ?.label ?? 'Kommex';
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function loadSession() {
-      try {
-        const response = await fetch('/api/auth/session', {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        const payload = (await response.json()) as unknown;
-        if (response.status === 401) {
+    let active = true;
+    void loadSession()
+      .then((session) => {
+        if (!active) return;
+        if (!session) {
           router.replace(`/login?next=${encodeURIComponent(pathname)}`);
           return;
         }
-        if (!response.ok) throw new Error(readApiMessage(payload));
-        setUser(normalizeSession(payload));
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-        setSessionError(
-          error instanceof Error ? error.message : 'Não foi possível carregar a sessão.',
-        );
-      }
-    }
-    void loadSession();
-    return () => controller.abort();
+        setUser(session);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setSessionError(error instanceof Error ? error.message : 'Não foi possível carregar a sessão.');
+      });
+    return () => {
+      active = false;
+    };
   }, [pathname, router]);
+
+  useEffect(() => {
+    void prefetchRoute(pathname);
+  }, [pathname]);
+
+  useEffect(() => {
+    const start = () => warmShell(pathname);
+    if (typeof window.requestIdleCallback === 'function') {
+      const idle = window.requestIdleCallback(start);
+      return () => window.cancelIdleCallback(idle);
+    }
+    const timer = window.setTimeout(start, 500);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
 
   async function logout() {
     setLoggingOut(true);
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
+      clearSessionCache();
+      resetResourceCache();
       router.replace('/login');
       router.refresh();
     }
   }
 
+  const firstName = user?.name?.trim().split(/\s+/)[0];
+  const railHrefs = new Set(railNavigation.map((item) => item.href));
+  const moreActive = moreNavigation.some((group) =>
+    group.items.some((item) => !railHrefs.has(item.href) && isCurrent(pathname, item.href)),
+  );
+
   return (
-    <div className="min-h-screen bg-background">
+    <div className="h-dvh overflow-hidden bg-background print:h-auto print:overflow-visible">
       <a
         href="#conteudo-principal"
-        className="fixed left-3 top-3 z-[70] -translate-y-20 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white focus:translate-y-0"
+        className="fixed left-3 top-3 z-[70] -translate-y-20 rounded-lg bg-[#0c3f48] px-4 py-2 text-sm font-semibold text-white focus:translate-y-0"
       >
         Ir para o conteúdo
       </a>
 
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r bg-surface lg:flex lg:flex-col">
-        <Brand />
-        <Navigation pathname={pathname} user={user} />
-        <div className="mt-auto border-t p-4">
-          <Organization user={user} error={sessionError} />
-        </div>
-      </aside>
-
-      {mobileOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[84px] flex-col items-center bg-[#0c3f48] py-4 print:hidden lg:flex">
+        <Link href="/dashboard" aria-label="Início" className="mb-6">
+          <LogoMark />
+        </Link>
+        <nav className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto" aria-label="Módulos">
+          {railNavigation.map((item) => (
+            <RailLink key={item.href} item={item} pathname={pathname} />
+          ))}
           <button
             type="button"
-            className="absolute inset-0 bg-slate-950/55"
-            aria-label="Fechar menu"
-            onClick={() => setMobileOpen(false)}
+            className={cn(
+              'mt-1 grid size-11 place-items-center rounded-2xl transition',
+              moreOpen || moreActive
+                ? 'bg-white text-[#0c3f48]'
+                : 'text-white/75 hover:bg-white/10 hover:text-white',
+            )}
+            aria-label="Mais módulos"
+            title="Mais módulos"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+          >
+            <IconApps className={cn('size-5', moreOpen && 'rotate-90')} />
+          </button>
+        </nav>
+      </aside>
+
+      {modulesPanel.present ? (
+        <div className="fixed inset-0 z-50 print:hidden">
+          <button
+            type="button"
+            className="modules-backdrop absolute inset-0 bg-[#0c3f48]/30"
+            data-state={modulesPanel.active ? 'open' : 'closed'}
+            aria-label="Fechar módulos"
+            onClick={() => setMoreOpen(false)}
           />
-          <aside className="relative flex h-full w-[min(20rem,85vw)] flex-col border-r bg-surface shadow-2xl">
-            <div className="flex items-center justify-between border-b pr-3">
-              <Brand />
+          <aside
+            className="modules-panel absolute bottom-4 left-4 top-4 flex w-[min(20rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl bg-white shadow-card lg:left-[96px]"
+            data-state={modulesPanel.active ? 'open' : 'closed'}
+          >
+            <div className="flex items-center justify-between px-5 py-4">
+              <p className="text-sm font-semibold">Módulos</p>
               <button
                 type="button"
-                className="grid size-10 place-items-center rounded-lg text-muted hover:bg-surface-subtle"
-                aria-label="Fechar menu"
-                onClick={() => setMobileOpen(false)}
+                className="grid size-9 place-items-center rounded-full text-muted hover:bg-surface-subtle"
+                aria-label="Fechar"
+                onClick={() => setMoreOpen(false)}
               >
-                <X className="size-5" />
+                <IconX className="size-5" />
               </button>
             </div>
-            <Navigation pathname={pathname} user={user} onNavigate={() => setMobileOpen(false)} />
-            <div className="mt-auto border-t p-4">
-              <Organization user={user} error={sessionError} />
-            </div>
+            <Navigation pathname={pathname} user={user} onNavigate={() => setMoreOpen(false)} />
           </aside>
         </div>
       ) : null}
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-surface/95 px-4 backdrop-blur sm:px-6">
-          <div className="flex items-center gap-3">
+      {mobileOpen ? (
+        <div className="fixed inset-0 z-50 print:hidden lg:hidden">
+          <button
+            type="button"
+            className="absolute inset-0 bg-[#0c3f48]/35"
+            aria-label="Fechar menu"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside className="relative flex h-full w-[min(20rem,88vw)] flex-col bg-surface">
+            <div className="flex items-center justify-between px-5 py-4">
+              <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="flex items-center gap-2">
+                <LogoMark />
+                <span className="text-lg font-semibold tracking-[-0.04em] text-foreground">kommex</span>
+              </Link>
+              <button
+                type="button"
+                className="grid size-10 place-items-center rounded-full text-muted hover:bg-surface-subtle"
+                aria-label="Fechar menu"
+                onClick={() => setMobileOpen(false)}
+              >
+                <IconX className="size-5" />
+              </button>
+            </div>
+            <nav className="space-y-1 px-3" aria-label="Módulos">
+              {railNavigation.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  onMouseEnter={() => void prefetchRoute(item.href)}
+                  onFocus={() => void prefetchRoute(item.href)}
+                  className="flex items-center gap-3 rounded-2xl px-2 py-2 text-sm font-medium text-foreground"
+                >
+                  <span className={cn('grid size-10 place-items-center rounded-xl', item.tone)}>
+                    <item.icon className="size-5" aria-hidden="true" />
+                  </span>
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+            <Navigation pathname={pathname} user={user} onNavigate={() => setMobileOpen(false)} />
+          </aside>
+        </div>
+      ) : null}
+
+      <div className="flex h-dvh min-h-0 flex-col bg-background print:h-auto print:overflow-visible lg:pl-[84px]">
+        <header className="z-30 flex h-[72px] shrink-0 items-center justify-between gap-4 border-b border-border bg-surface/90 px-4 backdrop-blur print:hidden">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              className="grid size-10 place-items-center rounded-lg text-muted hover:bg-surface-subtle lg:hidden"
+              className="grid size-10 place-items-center rounded-xl text-muted hover:bg-surface-subtle lg:hidden"
               aria-label="Abrir menu"
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(true)}
             >
-              <Menu className="size-5" />
+              <IconMenu2 className="size-5" />
             </button>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{currentSection}</p>
-              <p className="truncate text-xs text-muted">
-                {user?.organization?.name ??
-                  (sessionError ? 'Sessão indisponível' : 'Carregando organização...')}
-              </p>
+            <Link href="/dashboard" className="flex items-center gap-2 lg:hidden">
+              <LogoMark className="size-8" />
+            </Link>
+            <div className="hidden items-center gap-2 lg:flex">
+              <span className="text-lg font-semibold tracking-[-0.04em] text-foreground">kommex</span>
+              <span className="text-border">/</span>
+            </div>
+            <p className="truncate text-sm font-medium text-muted">{currentSection}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <div className="flex items-center gap-3 rounded-full border border-border bg-surface py-1 pl-1 pr-1.5 shadow-card">
+              <span className="grid size-9 place-items-center rounded-full bg-[#0c3f48] text-xs font-semibold text-white">
+                {user ? initials(user.name) : '·'}
+              </span>
+              <span className="hidden min-w-0 sm:block">
+                <span className="block max-w-40 truncate text-sm font-semibold leading-tight text-foreground">
+                  {firstName ?? (sessionError ? 'Sessão' : 'Entrando')}
+                </span>
+                <span className="block max-w-40 truncate text-xs text-muted">
+                  {user?.organization?.name ?? 'Organização'}
+                </span>
+              </span>
+              <button
+                type="button"
+                className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface-subtle hover:text-foreground disabled:opacity-50"
+                aria-label="Sair"
+                disabled={loggingOut}
+                onClick={logout}
+              >
+                <IconLogout className="size-4" />
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-1 sm:gap-2">
-            <ThemeToggle />
-            {user ? (
-              <span
-                className="grid size-9 place-items-center rounded-full bg-primary-soft text-xs font-bold text-primary"
-                title={user.name}
-              >
-                {initials(user.name)}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="grid size-10 place-items-center rounded-lg text-muted hover:bg-surface-subtle hover:text-foreground disabled:opacity-50"
-              aria-label="Sair"
-              title="Sair"
-              disabled={loggingOut}
-              onClick={logout}
-            >
-              <LogOut className="size-5" />
-            </button>
-          </div>
         </header>
-        <main id="conteudo-principal" className="mx-auto w-full max-w-[1600px] p-3 sm:p-4 lg:p-5">
-          {children}
+        <main id="conteudo-principal" className="min-h-0 w-full flex-1 overflow-auto px-4 py-4 print:overflow-visible">
+          <SessionAccessProvider user={user} ready={user != null || sessionError != null}>
+            {children}
+          </SessionAccessProvider>
         </main>
       </div>
     </div>
   );
 }
 
-function Brand(): React.ReactNode {
+function RailLink({
+  item,
+  pathname,
+}: {
+  item: NavItem & { tone: string };
+  pathname: string;
+}): React.ReactNode {
+  const active = isCurrent(pathname, item.href);
   return (
-    <Link href="/dashboard" className="flex h-16 items-center gap-3 px-5">
-      <span className="grid size-9 place-items-center rounded-lg bg-primary text-lg font-bold text-white">
-        K
-      </span>
-      <span>
-        <span className="block font-semibold tracking-tight">Kommex</span>
-        <span className="block text-xs text-muted">Gestão empresarial</span>
+    <Link
+      href={item.href}
+      aria-current={active ? 'page' : undefined}
+      aria-label={item.label}
+      title={item.label}
+      onMouseEnter={() => void prefetchRoute(item.href)}
+      onFocus={() => void prefetchRoute(item.href)}
+      className="group grid size-12 place-items-center"
+    >
+      <span
+        className={cn(
+          'grid size-11 place-items-center rounded-2xl transition',
+          active ? item.tone : 'text-white/75 group-hover:bg-white/10 group-hover:text-white',
+        )}
+      >
+        <item.icon className="size-5" aria-hidden="true" />
       </span>
     </Link>
   );
+}
+
+function usePresence(open: boolean, duration: number): { present: boolean; active: boolean } {
+  const [present, setPresent] = useState(open);
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let nestedFrame: number | undefined;
+    let timeout: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      if (open) {
+        setPresent(true);
+        if (reduce) {
+          setActive(true);
+          return;
+        }
+        nestedFrame = requestAnimationFrame(() => setActive(true));
+        return;
+      }
+      setActive(false);
+      if (reduce) {
+        setPresent(false);
+        return;
+      }
+      timeout = window.setTimeout(() => setPresent(false), duration);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (nestedFrame !== undefined) cancelAnimationFrame(nestedFrame);
+      if (timeout !== undefined) window.clearTimeout(timeout);
+    };
+  }, [open, duration]);
+
+  return { present, active };
+}
+
+function visibleItems(items: NavItem[], user: SessionUserView | null): NavItem[] {
+  return items.filter((item) => !item.permission || canSession(user, item.permission));
+}
+
+function isCurrent(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 function Navigation({
@@ -211,51 +405,56 @@ function Navigation({
   user: SessionUserView | null;
   onNavigate?: () => void;
 }): React.ReactNode {
-  const items = navigation.filter((item) => !item.permission || canSession(user, item.permission));
+  const groups = moreNavigation
+    .map((group) => ({ ...group, items: visibleItems(group.items, user) }))
+    .filter((group) => group.items.length > 0);
   return (
-    <nav className="flex-1 p-3" aria-label="Navegação principal">
-      <ul className="space-y-1">
-        {items.map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-          return (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                aria-current={active ? 'page' : undefined}
-                onClick={onNavigate}
-                className={cn(
-                  'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                  active
-                    ? 'bg-primary-soft text-primary'
-                    : 'text-muted hover:bg-surface-subtle hover:text-foreground',
-                )}
-              >
-                <item.icon className="size-5" aria-hidden="true" />
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+    <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label="Demais módulos">
+      {groups.map((group) => (
+        <div key={group.label} className="mt-5 first:mt-1">
+          <p className="px-3 pb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-rail-muted">
+            {group.label}
+          </p>
+          <ul className="space-y-0.5">
+            {group.items.map((item) => (
+              <li key={item.href}>
+                <NavLink item={item} pathname={pathname} onNavigate={onNavigate} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </nav>
   );
 }
 
-function Organization({
-  user,
-  error,
+function NavLink({
+  item,
+  pathname,
+  onNavigate,
 }: {
-  user: SessionUserView | null;
-  error: string | null;
+  item: NavItem;
+  pathname: string;
+  onNavigate?: () => void;
 }): React.ReactNode {
+  const active = isCurrent(pathname, item.href);
   return (
-    <div className="min-w-0">
-      <p className="truncate text-xs font-medium uppercase tracking-wide text-muted">Organização</p>
-      <p className="mt-1 truncate text-sm font-semibold">
-        {user?.organization?.name ?? (error ? 'Indisponível' : 'Carregando...')}
-      </p>
-      {user?.email ? <p className="mt-0.5 truncate text-xs text-muted">{user.email}</p> : null}
-    </div>
+    <Link
+      href={item.href}
+      aria-current={active ? 'page' : undefined}
+      onClick={onNavigate}
+      onMouseEnter={() => void prefetchRoute(item.href)}
+      onFocus={() => void prefetchRoute(item.href)}
+      className={cn(
+        'flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium',
+        active
+          ? 'bg-primary-soft text-primary'
+          : 'text-rail-muted hover:bg-surface-subtle hover:text-rail-foreground',
+      )}
+    >
+      <item.icon className="size-5 shrink-0" aria-hidden="true" />
+      {item.label}
+    </Link>
   );
 }
 
@@ -279,12 +478,12 @@ function ThemeToggle(): React.ReactNode {
   return (
     <button
       type="button"
-      className="grid size-10 place-items-center rounded-lg text-muted hover:bg-surface-subtle hover:text-foreground"
+      className="grid size-10 place-items-center rounded-full text-muted hover:bg-surface-subtle hover:text-foreground"
       aria-label={dark ? 'Ativar tema claro' : 'Ativar tema escuro'}
       title={dark ? 'Tema claro' : 'Tema escuro'}
       onClick={toggle}
     >
-      {dark ? <Sun className="size-5" /> : <Moon className="size-5" />}
+      {dark ? <IconSun className="size-5" /> : <IconMoon className="size-5" />}
     </button>
   );
 }

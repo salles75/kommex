@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Plus, Users } from 'lucide-react';
+import { IconChevronRight, IconPlus, IconUsers } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -8,15 +8,16 @@ import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { apiFetch, normalizeCustomers } from '@/lib/api';
+import { customerResource, loadCustomers } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { useRenderWindow } from '@/components/ui/render-window';
 
 export default function CustomersPage(): React.ReactNode {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
   const [kind, setKind] = useState('ALL');
-  const loader = useCallback(async () => normalizeCustomers(await apiFetch('customers')), []);
-  const { data, error, loading, reload } = useResource(loader);
+  const loader = useCallback(() => loadCustomers(), []);
+  const { data, error, loading, reload } = useResource(loader, customerResource);
   const filtered = useMemo(
     () =>
       (data ?? []).filter((customer) => {
@@ -34,6 +35,7 @@ export default function CustomersPage(): React.ReactNode {
       }),
     [data, kind, search, status],
   );
+  const { visible, sentinel } = useRenderWindow(filtered);
 
   return (
     <StickyPageLayout
@@ -43,7 +45,7 @@ export default function CustomersPage(): React.ReactNode {
           actions={
             <Button asChild>
               <Link href="/clientes/novo">
-                <Plus className="size-4" />
+                <IconPlus className="size-4" />
                 Novo cliente
               </Link>
             </Button>
@@ -97,7 +99,7 @@ export default function CustomersPage(): React.ReactNode {
             action={
               <Button asChild>
                 <Link href="/clientes/novo">
-                  <Plus className="size-4" />
+                  <IconPlus className="size-4" />
                   Cadastrar cliente
                 </Link>
               </Button>
@@ -110,14 +112,14 @@ export default function CustomersPage(): React.ReactNode {
         {filtered.length ? (
           <>
             <div className="divide-y md:hidden">
-              {filtered.map((customer) => (
+              {visible.map((customer) => (
                 <Link
                   key={customer.id}
                   href={`/clientes/${customer.id}`}
                   className="flex items-start gap-3 p-4 hover:bg-surface-subtle"
                 >
                   <span className="rounded-lg bg-primary-soft p-2 text-primary">
-                    <Users className="size-4" />
+                    <IconUsers className="size-4" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-start justify-between gap-2">
@@ -148,7 +150,7 @@ export default function CustomersPage(): React.ReactNode {
                         'Contato não informado'}
                     </span>
                   </span>
-                  <ChevronRight className="mt-1 size-4 shrink-0 text-muted" />
+                  <IconChevronRight className="mt-1 size-4 shrink-0 text-muted" />
                 </Link>
               ))}
             </div>
@@ -165,7 +167,7 @@ export default function CustomersPage(): React.ReactNode {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filtered.map((customer) => (
+                  {visible.map((customer) => (
                     <tr key={customer.id} className="hover:bg-surface-subtle">
                       <td className="px-3 py-2">
                         <Link
@@ -216,7 +218,7 @@ export default function CustomersPage(): React.ReactNode {
                             aria-label={`Abrir cliente ${customer.name}`}
                           >
                             Detalhes
-                            <ChevronRight className="size-4" />
+                            <IconChevronRight className="size-4" />
                           </Link>
                         </Button>
                       </td>
@@ -228,6 +230,7 @@ export default function CustomersPage(): React.ReactNode {
           </>
         ) : null}
       </Card>
+      {sentinel}
     </StickyPageLayout>
   );
 }

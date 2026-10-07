@@ -1,23 +1,39 @@
 'use client';
 
-import { ArrowLeftRight, Boxes, FileUp, MapPin } from 'lucide-react';
+import {
+  IconArrowsLeftRight,
+  IconBoxMultiple,
+  IconBuildingWarehouse,
+  IconFileUpload,
+  IconMapPin,
+} from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import { usePermission } from '@/lib/access';
 import { cn } from '@/lib/styles';
 
 const items = [
-  { href: '/estoque', label: 'Saldos', icon: Boxes, exact: true },
-  { href: '/estoque/localizacoes', label: 'Localizações', icon: MapPin },
-  { href: '/estoque/transferencias', label: 'Transferências', icon: ArrowLeftRight },
-  { href: '/compras/importar-nfe', label: 'Importar NF-e', icon: FileUp },
+  { href: '/estoque', label: 'Saldos', icon: IconBoxMultiple, exact: true },
+  { href: '/estoque/depositos', label: 'Depósitos', icon: IconBuildingWarehouse },
+  { href: '/estoque/localizacoes', label: 'Localizações', icon: IconMapPin },
+  { href: '/estoque/transferencias', label: 'Transferências', icon: IconArrowsLeftRight },
+  { href: '/estoque/contagens', label: 'Contagens', icon: IconBoxMultiple, permission: 'inventory.count' },
+  { href: '/compras/importar-nfe', label: 'Importar NF-e', icon: IconFileUpload, permission: 'purchases.nfe.import' },
 ];
 
 export function InventoryNav(): React.ReactNode {
   const pathname = usePathname();
+  const count = usePermission('inventory.count');
+  const importNfe = usePermission('purchases.nfe.import');
+  const visible = items.filter((item) => {
+    if (item.permission === 'inventory.count') return count.allowed;
+    if (item.permission === 'purchases.nfe.import') return importNfe.allowed;
+    return true;
+  });
   return (
     <nav aria-label="Operações de estoque" className="flex flex-wrap gap-2">
-      {items.map((item) => {
+      {visible.map((item) => {
         const active = item.exact
           ? pathname === item.href
           : pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -27,10 +43,10 @@ export function InventoryNav(): React.ReactNode {
             href={item.href}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium',
+              'inline-flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium',
               active
-                ? 'bg-primary-soft text-primary'
-                : 'text-muted hover:bg-surface-subtle hover:text-foreground',
+                ? 'border-primary bg-primary text-on-primary'
+                : 'border-transparent text-muted hover:border-border hover:bg-surface hover:text-foreground',
             )}
           >
             <item.icon className="size-4" aria-hidden="true" />

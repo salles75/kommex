@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft } from 'lucide-react';
+import { IconArrowLeft } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback } from 'react';
 
@@ -19,17 +19,17 @@ export default function NewPriceListPage(): React.ReactNode {
       ),
     [],
   );
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, { key: 'screen:products-active', tags: ['products'] });
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Nova lista de preço"
-        description="Defina a vigência e os preços que a API usará nas vendas."
+        description="Defina a vigência e os preços usados nas vendas."
         actions={
           <Button variant="secondary" asChild>
             <Link href="/precos">
-              <ArrowLeft className="size-4" />
+              <IconArrowLeft className="size-4" />
               Voltar
             </Link>
           </Button>

@@ -1,38 +1,24 @@
 'use client';
 
-import { Eye, Plus } from 'lucide-react';
+import { IconEye, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
-import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { apiFetch, normalizePurchaseReturns, normalizeSalesReturns } from '@/lib/api';
-import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
-import type { ReturnView } from '@/lib/types';
+import { Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { formatCurrency, formatDate } from '@/lib/format';
+import { loadReturns, returnResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
-
-function tone(status: string): 'neutral' | 'success' | 'warning' | 'danger' {
-  if (status === 'CONFIRMED') return 'success';
-  if (status === 'CANCELED') return 'danger';
-  return 'warning';
-}
 
 export default function ReturnsPage(): React.ReactNode {
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('ALL');
   const [status, setStatus] = useState('ALL');
-  const loader = useCallback(async (): Promise<ReturnView[]> => {
-    const [sales, purchases] = await Promise.all([
-      normalizeSalesReturns(await apiFetch('sales/returns')),
-      normalizePurchaseReturns(await apiFetch('purchases/returns')),
-    ]);
-    return [...sales, ...purchases].sort((left, right) =>
-      (right.createdAt ?? '').localeCompare(left.createdAt ?? ''),
-    );
-  }, []);
-  const { data, error, loading, reload } = useResource(loader);
+  const loader = useCallback(() => loadReturns(), []);
+  const { data, error, loading, reload } = useResource(loader, returnResource);
   const filtered = useMemo(
     () =>
       (data ?? []).filter((doc) => {
@@ -55,15 +41,47 @@ export default function ReturnsPage(): React.ReactNode {
       header={
         <PageHeader
           title="Devoluções"
-          description="Devolva itens de vendas confirmadas ou de compras recebidas. A API valida quantidade restante e estoque."
+          description="Cliente devolve venda confirmada, ou a loja devolve compra recebida. O estoque só muda na confirmação."
           actions={
             <Button asChild>
               <Link href="/devolucoes/nova">
-                <Plus className="size-4" />
+                <IconPlus className="size-4" />
                 Nova devolução
               </Link>
             </Button>
           }
+        />
+      }
+      toolbar={
+        <ListToolbar
+          searchId="return-search"
+          searchPlaceholder="Buscar por número, depósito ou tipo"
+          searchValue={search}
+          onSearchChange={setSearch}
+          filters={[
+            {
+              id: 'return-kind',
+              value: kind,
+              onChange: setKind,
+              options: [
+                { value: 'ALL', label: 'Venda e compra' },
+                { value: 'SALE', label: 'De venda' },
+                { value: 'PURCHASE', label: 'De compra' },
+              ],
+            },
+            {
+              id: 'return-status',
+              value: status,
+              onChange: setStatus,
+              options: [
+                { value: 'ALL', label: 'Todas as situações' },
+                { value: 'DRAFT', label: 'Rascunhos' },
+                { value: 'CONFIRMED', label: 'Confirmadas' },
+                { value: 'CANCELED', label: 'Canceladas' },
+              ],
+            },
+          ]}
+          count={`${filtered.length} ${filtered.length === 1 ? 'devolução' : 'devoluções'}`}
         />
       }
     >
@@ -80,6 +98,9 @@ export default function ReturnsPage(): React.ReactNode {
               </Button>
             }
           />
+        ) : null}
+        {data?.length && !filtered.length ? (
+          <EmptyState title="Nenhuma devolução encontrada" message="Revise a busca ou os filtros." />
         ) : null}
         {filtered.map((doc) => {
           const href =
@@ -101,10 +122,10 @@ export default function ReturnsPage(): React.ReactNode {
               </div>
               <div className="flex items-center gap-3">
                 <p className="font-semibold">{formatCurrency(doc.total)}</p>
-                <Badge tone={tone(doc.status)}>{humanizeStatus(doc.status)}</Badge>
+                <StatusBadge status={doc.status} />
                 <Button variant="ghost" asChild className="min-h-9 px-3">
                   <Link href={href}>
-                    <Eye className="size-4" />
+                    <IconEye className="size-4" />
                   </Link>
                 </Button>
               </div>

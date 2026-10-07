@@ -1,91 +1,87 @@
 'use client';
 
 import {
-  AlertTriangle,
-  ArrowDownToLine,
-  ArrowLeftRight,
-  Boxes,
-  PackageCheck,
-  Plus,
-  Warehouse,
-} from 'lucide-react';
+  IconAlertTriangle,
+  IconArrowBarToDown,
+  IconArrowsLeftRight,
+  IconBoxMultiple,
+  IconPackageExport,
+  IconPlus,
+  IconBuildingWarehouse,
+} from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { InventoryNav } from '@/components/layout/inventory-nav';
+import { usePermission } from '@/lib/access';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/fields';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import {
-  apiFetch,
-  canSession,
-  normalizeLocations,
-  normalizeProducts,
-  normalizeSession,
-  normalizeStock,
-  normalizeWarehouses,
-} from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 import type { CreateInventoryMovementRequest } from '@/lib/contract-types';
 import { formatLocationOccupancy, formatNumber } from '@/lib/format';
-import type { ProductView, StockView, WarehouseLocationView, WarehouseView } from '@/lib/types';
+import { searchByKeywords } from '@/lib/product-search';
+import { loadStock, stockResource } from '@/lib/screen-data';
+import type { ProductView, StockView, WarehouseLocationView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { useRenderWindow } from '@/components/ui/render-window';
 
-interface StockResource {
-  stock: StockView[];
-  products: ProductView[];
-  warehouses: WarehouseView[];
-  locations: WarehouseLocationView[];
-  canAdjust: boolean;
+function addressText(item: StockView): Array<string | null> {
+  return [
+    item.locationCode,
+    item.locationName,
+    item.locationAisle,
+    item.locationRack,
+    item.locationShelf,
+    item.locationBin,
+  ];
+}
+
+function formatStockAddress(item: StockView): string {
+  const place = [item.locationAisle, item.locationRack, item.locationShelf, item.locationBin]
+    .filter((part): part is string => Boolean(part))
+    .join('-');
+  const code = item.locationCode;
+  const name = item.locationName && item.locationName !== code ? item.locationName : null;
+  const head = [code, name].filter(Boolean).join(' · ');
+  if (head && place && place !== code) return `${head} · ${place}`;
+  return head || place || 'Sem endereço';
 }
 
 export default function InventoryPage(): React.ReactNode {
+  const importNfe = usePermission('purchases.nfe.import');
   const [modalOpen, setModalOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [address, setAddress] = useState('');
   const [warehouseFilter, setWarehouseFilter] = useState('ALL');
   const [situation, setSituation] = useState('ALL');
-  const loader = useCallback(async (): Promise<StockResource> => {
-    const [stockPayload, productPayload, warehousesPayload, locationsPayload, sessionResponse] =
-      await Promise.all([
-        apiFetch('inventory/stock'),
-        apiFetch('products'),
-        apiFetch('inventory/warehouses'),
-        apiFetch('inventory/locations'),
-        fetch('/api/auth/session', { cache: 'no-store' }),
-      ]);
-    const products = normalizeProducts(productPayload);
-    const sessionPayload = (await sessionResponse.json()) as unknown;
-    return {
-      stock: normalizeStock(stockPayload),
-      products,
-      warehouses: normalizeWarehouses(warehousesPayload).filter((warehouse) => warehouse.active),
-      locations: normalizeLocations(locationsPayload).filter((location) => location.active),
-      canAdjust: sessionResponse.ok
-        ? canSession(normalizeSession(sessionPayload), 'inventory.adjust')
-        : false,
-    };
-  }, []);
-  const { data, error, loading, reload } = useResource(loader);
+  const loader = useCallback(() => loadStock(), []);
+  const { data, error, loading, reload } = useResource(loader, stockResource);
   const canAdjust = data?.canAdjust ?? false;
   const warehouses = data?.warehouses ?? [];
   const filtered = useMemo(
     () =>
-      (data?.stock ?? []).filter((item) => {
-        const low = item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
-        const term = search.trim().toLocaleLowerCase('pt-BR');
-        return (
-          (!term ||
-            [item.productName, item.sku]
-              .filter(Boolean)
-              .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term))) &&
-          (warehouseFilter === 'ALL' || item.warehouseId === warehouseFilter) &&
-          (situation === 'ALL' || (situation === 'LOW' ? low : !low))
-        );
-      }),
-    [data, search, situation, warehouseFilter],
+      searchByKeywords(
+        searchByKeywords(
+          (data?.stock ?? []).filter((item) => {
+            const low = item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
+            return (
+              (warehouseFilter === 'ALL' || item.warehouseId === warehouseFilter) &&
+              (situation === 'ALL' || (situation === 'LOW' ? low : !low))
+            );
+          }),
+          search,
+          (item) => [item.productName, item.sku, ...addressText(item)],
+        ),
+        address,
+        addressText,
+      ),
+    [address, data, search, situation, warehouseFilter],
   );
+  const { visible, sentinel } = useRenderWindow(filtered);
   const totalQuantity = data?.stock.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
   const reservedQuantity = data?.stock.reduce((sum, item) => sum + item.reservedQuantity, 0) ?? 0;
   const lowCount =
@@ -101,20 +97,22 @@ export default function InventoryPage(): React.ReactNode {
             title="Estoque"
             actions={
               <>
+                {importNfe.allowed ? (
                 <Button variant="secondary" asChild>
                   <Link href="/compras/importar-nfe">
-                    <ArrowDownToLine className="size-4" />
+                    <IconArrowBarToDown className="size-4" />
                     Importar NF-e
                   </Link>
                 </Button>
+                ) : null}
                 <Button variant="secondary" asChild>
                   <Link href="/estoque/transferencias">
-                    <ArrowLeftRight className="size-4" />
+                    <IconArrowsLeftRight className="size-4" />
                     Transferências
                   </Link>
                 </Button>
                 <Button onClick={() => setModalOpen(true)}>
-                  <Plus className="size-4" />
+                  <IconPlus className="size-4" />
                   Nova movimentação
                 </Button>
               </>
@@ -126,15 +124,21 @@ export default function InventoryPage(): React.ReactNode {
       toolbar={
         <ListToolbar
           searchId="stock-search"
-          searchPlaceholder="Buscar: nome ou SKU"
+          searchPlaceholder="Nome, SKU ou endereço"
           searchValue={search}
           onSearchChange={setSearch}
+          extraSearch={{
+            id: 'stock-address',
+            placeholder: 'Endereço da peça',
+            value: address,
+            onChange: setAddress,
+          }}
           filters={[
             {
               id: 'stock-warehouse',
               value: warehouseFilter,
               onChange: setWarehouseFilter,
-              className: 'w-40 shrink-0',
+              className: 'w-[13.5rem] max-w-full shrink-0',
               options: [
                 { value: 'ALL', label: 'Todos os depósitos' },
                 ...warehouses.map((w) => ({ value: w.id, label: w.name })),
@@ -144,7 +148,7 @@ export default function InventoryPage(): React.ReactNode {
               id: 'stock-situation',
               value: situation,
               onChange: setSituation,
-              className: 'w-32 shrink-0',
+              className: 'w-[11rem] max-w-full shrink-0',
               options: [
                 { value: 'ALL', label: 'Todas' },
                 { value: 'REGULAR', label: 'Regular' },
@@ -162,28 +166,28 @@ export default function InventoryPage(): React.ReactNode {
     >
       {data?.stock.length ? (
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-          <InventoryMetric label="Saldo total" value={formatNumber(totalQuantity)} icon={Boxes} />
+          <InventoryMetric label="Saldo total" value={formatNumber(totalQuantity)} icon={IconBoxMultiple} />
           <InventoryMetric
             label="Reservado"
             value={formatNumber(reservedQuantity)}
-            icon={PackageCheck}
+            icon={IconPackageExport}
             attention={reservedQuantity > 0}
           />
           <InventoryMetric
             label="Itens monitorados"
             value={formatNumber(data.stock.length)}
-            icon={PackageCheck}
+            icon={IconPackageExport}
           />
           <InventoryMetric
             label="Estoque baixo"
             value={formatNumber(lowCount)}
-            icon={AlertTriangle}
+            icon={IconAlertTriangle}
             attention={lowCount > 0}
           />
           <InventoryMetric
             label="Depósitos"
             value={formatNumber(warehouses.length)}
-            icon={Warehouse}
+            icon={IconBuildingWarehouse}
           />
         </div>
       ) : null}
@@ -197,7 +201,7 @@ export default function InventoryPage(): React.ReactNode {
             message="Registre uma movimentação para iniciar o controle de estoque."
             action={
               <Button onClick={() => setModalOpen(true)}>
-                <ArrowDownToLine className="size-4" />
+                <IconArrowBarToDown className="size-4" />
                 Registrar movimentação
               </Button>
             }
@@ -206,13 +210,13 @@ export default function InventoryPage(): React.ReactNode {
         {data?.stock.length && !filtered.length ? (
           <EmptyState
             title="Nenhum saldo encontrado"
-            message="Revise o produto, depósito ou situação selecionada."
+            message="Revise o produto, o endereço, o depósito ou a situação."
           />
         ) : null}
         {data?.stock.length ? (
           <>
             <div className="divide-y md:hidden">
-              {filtered.map((item) => {
+              {visible.map((item) => {
                 const low = item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
                 return (
                   <article key={item.id} className="p-4">
@@ -221,7 +225,7 @@ export default function InventoryPage(): React.ReactNode {
                         <h2 className="font-semibold">{item.productName}</h2>
                         <p className="text-sm text-muted">
                           {item.sku ?? 'Código não informado'} · {item.warehouseName}
-                          {item.locationCode ? ` · ${item.locationCode}` : ''}
+                          {` · ${formatStockAddress(item)}`}
                         </p>
                       </div>
                       <Badge tone={low ? 'warning' : 'success'}>
@@ -258,7 +262,7 @@ export default function InventoryPage(): React.ReactNode {
                   <tr>
                     <th className="px-3 py-2 font-semibold">Produto</th>
                     <th className="px-3 py-2 font-semibold">Depósito</th>
-                    <th className="px-3 py-2 font-semibold">Local</th>
+                    <th className="px-3 py-2 font-semibold">Endereço</th>
                     <th className="px-3 py-2 text-right font-semibold">Físico</th>
                     <th className="px-3 py-2 text-right font-semibold">Reservado</th>
                     <th className="px-3 py-2 text-right font-semibold">Disponível</th>
@@ -267,7 +271,7 @@ export default function InventoryPage(): React.ReactNode {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filtered.map((item) => {
+                  {visible.map((item) => {
                     const low =
                       item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
                     return (
@@ -275,7 +279,7 @@ export default function InventoryPage(): React.ReactNode {
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
                             <span className="rounded-md p-1.5 text-muted">
-                              <Boxes className="size-4" />
+                              <IconBoxMultiple className="size-4" />
                             </span>
                             <div>
                               <p className="font-medium">{item.productName}</p>
@@ -285,9 +289,7 @@ export default function InventoryPage(): React.ReactNode {
                         </td>
                         <td className="px-3 py-2 text-muted">{item.warehouseName}</td>
                         <td className="px-3 py-2 text-muted">
-                          {item.locationCode
-                            ? `${item.locationCode}${item.locationName ? ` · ${item.locationName}` : ''}`
-                            : 'Sem endereço'}
+                          {formatStockAddress(item)}
                         </td>
                         <td className="px-3 py-2 text-right font-semibold tabular-nums">
                           {formatNumber(item.quantity)}
@@ -318,6 +320,7 @@ export default function InventoryPage(): React.ReactNode {
           </>
         ) : null}
       </Card>
+      {sentinel}
 
       <MovementForm
         open={modalOpen}
@@ -343,7 +346,7 @@ function InventoryMetric({
 }: {
   label: string;
   value: string;
-  icon: typeof Boxes;
+  icon: typeof IconBoxMultiple;
   attention?: boolean;
 }): React.ReactNode {
   return (
@@ -427,8 +430,18 @@ function MovementForm({
           : 'Recebimento adiciona saldo. Ajuste de estoque exige permissão de administrador.'
       }
       onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="movement-form" disabled={submitting || !products.length}>
+            {submitting ? 'Registrando...' : 'Registrar movimentação'}
+          </Button>
+        </>
+      }
     >
-      <form className="space-y-5" onSubmit={submit}>
+      <form id="movement-form" className="space-y-5" onSubmit={submit}>
         {error ? <InlineAlert>{error}</InlineAlert> : null}
         <Field id="movement-product" label="Produto" required>
           <Select id="movement-product" name="productId" required>
@@ -493,17 +506,8 @@ function MovementForm({
           <Input id="movement-reason" name="reason" required />
         </Field>
         <p className="rounded-lg bg-surface-subtle p-3 text-xs leading-relaxed text-muted">
-          Uma chave de idempotência única é gerada automaticamente para evitar duplicidade em
-          reenvios desta operação.
+          Se esta tela for enviada de novo, o movimento não entra duas vezes.
         </p>
-        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={submitting || !products.length}>
-            {submitting ? 'Registrando...' : 'Registrar movimentação'}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

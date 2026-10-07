@@ -12,7 +12,7 @@ export function PageHeader({
   return (
     <header className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
       <div className="min-w-0">
-        <h1 className="text-base font-semibold tracking-tight sm:text-lg">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-[-0.03em] text-foreground">{title}</h1>
         {description ? <p className="mt-0.5 text-xs text-muted sm:text-sm">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -30,7 +30,7 @@ export function StickyPageLayout({
   children: React.ReactNode;
 }): React.ReactNode {
   return (
-    <div className="flex flex-col" style={{ height: 'calc(100vh - 4rem)' }}>
+    <div className="flex min-h-full flex-col">
       <div className="sticky top-0 z-20 space-y-3 bg-background pb-3">
         {header}
         {toolbar}
@@ -50,7 +50,12 @@ export function Card({
   children: React.ReactNode;
 }): React.ReactNode {
   return (
-    <section className={cn('rounded-xl border border-border bg-surface shadow-card', className)}>
+    <section
+      className={cn(
+        'surface-enter rounded-2xl border border-border bg-surface shadow-card',
+        className,
+      )}
+    >
       {children}
     </section>
   );

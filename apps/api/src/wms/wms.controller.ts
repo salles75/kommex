@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import {
   CancelPickingTaskRequest,
   cancelPickingTaskRequestSchema,
@@ -45,6 +45,7 @@ export class WmsController {
   }
 
   @Post('picking-tasks/:id/start')
+  @HttpCode(HttpStatus.OK)
   async startPicking(
     @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -54,6 +55,7 @@ export class WmsController {
   }
 
   @Post('picking-tasks/:id/scan')
+  @HttpCode(HttpStatus.OK)
   async scanAndPick(
     @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -63,6 +65,7 @@ export class WmsController {
   }
 
   @Post('picking-tasks/:id/complete')
+  @HttpCode(HttpStatus.OK)
   async completePicking(
     @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -72,6 +75,7 @@ export class WmsController {
   }
 
   @Post('picking-tasks/:id/scan-check')
+  @HttpCode(HttpStatus.OK)
   async scanAndCheck(
     @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -81,6 +85,7 @@ export class WmsController {
   }
 
   @Post('picking-tasks/:id/complete-check')
+  @HttpCode(HttpStatus.OK)
   async completeCheck(
     @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -90,6 +95,7 @@ export class WmsController {
   }
 
   @Post('picking-tasks/:id/cancel')
+  @HttpCode(HttpStatus.OK)
   async cancelPickingTask(
     @CurrentTenant() user: AuthenticatedUser,
     @Param('id') id: string,

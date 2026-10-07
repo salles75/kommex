@@ -1,8 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { CreatePurchaseOrderRequest } from '@kommex/contracts';
-import Decimal from 'decimal.js';
+import { CreatePurchaseOrderRequest, UpdatePurchaseOrderRequest } from '@kommex/contracts';
 import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.module';
+import { createPayable } from '../finance/record-titles';
 import { DomainError } from '../common/http';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -25,8 +25,8 @@ import {
 } from '../inventory/inventory.locations';
 import { suggestPutawayLocation } from '../inventory/putaway';
 import { loadSalesVelocity, SALES_LOOKBACK_DAYS } from '../inventory/replenishment';
+import { buildPurchaseDraft } from './build-purchase-draft';
 
-const MAX_NUMERIC = new Decimal('999999999999999.9999');
 const INVALID_TRANSITION = 'https://kommex.local/problems/invalid-purchase-order-transition';
 
 type PurchaseOrderWithNames = typeof purchaseOrders.$inferSelect & {
@@ -40,17 +40,6 @@ type PurchaseOrderItemWithProduct = typeof purchaseOrderItems.$inferSelect & {
 
 function assertCanChangeStatus(principal: AuthenticatedUser): void {
   assertPermission(principal, 'purchases.status');
-}
-
-function databaseDecimal(value: number, field: string): string {
-  const decimal = new Decimal(value.toString());
-  if (decimal.decimalPlaces() > 4) {
-    throw new DomainError(`${field} supports at most 4 decimal places`);
-  }
-  if (decimal.abs().greaterThan(MAX_NUMERIC)) {
-    throw new DomainError(`${field} exceeds the supported numeric limit`);
-  }
-  return decimal.toFixed(4);
 }
 
 function serializePurchaseOrder(
@@ -188,77 +177,7 @@ export class PurchasesService {
         return { id: existing.id, idempotent: true };
       }
 
-      const supplier = await tx.query.suppliers.findFirst({
-        where: and(
-          eq(suppliers.organizationId, principal.organizationId),
-          eq(suppliers.id, input.supplierId),
-        ),
-      });
-      if (!supplier) {
-        throw new DomainError('Supplier not found', HttpStatus.NOT_FOUND);
-      }
-      if (supplier.status !== 'ACTIVE') {
-        throw new DomainError('Supplier must be active', HttpStatus.CONFLICT);
-      }
-
-      const warehouse = await tx.query.warehouses.findFirst({
-        where: and(
-          eq(warehouses.organizationId, principal.organizationId),
-          eq(warehouses.id, input.warehouseId),
-        ),
-      });
-      if (!warehouse) {
-        throw new DomainError('Warehouse not found', HttpStatus.NOT_FOUND);
-      }
-      if (!warehouse.active) {
-        throw new DomainError('Warehouse must be active', HttpStatus.CONFLICT);
-      }
-
-      const productIds = input.items.map((item) => item.productId);
-      const selectedProducts = await tx
-        .select({
-          id: products.id,
-          kind: products.kind,
-          status: products.status,
-        })
-        .from(products)
-        .where(
-          and(
-            eq(products.organizationId, principal.organizationId),
-            inArray(products.id, productIds),
-          ),
-        );
-      if (selectedProducts.length !== productIds.length) {
-        throw new DomainError('One or more products were not found', HttpStatus.NOT_FOUND);
-      }
-      if (selectedProducts.some((product) => product.status !== 'ACTIVE')) {
-        throw new DomainError('All products must be active', HttpStatus.CONFLICT);
-      }
-      if (selectedProducts.some((product) => product.kind === 'SERVICE')) {
-        throw new DomainError('Service items cannot be purchased');
-      }
-
-      const lines = input.items.map((item) => {
-        const quantity = databaseDecimal(item.quantity, 'quantity');
-        const unitCost = databaseDecimal(item.unitCost, 'unitCost');
-        // Financial policy: each line is rounded half-up to the database scale.
-        const lineTotal = new Decimal(quantity)
-          .mul(unitCost)
-          .toDecimalPlaces(4, Decimal.ROUND_HALF_UP);
-        if (lineTotal.greaterThan(MAX_NUMERIC)) {
-          throw new DomainError('lineTotal exceeds the supported monetary limit');
-        }
-        return {
-          productId: item.productId,
-          quantity,
-          unitCost,
-          lineTotal: lineTotal.toFixed(4),
-        };
-      });
-      const total = lines.reduce((sum, line) => sum.plus(line.lineTotal), new Decimal(0));
-      if (total.greaterThan(MAX_NUMERIC)) {
-        throw new DomainError('Purchase order total exceeds the supported monetary limit');
-      }
+      const { lines, total } = await buildPurchaseDraft(tx, principal.organizationId, input);
 
       const order = (
         await tx
@@ -302,6 +221,71 @@ export class PurchasesService {
       ...(await this.detail(principal.organizationId, result.id)),
       idempotent: result.idempotent,
     };
+  }
+
+  async update(
+    principal: AuthenticatedUser,
+    orderId: string,
+    input: UpdatePurchaseOrderRequest,
+  ) {
+    await this.database.db.transaction(async (tx) => {
+      await this.lockOrder(tx, principal.organizationId, orderId);
+      const order = await tx.query.purchaseOrders.findFirst({
+        where: and(
+          eq(purchaseOrders.organizationId, principal.organizationId),
+          eq(purchaseOrders.id, orderId),
+        ),
+      });
+      if (!order) throw new DomainError('Purchase order not found', HttpStatus.NOT_FOUND);
+      if (order.status !== 'DRAFT') {
+        throw new DomainError(
+          'Only draft purchase orders can be edited',
+          HttpStatus.CONFLICT,
+          INVALID_TRANSITION,
+        );
+      }
+      const { lines, total } = await buildPurchaseDraft(tx, principal.organizationId, input);
+      await tx
+        .delete(purchaseOrderItems)
+        .where(
+          and(
+            eq(purchaseOrderItems.organizationId, principal.organizationId),
+            eq(purchaseOrderItems.purchaseOrderId, orderId),
+          ),
+        );
+      await tx.insert(purchaseOrderItems).values(
+        lines.map((line) => ({
+          organizationId: principal.organizationId,
+          purchaseOrderId: orderId,
+          ...line,
+        })),
+      );
+      await tx
+        .update(purchaseOrders)
+        .set({
+          supplierId: input.supplierId,
+          warehouseId: input.warehouseId,
+          notes: input.notes ?? null,
+          total: total.toFixed(4),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(purchaseOrders.organizationId, principal.organizationId),
+            eq(purchaseOrders.id, orderId),
+          ),
+        );
+      await tx.insert(auditEvents).values(
+        this.audit.event({
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'purchase_order.updated',
+          entityType: 'purchase_order',
+          entityId: orderId,
+        }),
+      );
+    });
+    return this.detail(principal.organizationId, orderId);
   }
 
   async approve(principal: AuthenticatedUser, orderId: string) {
@@ -567,6 +551,12 @@ export class PurchasesService {
           entityId: orderId,
         }),
       );
+      await createPayable(tx, {
+        organizationId: principal.organizationId,
+        supplierId: order.supplierId,
+        purchaseOrderId: order.id,
+        amount: order.total,
+      });
       return false;
     });
     return { ...(await this.detail(principal.organizationId, orderId)), idempotent };

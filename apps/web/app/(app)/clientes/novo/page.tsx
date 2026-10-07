@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { IconArrowLeft } from '@tabler/icons-react';
 import Link from 'next/link';
 
 import { CustomerForm } from '@/components/forms/customer-form';
@@ -14,7 +14,7 @@ export default function NewCustomerPage(): React.ReactNode {
         actions={
           <Button variant="secondary" asChild>
             <Link href="/clientes">
-              <ArrowLeft className="size-4" />
+              <IconArrowLeft className="size-4" />
               Voltar
             </Link>
           </Button>

@@ -1,14 +1,15 @@
 'use client';
 
-import { Save } from 'lucide-react';
+import { IconDeviceFloppy } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import { FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
+import { FormActions, FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
+import { omitLockedFields, usePermission } from '@/lib/access';
 import { apiFetch } from '@/lib/api';
 import { maskDocument, maskPhone, maskZipCode, optionalText, unmask } from '@/lib/form-utils';
 import type { SupplierPayload, SupplierView } from '@/lib/types';
@@ -26,6 +27,8 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const fiscal = usePermission('suppliers.privileged_fields');
+  const fiscalLocked = fiscal.ready && !fiscal.allowed;
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,6 +79,14 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
       notes: optionalText(form.get('notes')),
       status: String(form.get('status') ?? 'ACTIVE') as SupplierPayload['status'],
     };
+    const payload = omitLockedFields(input, fiscalLocked, [
+      'code',
+      'document',
+      'stateRegistration',
+      'municipalRegistration',
+      'taxPayerType',
+      'status',
+    ]);
 
     setSubmitting(true);
     setError(null);
@@ -85,7 +96,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
         supplier ? `suppliers/${encodeURIComponent(supplier.id)}` : 'suppliers',
         {
           method: supplier ? 'PATCH' : 'POST',
-          body: JSON.stringify(input),
+          body: JSON.stringify(payload),
         },
       );
       const id = supplier?.id ?? result?.id;
@@ -99,7 +110,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
   }
 
   return (
-    <form onSubmit={submit} noValidate>
+    <form onSubmit={submit} noValidate className="pb-20">
       {error ? (
         <div className="mb-5">
           <InlineAlert>{error}</InlineAlert>
@@ -111,39 +122,49 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
           <FormSection
             id="identificacao"
             title="Identificação"
-            description="Dados cadastrais e situação comercial do fornecedor."
+            description="É este nome que a compra mostra. Só quem está ativo entra no pedido de compra."
           >
+            <div className="sm:col-span-2">
+              <Field
+                id="supplier-name"
+                label="Nome ou razão social"
+                required
+                error={fieldErrors.name}
+                hint="Como a equipe encontra este fornecedor na compra."
+              >
+                <Input
+                  id="supplier-name"
+                  name="name"
+                  defaultValue={supplier?.name ?? ''}
+                  autoComplete="organization"
+                  placeholder="Ex.: Distribuidora Norte Ltda"
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  required
+                />
+              </Field>
+            </div>
             <Field id="supplier-kind" label="Tipo" required>
               <Select id="supplier-kind" name="kind" defaultValue={supplier?.kind ?? 'COMPANY'}>
                 <option value="PERSON">Pessoa física</option>
                 <option value="COMPANY">Pessoa jurídica</option>
               </Select>
             </Field>
-            <Field id="supplier-status" label="Status" required>
+            <Field
+              id="supplier-status"
+              label="Situação"
+              required
+              hint="Inativo e bloqueado não aparecem na compra nova."
+            >
               <Select
                 id="supplier-status"
                 name="status"
                 defaultValue={supplier?.status ?? 'ACTIVE'}
+                disabled={fiscalLocked}
               >
-                <option value="ACTIVE">Ativo</option>
+                <option value="ACTIVE">Pode fornecer</option>
                 <option value="INACTIVE">Inativo</option>
                 <option value="BLOCKED">Bloqueado</option>
               </Select>
-            </Field>
-            <Field
-              id="supplier-name"
-              label="Nome ou razão social"
-              required
-              error={fieldErrors.name}
-            >
-              <Input
-                id="supplier-name"
-                name="name"
-                defaultValue={supplier?.name ?? ''}
-                autoComplete="organization"
-                aria-invalid={Boolean(fieldErrors.name)}
-                required
-              />
             </Field>
             <Field id="supplier-trade-name" label="Nome fantasia">
               <Input
@@ -157,12 +178,13 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
               label="Código"
               hint="Use o código interno da sua operação, se houver."
             >
-              <Input id="supplier-code" name="code" defaultValue={supplier?.code ?? ''} />
+              <Input id="supplier-code" name="code" defaultValue={supplier?.code ?? ''} disabled={fiscalLocked} />
             </Field>
-            <Field id="supplier-document" label="CPF ou CNPJ" error={fieldErrors.document}>
+            <Field id="supplier-document" label="CPF ou CNPJ" error={fieldErrors.document} hint="Pode digitar com pontos. O sistema guarda só os números.">
               <Input
                 id="supplier-document"
                 name="document"
+                disabled={fiscalLocked}
                 inputMode="numeric"
                 defaultValue={maskDocument(supplier?.document ?? '')}
                 aria-invalid={Boolean(fieldErrors.document)}
@@ -176,7 +198,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
           <FormSection
             id="contato"
             title="Contato"
-            description="Canais usados nos pedidos e comunicações de compra."
+            description="Opcional. Serve para falar com quem emite a nota de compra."
           >
             <Field id="supplier-contact" label="Pessoa de contato">
               <Input
@@ -220,7 +242,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
             </Field>
           </FormSection>
 
-          <FormSection id="endereco" title="Endereço">
+          <FormSection id="endereco" title="Endereço" description="Opcional. A nota de compra usa este endereço quando ele existir.">
             <Field id="supplier-zip" label="CEP">
               <Input
                 id="supplier-zip"
@@ -289,7 +311,12 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
           <FormSection
             id="fiscal"
             title="Fiscal"
-            description="Informações tributárias declaradas pelo fornecedor."
+            description={
+              fiscalLocked
+                ? 'Sua função não altera documento, inscrições nem situação.'
+                : 'Guarde o enquadramento do fornecedor. Esta tela não envia nota para a SEFAZ.'
+            }
+            disabled={fiscalLocked}
           >
             <Field id="supplier-taxpayer" label="Tipo de contribuinte" required>
               <Select
@@ -337,23 +364,20 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
         </div>
 
         <FormAside title="Resumo do cadastro">
-          <p>Nome, tipo, situação e enquadramento fiscal identificam o fornecedor.</p>
-          <p>CPF/CNPJ, telefone e CEP são desformatados antes do envio.</p>
-          <p>Somente fornecedores ativos podem ser selecionados em novas compras.</p>
+          <p>Para comprar, basta o nome e a situação Pode fornecer.</p>
+          <p>Quando a compra for recebida, o custo do produto passa a ser o desta nota.</p>
         </FormAside>
       </div>
 
-      <div className="sticky bottom-0 z-20 mt-6 border-t bg-background/95 py-3 backdrop-blur">
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" asChild>
-            <Link href={supplier ? `/fornecedores/${supplier.id}` : '/fornecedores'}>Cancelar</Link>
-          </Button>
-          <Button type="submit" disabled={submitting}>
-            <Save className="size-4" />
-            {submitting ? 'Salvando...' : supplier ? 'Salvar alterações' : 'Cadastrar fornecedor'}
-          </Button>
-        </div>
-      </div>
+      <FormActions>
+        <Button variant="secondary" asChild>
+          <Link href={supplier ? `/fornecedores/${supplier.id}` : '/fornecedores'}>Cancelar</Link>
+        </Button>
+        <Button type="submit" disabled={submitting}>
+          <IconDeviceFloppy className="size-4" />
+          {submitting ? 'Salvando...' : supplier ? 'Salvar alterações' : 'Cadastrar fornecedor'}
+        </Button>
+      </FormActions>
     </form>
   );
 }

@@ -1,0 +1,437 @@
+'use client';
+
+import {
+  ApiError,
+  apiFetch,
+  canSession,
+  normalizeAuditEvents,
+  normalizeCustomers,
+  normalizeDashboard,
+  normalizeLocations,
+  normalizeOrders,
+  normalizePriceLists,
+  normalizeProducts,
+  normalizePurchaseOrders,
+  normalizePurchaseReturns,
+  normalizeSalesReturns,
+  normalizeStock,
+  normalizeSuppliers,
+  normalizeWarehouses,
+} from '@/lib/api';
+import type { ResourceCacheRef } from '@/lib/resource-cache';
+import { loadSession } from '@/lib/session';
+import type {
+  CustomerView,
+  ProductView,
+  PurchaseOrderView,
+  StockView,
+  WarehouseLocationView,
+  WarehouseView,
+} from '@/lib/types';
+
+export const dashboardResource = { key: 'screen:dashboard', tags: ['dashboard'] } as const;
+export const dashboardAuditResource = {
+  key: 'screen:audit:dashboard',
+  tags: ['audit'],
+} as const;
+export const customerResource: ResourceCacheRef = { key: 'screen:customers', tags: ['customers'] };
+export const productResource: ResourceCacheRef = { key: 'screen:products', tags: ['products'] };
+export const supplierResource: ResourceCacheRef = { key: 'screen:suppliers', tags: ['suppliers'] };
+export const priceListResource: ResourceCacheRef = {
+  key: 'screen:pricing-lists',
+  tags: ['pricing'],
+};
+export const purchaseResource: ResourceCacheRef = {
+  key: 'screen:purchases',
+  tags: ['purchases'],
+};
+export const salesResource: ResourceCacheRef = {
+  key: 'screen:sales',
+  tags: ['sales', 'customers', 'inventory'],
+};
+export const stockResource: ResourceCacheRef = {
+  key: 'screen:stock',
+  tags: ['inventory', 'products'],
+};
+export const financeResource: ResourceCacheRef = {
+  key: 'screen:finance',
+  tags: ['finance', 'customers', 'suppliers'],
+};
+export const pdvResource: ResourceCacheRef = {
+  key: 'screen:pdv',
+  tags: ['products', 'customers', 'inventory', 'purchases', 'cash', 'product-packages'],
+};
+export const cashResource: ResourceCacheRef = {
+  key: 'screen:cash',
+  tags: ['cash', 'inventory'],
+};
+export const returnResource: ResourceCacheRef = {
+  key: 'screen:returns',
+  tags: ['sales', 'purchases'],
+};
+export const wmsResource: ResourceCacheRef = { key: 'screen:wms', tags: ['wms'] };
+export const fiscalResource: ResourceCacheRef = { key: 'screen:fiscal', tags: ['fiscal'] };
+export const organizationResource: ResourceCacheRef = {
+  key: 'screen:organization',
+  tags: ['organization', 'branches'],
+};
+export const printerResource: ResourceCacheRef = { key: 'screen:printers', tags: ['printing'] };
+export const userResource: ResourceCacheRef = { key: 'screen:users', tags: ['users'] };
+export const jobFunctionResource: ResourceCacheRef = {
+  key: 'screen:organization-roles',
+  tags: ['organization-roles'],
+};
+export const warehouseResource: ResourceCacheRef = {
+  key: 'screen:warehouses',
+  tags: ['inventory'],
+};
+
+export function loadDashboard() {
+  return apiFetch('dashboard').then((payload) => normalizeDashboard(payload));
+}
+
+export async function loadRecentAudit() {
+  try {
+    return normalizeAuditEvents(await apiFetch('audit/events?limit=5'));
+  } catch (caught) {
+    if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) return null;
+    throw caught;
+  }
+}
+
+export function loadCustomers() {
+  return apiFetch('customers').then((payload) => normalizeCustomers(payload));
+}
+
+export function loadProducts() {
+  return apiFetch('products').then((payload) => normalizeProducts(payload));
+}
+
+export function loadSuppliers() {
+  return apiFetch('suppliers').then((payload) => normalizeSuppliers(payload));
+}
+
+export function loadPriceLists() {
+  return apiFetch('pricing/lists').then((payload) => normalizePriceLists(payload));
+}
+
+export function loadPurchaseOrders() {
+  return apiFetch('purchases/orders').then((payload) => normalizePurchaseOrders(payload));
+}
+
+export async function loadSales() {
+  const [ordersPayload, customersPayload, warehousesPayload] = await Promise.all([
+    apiFetch('sales/orders'),
+    apiFetch('customers'),
+    apiFetch('inventory/warehouses'),
+  ]);
+  const customers = new Map(
+    normalizeCustomers(customersPayload).map((customer) => [customer.id, customer.name]),
+  );
+  const warehouses = new Map(
+    normalizeWarehouses(warehousesPayload).map((warehouse) => [warehouse.id, warehouse.name]),
+  );
+  return normalizeOrders(ordersPayload).map((order) => ({
+    ...order,
+    customerName:
+      order.customerName ?? (order.customerId ? customers.get(order.customerId) : null) ?? null,
+    warehouseName: order.warehouseName ?? warehouses.get(order.warehouseId) ?? null,
+  }));
+}
+
+export async function loadStock() {
+  const [stockPayload, productPayload, warehousesPayload, locationsPayload, session] =
+    await Promise.all([
+      apiFetch('inventory/stock'),
+      apiFetch('products'),
+      apiFetch('inventory/warehouses'),
+      apiFetch('inventory/locations'),
+      loadSession().catch(() => null),
+    ]);
+  return {
+    stock: normalizeStock(stockPayload),
+    products: normalizeProducts(productPayload),
+    warehouses: normalizeWarehouses(warehousesPayload).filter((warehouse) => warehouse.active),
+    locations: normalizeLocations(locationsPayload).filter((location) => location.active),
+    canAdjust: canSession(session, 'inventory.adjust'),
+  };
+}
+
+interface FinanceTitle {
+  id: string;
+  amount: string;
+  balance: string;
+  dueDate: string;
+  status: string;
+  installment?: number;
+  customerId?: string;
+  supplierId?: string;
+  salesOrderId?: string;
+  purchaseOrderId?: string;
+}
+
+export async function loadFinance() {
+  const [receivables, payables, customers, suppliers, session] = await Promise.all([
+    apiFetch<FinanceTitle[]>('finance/receivables'),
+    apiFetch<FinanceTitle[]>('finance/payables'),
+    namedRecords('customers'),
+    namedRecords('suppliers'),
+    loadSession().catch(() => null),
+  ]);
+  return {
+    receivables,
+    payables,
+    customers,
+    suppliers,
+    canSettle: canSession(session, 'finance.settle'),
+  };
+}
+
+async function namedRecords(path: 'customers' | 'suppliers'): Promise<Map<string, string>> {
+  try {
+    const payload = await apiFetch(path);
+    const rows = path === 'customers' ? normalizeCustomers(payload) : normalizeSuppliers(payload);
+    return new Map(rows.map((row) => [row.id, row.name]));
+  } catch {
+    return new Map();
+  }
+}
+
+interface ProductPackageView {
+  id: string;
+  productId: string;
+  name: string;
+  factor: string | number;
+}
+
+interface CashSession {
+  id: string;
+  status: string;
+  registerId: string;
+  openingAmount: string;
+  openedBy: string | null;
+}
+
+export async function loadPdv(): Promise<{
+  products: ProductView[];
+  customers: CustomerView[];
+  warehouses: WarehouseView[];
+  locations: WarehouseLocationView[];
+  stock: StockView[];
+  purchases: PurchaseOrderView[];
+  packages: ProductPackageView[];
+  sessions: CashSession[];
+  registers: CashRegister[];
+}> {
+  const [products, customers, warehouses, locations, stock, purchases, sessions, packages, registers] =
+    await Promise.all([
+      apiFetch('products'),
+      apiFetch('customers'),
+      apiFetch('inventory/warehouses'),
+      apiFetch('inventory/locations'),
+      apiFetch('inventory/stock'),
+      apiFetch('purchases/orders'),
+      apiFetch<CashSession[]>('cash/sessions'),
+      apiFetch<ProductPackageView[]>('product-packages'),
+      apiFetch<CashRegister[]>('cash/registers'),
+    ]);
+  return {
+    products: normalizeProducts(products).filter((product) => product.active),
+    customers: normalizeCustomers(customers),
+    warehouses: normalizeWarehouses(warehouses).filter((warehouse) => warehouse.active),
+    locations: normalizeLocations(locations).filter((location) => location.active),
+    stock: normalizeStock(stock),
+    purchases: normalizePurchaseOrders(purchases),
+    packages,
+    sessions,
+    registers,
+  };
+}
+
+interface CashRegister {
+  id: string;
+  name: string;
+  warehouseId: string;
+  branchId: string;
+}
+
+interface CashDrawerSession {
+  id: string;
+  status: string;
+  openingAmount: string;
+  expectedCash: string | null;
+  countedCash: string | null;
+  differenceCash: string | null;
+  openedBy: string | null;
+}
+
+export async function loadCash() {
+  const [registers, sessions, warehouses] = await Promise.all([
+    apiFetch<CashRegister[]>('cash/registers'),
+    apiFetch<CashDrawerSession[]>('cash/sessions'),
+    apiFetch('inventory/warehouses'),
+  ]);
+  return {
+    registers,
+    sessions,
+    warehouses: normalizeWarehouses(warehouses).filter((warehouse) => warehouse.active),
+  };
+}
+
+export async function loadReturns() {
+  const [sales, purchases] = await Promise.all([
+    normalizeSalesReturns(await apiFetch('sales/returns')),
+    normalizePurchaseReturns(await apiFetch('purchases/returns')),
+  ]);
+  return [...sales, ...purchases].sort((left, right) =>
+    (right.createdAt ?? '').localeCompare(left.createdAt ?? ''),
+  );
+}
+
+export interface PickingTask {
+  id: string;
+  number: string;
+  salesOrderId: string;
+  warehouseName: string;
+  status: string;
+  assignedToName: string | null;
+  createdAt: string;
+}
+
+export async function loadPickingTasks() {
+  const response = await apiFetch('wms/picking-tasks');
+  return response as PickingTask[];
+}
+
+export interface FiscalDocument {
+  id: string;
+  kind: string;
+  status: string;
+  number: number | null;
+  providerProtocol: string | null;
+  rejectionReason: string | null;
+  salesOrderId: string;
+  taxBaseTotal: string | null;
+  icmsTotal: string | null;
+  pisTotal: string | null;
+  cofinsTotal: string | null;
+}
+
+export function loadFiscalDocuments() {
+  return apiFetch<FiscalDocument[]>('fiscal/documents');
+}
+
+export interface OrganizationProfile {
+  organization: {
+    name: string;
+    document: string | null;
+    stateRegistration: string | null;
+    taxRegime: string | null;
+    city: string | null;
+    state: string | null;
+    street: string | null;
+    number: string | null;
+    district: string | null;
+    zipCode: string | null;
+  } | null;
+  branches: Array<{
+    id: string;
+    name: string;
+    city: string | null;
+    state: string | null;
+    fiscalEnvironment: string;
+    nfceSeries: string;
+    nfeSeries: string;
+  }>;
+}
+
+export function loadOrganization() {
+  return apiFetch<OrganizationProfile>('organization');
+}
+
+export interface PrinterView {
+  id: string;
+  name: string;
+  role: 'RECEIPT' | 'QUOTE' | 'INVOICE';
+  paper: 'THERMAL_58' | 'THERMAL_80' | 'A4';
+  copies: number;
+  active: boolean;
+  isDefault: boolean;
+}
+
+export function loadPrinters() {
+  return apiFetch<PrinterView[]>('printing/printers');
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  email: string;
+  role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'CASHIER' | 'SELLER';
+  roleId: string | null;
+  roleName: string | null;
+  protected: boolean | null;
+  active: boolean;
+  commissionPercent: string | number | null;
+}
+
+export function loadUsers() {
+  return apiFetch<Member[]>('users');
+}
+
+export interface JobFunction {
+  id: string;
+  name: string;
+  permissions: string[];
+  protected: boolean;
+  active: boolean;
+  memberCount: number;
+}
+
+export function loadJobFunctions() {
+  return apiFetch<JobFunction[]>('organization-roles');
+}
+
+export function loadActiveWarehouses() {
+  return apiFetch('inventory/warehouses').then((payload) =>
+    normalizeWarehouses(payload).filter((warehouse) => warehouse.active),
+  );
+}
+
+export async function loadAudit(entityType: string) {
+  const query = new URLSearchParams({ limit: '100' });
+  if (entityType !== 'ALL') query.set('entityType', entityType);
+  return normalizeAuditEvents(await apiFetch(`audit/events?${query.toString()}`));
+}
+
+export interface SalesDay {
+  date: string;
+  confirmedCount: number;
+  canceledCount: number;
+  total: number;
+}
+
+export interface CommissionRow {
+  sellerUserId: string;
+  sellerName: string;
+  commissionPercent: number;
+  sales: number;
+  commission: number;
+}
+
+export interface ReplenishmentRow {
+  productId: string;
+  sku: string;
+  name: string;
+  quantity: number;
+  minimumStock: number;
+}
+
+export async function loadReports(date: string) {
+  const [sales, commissions, replenishment] = await Promise.all([
+    apiFetch<SalesDay>(`reports/sales-day?date=${date}`),
+    apiFetch<CommissionRow[]>(`reports/commissions?date=${date}`),
+    apiFetch<ReplenishmentRow[]>('reports/replenishment'),
+  ]);
+  return { sales, commissions, replenishment };
+}

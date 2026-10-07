@@ -1,44 +1,57 @@
 'use client';
 
-import { Save } from 'lucide-react';
+import { IconDeviceFloppy, IconPlus, IconTrash } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import { FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
+import { FormActions, FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
+import { omitLockedFields, usePermission } from '@/lib/access';
 import { apiFetch, normalizeLocations } from '@/lib/api';
-import { optionalNumber, optionalText, type ProductPayload } from '@/lib/form-utils';
+import {
+  optionalNumber,
+  optionalText,
+  parseLocalizedDecimal,
+  type ProductPayload,
+} from '@/lib/form-utils';
 import { formatNumber } from '@/lib/format';
+import { productSectionSignals, type ProductDraft } from '@/lib/product-readiness';
 import type { ProductView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 
-const sections = [
-  { id: 'identificacao', label: 'Identificação' },
-  { id: 'precos', label: 'Preços' },
-  { id: 'estoque', label: 'Estoque' },
-  { id: 'fiscal', label: 'Fiscal' },
-  { id: 'logistica', label: 'Logística' },
-  { id: 'observacoes', label: 'Observações' },
-];
-
-const units: Array<NonNullable<ProductPayload['unit']>> = [
-  'UN',
-  'PC',
-  'CX',
-  'KG',
-  'G',
-  'L',
-  'ML',
-  'M',
-  'M2',
-  'M3',
+const units: Array<[NonNullable<ProductPayload['unit']>, string]> = [
+  ['UN', 'Unidade'],
+  ['PC', 'Peça'],
+  ['CX', 'Caixa'],
+  ['KG', 'Quilo'],
+  ['G', 'Grama'],
+  ['L', 'Litro'],
+  ['ML', 'Mililitro'],
+  ['M', 'Metro'],
+  ['M2', 'Metro quadrado'],
+  ['M3', 'Metro cúbico'],
 ];
 
 export function ProductForm({ product }: { product?: ProductView }): React.ReactNode {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [draft, setDraft] = useState<ProductDraft>({
+    name: product?.name ?? '',
+    kind: product?.kind ?? 'PRODUCT',
+    barcode: product?.barcode ?? '',
+    price: product?.price == null ? '' : String(product.price),
+    costPrice: product?.costPrice == null ? '' : String(product.costPrice),
+    markupPercent: product?.markupPercent == null ? '' : String(product.markupPercent),
+    ncm: product?.ncm ?? '',
+    trackStock: product?.kind === 'SERVICE' ? false : (product?.trackStock ?? true),
+    grossWeight: product?.grossWeight == null ? '' : String(product.grossWeight),
+    netWeight: product?.netWeight == null ? '' : String(product.netWeight),
+  });
+  const catalog = usePermission('catalog.privileged_fields');
+  const catalogLocked = catalog.ready && !catalog.allowed;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -49,7 +62,63 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
     async () => normalizeLocations(await apiFetch('inventory/locations')),
     [],
   );
-  const { data: locations } = useResource(locationsLoader);
+  const { data: locations } = useResource(locationsLoader, 'inventory/locations');
+  const packagesLoader = useCallback(
+    async (): Promise<ProductPackage[]> =>
+      product
+        ? apiFetch<ProductPackage[]>(`product-packages?productId=${encodeURIComponent(product.id)}`)
+        : [],
+    [product],
+  );
+  const { data: packages, reload: reloadPackages } = useResource(
+    packagesLoader,
+    `product-packages?productId=${product?.id ?? 'new'}`,
+  );
+  const [packageName, setPackageName] = useState('');
+  const [packageFactor, setPackageFactor] = useState('');
+  const [packageBarcode, setPackageBarcode] = useState('');
+  const [packageError, setPackageError] = useState<string | null>(null);
+
+  async function createPackage() {
+    if (!product) return;
+    const factor = parseLocalizedDecimal(packageFactor);
+    if (!packageName.trim() || factor == null || factor <= 0) {
+      setPackageError('Informe um nome e um fator de conversão válido.');
+      return;
+    }
+    setPackageError(null);
+    try {
+      await apiFetch('product-packages', {
+        method: 'POST',
+        body: JSON.stringify({
+          productId: product.id,
+          name: packageName.trim(),
+          factor,
+          ...(packageBarcode.trim() ? { barcode: packageBarcode.trim() } : {}),
+        }),
+      });
+      setPackageName('');
+      setPackageFactor('');
+      setPackageBarcode('');
+      reloadPackages();
+    } catch (caught) {
+      setPackageError(
+        caught instanceof Error ? caught.message : 'Não foi possível criar a embalagem.',
+      );
+    }
+  }
+
+  async function removePackage(packageId: string) {
+    setPackageError(null);
+    try {
+      await apiFetch(`product-packages/${encodeURIComponent(packageId)}`, { method: 'DELETE' });
+      reloadPackages();
+    } catch (caught) {
+      setPackageError(
+        caught instanceof Error ? caught.message : 'Não foi possível remover a embalagem.',
+      );
+    }
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,13 +149,27 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
       price: price!,
       minimumPrice: optionalNumber(form.get('minimumPrice')),
       maxDiscountPercent: optionalNumber(form.get('maxDiscountPercent')),
+      markupPercent: optionalNumber(form.get('markupPercent')) ?? null,
+      wholesaleMarkupPercent: optionalNumber(form.get('wholesaleMarkupPercent')) ?? null,
       wholesalePrice: optionalNumber(form.get('wholesalePrice')),
-      trackStock: form.get('trackStock') === 'on',
+      trackStock:
+        String(form.get('kind') ?? 'PRODUCT') === 'SERVICE'
+          ? false
+          : form.get('trackStock') === 'on',
       maximumStock: optionalNumber(form.get('maximumStock')),
       ncm: optionalText(form.get('ncm')),
       cest: optionalText(form.get('cest')),
       originCode: optionalText(form.get('originCode')),
       taxRate: optionalNumber(form.get('taxRate')),
+      cfopInternal: optionalText(form.get('cfopInternal')),
+      cfopInterstate: optionalText(form.get('cfopInterstate')),
+      icmsCst: optionalText(form.get('icmsCst')),
+      icmsCsosn: optionalText(form.get('icmsCsosn')),
+      pisCst: optionalText(form.get('pisCst')),
+      cofinsCst: optionalText(form.get('cofinsCst')),
+      icmsRate: optionalNumber(form.get('icmsRate')),
+      pisRate: optionalNumber(form.get('pisRate')),
+      cofinsRate: optionalNumber(form.get('cofinsRate')),
       grossWeight: optionalNumber(form.get('grossWeight')),
       netWeight: optionalNumber(form.get('netWeight')),
       dimensionsLength: optionalNumber(form.get('dimensionsLength')),
@@ -96,10 +179,11 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
       status,
       active: status === 'ACTIVE',
     };
-    if (product || minimumStockMode === 'MANUAL') {
-      input.minimumStockMode = minimumStockMode;
+    const chosenMode = form.get('minimumStockMode') === 'MANUAL' ? 'MANUAL' : 'AUTOMATIC';
+    if (product || chosenMode === 'MANUAL') {
+      input.minimumStockMode = chosenMode;
       input.minimumStock =
-        minimumStockMode === 'MANUAL' ? optionalNumber(form.get('minimumStock')) : null;
+        chosenMode === 'MANUAL' ? optionalNumber(form.get('minimumStock')) : null;
     }
     const coverageDays = optionalNumber(form.get('coverageDays'));
     if (coverageDays !== undefined) input.coverageDays = coverageDays;
@@ -107,6 +191,36 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
     if (storageType || product) input.storageType = storageType ?? null;
     const preferredLocationId = optionalText(form.get('preferredLocationId'));
     if (preferredLocationId || product) input.preferredLocationId = preferredLocationId ?? null;
+    const payload = omitLockedFields(input, catalogLocked, [
+      'costPrice',
+      'minimumPrice',
+      'wholesalePrice',
+      'maxDiscountPercent',
+      'markupPercent',
+      'wholesaleMarkupPercent',
+      'trackStock',
+      'minimumStockMode',
+      'coverageDays',
+      'minimumStock',
+      'maximumStock',
+      'storageType',
+      'preferredLocationId',
+      'ncm',
+      'cest',
+      'originCode',
+      'taxRate',
+      'cfopInternal',
+      'cfopInterstate',
+      'icmsCst',
+      'icmsCsosn',
+      'pisCst',
+      'cofinsCst',
+      'icmsRate',
+      'pisRate',
+      'cofinsRate',
+      'status',
+      'active',
+    ]);
 
     setSubmitting(true);
     setError(null);
@@ -114,7 +228,7 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
     try {
       const result = await apiFetch<{ id?: string }>(
         product ? `products/${encodeURIComponent(product.id)}` : 'products',
-        { method: product ? 'PATCH' : 'POST', body: JSON.stringify(input) },
+        { method: product ? 'PATCH' : 'POST', body: JSON.stringify(payload) },
       );
       const id = product?.id ?? result?.id;
       router.push(id ? `/produtos/${encodeURIComponent(id)}` : '/produtos');
@@ -126,74 +240,149 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
     }
   }
 
+  function syncDraft() {
+    const form = formRef.current;
+    if (!form) return;
+    const data = new FormData(form);
+    setDraft({
+      name: String(data.get('name') ?? ''),
+      kind: String(data.get('kind') ?? 'PRODUCT'),
+      barcode: String(data.get('barcode') ?? ''),
+      price: String(data.get('price') ?? ''),
+      costPrice: String(data.get('costPrice') ?? ''),
+      markupPercent: String(data.get('markupPercent') ?? ''),
+      ncm: String(data.get('ncm') ?? ''),
+      trackStock:
+        String(data.get('kind') ?? 'PRODUCT') === 'SERVICE'
+          ? false
+          : data.get('trackStock') === 'on',
+      grossWeight: String(data.get('grossWeight') ?? ''),
+      netWeight: String(data.get('netWeight') ?? ''),
+    });
+  }
+
+  const signals = productSectionSignals(draft);
+  const pending = signals.filter((item) => item.tone !== 'ready');
+
   return (
-    <form onSubmit={submit} noValidate>
+    <form ref={formRef} onSubmit={submit} onInput={syncDraft} noValidate className="pb-20">
       {error ? (
         <div className="mb-5">
           <InlineAlert>{error}</InlineAlert>
         </div>
       ) : null}
       <div className="grid gap-6 xl:grid-cols-[12rem_minmax(0,1fr)_20rem]">
-        <SectionIndex items={sections} />
+        <SectionIndex items={signals} />
         <div className="space-y-6">
           <FormSection
             id="identificacao"
             title="Identificação"
-            description="Informações principais do catálogo."
+            description="O nome daqui é o que a venda, o caixa e o estoque mostram."
           >
-            <Field id="product-kind" label="Tipo" required>
-              <Select id="product-kind" name="kind" defaultValue={product?.kind ?? 'PRODUCT'}>
+            <div className="sm:col-span-2">
+              <Field
+                id="product-name"
+                label="Nome"
+                required
+                error={fieldErrors.name}
+                hint="Como o cliente e a equipe chamam este item."
+              >
+                <Input
+                  id="product-name"
+                  name="name"
+                  defaultValue={product?.name}
+                  placeholder="Ex.: Arroz tipo 1, 5 kg"
+                  required
+                />
+              </Field>
+            </div>
+            <Field
+              id="product-kind"
+              label="O que é"
+              required
+              hint={
+                draft.kind === 'SERVICE'
+                  ? 'Serviço não entra no estoque e a venda não baixa quantidade.'
+                  : 'Produto físico. A venda e a compra mexem no saldo.'
+              }
+            >
+              <Select
+                id="product-kind"
+                name="kind"
+                defaultValue={product?.kind ?? 'PRODUCT'}
+                onChange={syncDraft}
+              >
                 <option value="PRODUCT">Produto</option>
                 <option value="SERVICE">Serviço</option>
               </Select>
             </Field>
-            <Field id="product-status" label="Status" required>
-              <Select id="product-status" name="status" defaultValue={product?.status ?? 'ACTIVE'}>
-                <option value="ACTIVE">Ativo</option>
-                <option value="INACTIVE">Inativo</option>
+            <Field
+              id="product-status"
+              label="Situação"
+              required
+              hint="Fora de venda continua no histórico, mas some dos novos pedidos."
+            >
+              <Select id="product-status" name="status" defaultValue={product?.status ?? 'ACTIVE'} disabled={catalogLocked}>
+                <option value="ACTIVE">À venda</option>
+                <option value="INACTIVE">Fora de venda</option>
               </Select>
-            </Field>
-            <Field id="product-name" label="Nome" required error={fieldErrors.name}>
-              <Input id="product-name" name="name" defaultValue={product?.name} required />
             </Field>
             <Field
               id="product-sku"
-              label="Código / Referência"
-              hint="SKU interno da loja. Se vazio no cadastro, o sistema gera automaticamente."
+              label="Código interno"
+              hint="Opcional. Se ficar vazio, o sistema cria um código."
               error={fieldErrors.sku}
             >
               <Input
                 id="product-sku"
                 name="sku"
                 defaultValue={product?.sku ?? product?.code ?? ''}
-                placeholder="Ex.: 1001, CAM-P-AZUL"
+                placeholder="Ex.: 1001"
               />
             </Field>
-            <Field id="product-barcode" label="Código de barras">
+            <Field
+              id="product-barcode"
+              label="Código de barras"
+              hint="É este número que o leitor do caixa procura."
+            >
               <Input
                 id="product-barcode"
                 name="barcode"
                 inputMode="numeric"
                 defaultValue={product?.barcode ?? ''}
+                placeholder="Ex.: 7891000000001"
               />
             </Field>
-            <Field id="product-unit" label="Unidade" required>
+            <Field
+              id="product-unit"
+              label="Unidade de venda"
+              required
+              hint="Como a quantidade aparece no pedido."
+            >
               <Select id="product-unit" name="unit" defaultValue={product?.unit ?? 'UN'}>
-                {units.map((unit) => (
-                  <option key={unit} value={unit}>
-                    {unit}
+                {units.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field id="product-category" label="Categoria">
+            <Field
+              id="product-category"
+              label="Categoria"
+              hint="Ajuda a achar o item na lista. Ex.: Mercearia."
+            >
               <Input id="product-category" name="category" defaultValue={product?.category ?? ''} />
             </Field>
             <Field id="product-brand" label="Marca">
               <Input id="product-brand" name="brand" defaultValue={product?.brand ?? ''} />
             </Field>
             <div className="sm:col-span-2">
-              <Field id="product-description" label="Descrição">
+              <Field
+                id="product-description"
+                label="Descrição"
+                hint="Texto extra na consulta e na impressão."
+              >
                 <Textarea
                   id="product-description"
                   name="description"
@@ -206,204 +395,442 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
           <FormSection
             id="precos"
             title="Preços"
-            description="Valores comerciais enviados à API para validação."
+            description="O pedido usa o preço de venda. A compra recebida troca o custo."
           >
-            <Field id="product-cost" label="Preço de custo">
-              <Input
-                id="product-cost"
-                name="costPrice"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue={product?.costPrice ?? ''}
-              />
-            </Field>
-            <Field id="product-price" label="Preço de venda" required error={fieldErrors.price}>
-              <Input
-                id="product-price"
-                name="price"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue={product?.price ?? ''}
-                required
-              />
-            </Field>
-            <Field id="product-minimum-price" label="Preço mínimo">
-              <Input
+            <div className="grid gap-5 sm:col-span-2 sm:grid-cols-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted sm:col-span-2">
+                Varejo
+              </p>
+              <Field id="product-cost" label="Custo" hint="Quanto este item custa para a loja.">
+                <Input
+                  id="product-cost"
+                  name="costPrice"
+                  disabled={catalogLocked}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  defaultValue={product?.costPrice ?? ''}
+                />
+              </Field>
+              <Field
+                id="product-markup"
+                label="Margem de varejo (%)"
+                hint="Preenchida junto com o custo, ela passa a valer no lugar do preço digitado."
+              >
+                <Input
+                  id="product-markup"
+                  name="markupPercent"
+                  disabled={catalogLocked}
+                  type="number"
+                  min="0"
+                  max="9999.99"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="Ex.: 50"
+                  defaultValue={product?.markupPercent ?? ''}
+                />
+              </Field>
+              <Field id="product-price" label="Preço de venda" required error={fieldErrors.price}>
+                <Input
+                  id="product-price"
+                  name="price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  defaultValue={product?.price ?? ''}
+                  required
+                />
+              </Field>
+              <Field
                 id="product-minimum-price"
-                name="minimumPrice"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue={product?.minimumPrice ?? ''}
-              />
-            </Field>
-            <Field
-              id="product-max-discount"
-              label="Desconto máximo (%)"
-              hint="Teto de desconto para vendedor. Vazio = 0%."
-            >
-              <Input
+                label="Preço mínimo"
+                hint="A venda não fica abaixo disso. Se a margem calcular menos, o cadastro não salva."
+              >
+                <Input
+                  id="product-minimum-price"
+                  name="minimumPrice"
+                  disabled={catalogLocked}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  defaultValue={product?.minimumPrice ?? ''}
+                />
+              </Field>
+              <Field
                 id="product-max-discount"
-                name="maxDiscountPercent"
-                type="number"
-                min="0"
-                max="100"
-                step="0.01"
-                defaultValue={product?.maxDiscountPercent ?? ''}
-              />
-            </Field>
-            <Field id="product-wholesale-price" label="Preço de atacado">
-              <Input
+                label="Desconto máximo na venda (%)"
+                hint="O vendedor não passa deste limite. Vazio significa sem desconto."
+              >
+                <Input
+                  id="product-max-discount"
+                  name="maxDiscountPercent"
+                  disabled={catalogLocked}
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="0"
+                  defaultValue={product?.maxDiscountPercent ?? ''}
+                />
+              </Field>
+              {draft.costPrice.trim() && draft.markupPercent.trim() ? (
+                <p className="rounded-xl bg-surface-subtle p-4 text-sm leading-relaxed text-muted sm:col-span-2">
+                  Ao salvar, o preço de venda deste item fica o custo com a margem. O número
+                  digitado fica só de reserva. Uma compra recebida troca o custo; para o preço
+                  acompanhar de novo, use Atualizar pelo markup na lista de produtos.
+                </p>
+              ) : (
+                <p className="text-sm leading-relaxed text-muted sm:col-span-2">
+                  Sem margem, o preço de venda é o que você digitou. A compra recebida troca só o
+                  custo.
+                </p>
+              )}
+            </div>
+            <div className="grid gap-5 border-t border-border pt-5 sm:col-span-2 sm:grid-cols-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted sm:col-span-2">
+                Atacado
+              </p>
+              <Field
+                id="product-wholesale-markup"
+                label="Margem de atacado (%)"
+                hint="Com custo preenchido, esta margem grava o preço de atacado."
+              >
+                <Input
+                  id="product-wholesale-markup"
+                  name="wholesaleMarkupPercent"
+                  disabled={catalogLocked}
+                  type="number"
+                  min="0"
+                  max="9999.99"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="Ex.: 30"
+                  defaultValue={product?.wholesaleMarkupPercent ?? ''}
+                />
+              </Field>
+              <Field
                 id="product-wholesale-price"
-                name="wholesalePrice"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue={product?.wholesalePrice ?? ''}
-              />
-            </Field>
+                label="Preço de atacado"
+                hint="Usado quando a venda sai pela lista de atacado."
+              >
+                <Input
+                  id="product-wholesale-price"
+                  name="wholesalePrice"
+                  disabled={catalogLocked}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  defaultValue={product?.wholesalePrice ?? ''}
+                />
+              </Field>
+            </div>
           </FormSection>
 
           <FormSection
             id="estoque"
             title="Estoque"
-            description="O mínimo automático usa a venda dos últimos 30 dias. Você pode fixar um valor manual quando precisar."
+            disabled={catalogLocked}
+            description={
+              draft.kind === 'SERVICE'
+                ? 'Serviço não entra no estoque.'
+                : 'O pedido reserva a quantidade. O alerta de mínimo usa as vendas dos últimos 30 dias, ou um número que você fixar.'
+            }
           >
-            <label className="flex min-h-11 items-center gap-3 rounded-lg border px-3 text-sm font-medium sm:col-span-2">
-              <input
-                name="trackStock"
-                type="checkbox"
-                defaultChecked={product?.trackStock ?? true}
-                className="size-4 accent-primary"
-              />
-              Controlar estoque deste item
-            </label>
-            <Field id="product-min-mode" label="Estoque mínimo" required>
-              <Select
-                id="product-min-mode"
-                value={minimumStockMode}
-                onChange={(event) =>
-                  setMinimumStockMode(event.target.value === 'MANUAL' ? 'MANUAL' : 'AUTOMATIC')
-                }
-              >
-                <option value="AUTOMATIC">Automático pelas vendas</option>
-                <option value="MANUAL">Manual</option>
-              </Select>
-            </Field>
-            {minimumStockMode === 'AUTOMATIC' ? (
-              <Field
-                id="product-coverage-days"
-                label="Dias de cobertura"
-                hint="Padrão: 14 dias. Opcional."
-              >
-                <Input
-                  id="product-coverage-days"
-                  name="coverageDays"
-                  type="number"
-                  min="1"
-                  max="365"
-                  step="1"
-                  defaultValue={product?.coverageDays ?? ''}
-                />
-              </Field>
-            ) : (
-              <Field id="product-minimum-stock" label="Quantidade mínima">
-                <Input
-                  id="product-minimum-stock"
-                  name="minimumStock"
-                  type="number"
-                  min="0"
-                  step="0.001"
-                  defaultValue={product?.minimumStock ?? ''}
-                />
-              </Field>
-            )}
-            {product && minimumStockMode === 'AUTOMATIC' ? (
-              <p className="rounded-lg bg-surface-subtle p-3 text-sm text-muted sm:col-span-2">
-                Sugestão atual: {formatNumber(product.suggestedMinimumStock ?? 0)} com média de{' '}
-                {formatNumber(product.averageDailySales ?? 0)} un/dia. Itens sem venda recente não
-                geram alerta.
+            {draft.kind === 'SERVICE' ? (
+              <p className="rounded-xl bg-surface-subtle p-4 text-sm leading-relaxed text-muted sm:col-span-2">
+                Este item é um serviço. A venda registra o valor e não tira peça nenhuma do
+                depósito.
               </p>
             ) : null}
-            <Field id="product-maximum-stock" label="Estoque máximo">
-              <Input
-                id="product-maximum-stock"
-                name="maximumStock"
-                type="number"
-                min="0"
-                step="0.001"
-                defaultValue={product?.maximumStock ?? ''}
-              />
-            </Field>
-            <Field
-              id="product-storage-type"
-              label="Tipo de estocagem"
-              hint="Opcional. Usado para sugerir o endereço no recebimento."
-            >
-              <Select
-                id="product-storage-type"
-                name="storageType"
-                defaultValue={product?.storageType ?? ''}
-              >
-                <option value="">Sugerir pelo giro</option>
-                <option value="PICKING">Picking</option>
-                <option value="GENERAL">Geral</option>
-                <option value="BULK">Armazenagem</option>
-                <option value="RECEIVING">Recebimento</option>
-                <option value="QUARANTINE">Quarentena</option>
-                <option value="RETURNS">Devoluções</option>
-                <option value="COLD">Refrigerado</option>
-                <option value="HIGH_VALUE">Alto valor</option>
-              </Select>
-            </Field>
-            <Field
-              id="product-location"
-              label="Local preferido"
-              hint="Opcional. Cadastre endereços em Estoque → Localizações."
-            >
-              <Select
-                id="product-location"
-                name="preferredLocationId"
-                defaultValue={product?.preferredLocationId ?? ''}
-              >
-                <option value="">Sem local fixo</option>
-                {(locations ?? []).map((location) => (
-                  <option key={location.id} value={location.id}>
-                    {location.code} — {location.name} ({location.warehouseName})
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            {draft.kind === 'SERVICE' ? null : (
+              <>
+                <label className="flex min-h-11 items-center gap-3 rounded-lg border px-3 text-sm font-medium sm:col-span-2">
+                  <input
+                    name="trackStock"
+                    type="checkbox"
+                    defaultChecked={product?.trackStock ?? true}
+                    className="size-4 accent-primary"
+                  />
+                  Reservar este item nos pedidos
+                </label>
+                <fieldset className="min-w-0 border-0 p-0 sm:col-span-2">
+                  <legend className="mb-1.5 text-sm font-medium">
+                    Quando avisar que está acabando
+                  </legend>
+                  <div className="flex flex-col gap-2">
+                    {(
+                      [
+                        ['AUTOMATIC', 'Pelas vendas recentes'],
+                        ['MANUAL', 'Quantidade que eu definir'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <label
+                        key={value}
+                        className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 text-sm font-medium"
+                      >
+                        <input
+                          type="radio"
+                          name="minimumStockMode"
+                          value={value}
+                          checked={minimumStockMode === value}
+                          onChange={() => setMinimumStockMode(value)}
+                          className="size-4 accent-primary"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {minimumStockMode === 'AUTOMATIC' ? (
+                  <Field
+                    id="product-coverage-days"
+                    label="Dias de cobertura"
+                    hint="Quantos dias de venda o mínimo deve cobrir. Em branco, o sistema usa 14."
+                  >
+                    <Input
+                      id="product-coverage-days"
+                      name="coverageDays"
+                      type="number"
+                      min="1"
+                      max="365"
+                      step="1"
+                      defaultValue={product?.coverageDays ?? ''}
+                    />
+                  </Field>
+                ) : (
+                  <Field
+                    id="product-minimum-stock"
+                    label="Quantidade mínima"
+                    hint="Abaixo disso, o estoque marca o item para repor."
+                  >
+                    <Input
+                      id="product-minimum-stock"
+                      name="minimumStock"
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      defaultValue={product?.minimumStock ?? ''}
+                    />
+                  </Field>
+                )}
+                {product && minimumStockMode === 'AUTOMATIC' ? (
+                  <p className="rounded-lg bg-surface-subtle p-3 text-sm text-muted sm:col-span-2">
+                    Com as vendas deste item, a sugestão agora é{' '}
+                    {formatNumber(product.suggestedMinimumStock ?? 0)}, média de{' '}
+                    {formatNumber(product.averageDailySales ?? 0)} por dia. Sem venda recente, não
+                    há alerta.
+                  </p>
+                ) : null}
+                <Field
+                  id="product-maximum-stock"
+                  label="Estoque máximo"
+                  hint="Teto para não comprar além da necessidade. Opcional."
+                >
+                  <Input
+                    id="product-maximum-stock"
+                    name="maximumStock"
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    defaultValue={product?.maximumStock ?? ''}
+                  />
+                </Field>
+                <Field
+                  id="product-storage-type"
+                  label="Onde guardar"
+                  hint="Opcional. Na entrada da compra, o sistema sugere um endereço deste tipo."
+                >
+                  <Select
+                    id="product-storage-type"
+                    name="storageType"
+                    defaultValue={product?.storageType ?? ''}
+                  >
+                    <option value="">Sugerir pelo movimento</option>
+                    <option value="PICKING">Perto da separação</option>
+                    <option value="GENERAL">Geral</option>
+                    <option value="BULK">Armazenagem</option>
+                    <option value="RECEIVING">Recebimento</option>
+                    <option value="QUARANTINE">Quarentena</option>
+                    <option value="RETURNS">Devoluções</option>
+                    <option value="COLD">Refrigerado</option>
+                    <option value="HIGH_VALUE">Alto valor</option>
+                  </Select>
+                </Field>
+                <Field
+                  id="product-location"
+                  label="Endereço preferido"
+                  hint="Opcional. Os endereços nascem em Estoque, em Localizações."
+                >
+                  <Select
+                    id="product-location"
+                    name="preferredLocationId"
+                    defaultValue={product?.preferredLocationId ?? ''}
+                  >
+                    <option value="">Sem local fixo</option>
+                    {(locations ?? []).map((location) => (
+                      <option key={location.id} value={location.id}>
+                        {location.code} — {location.name} ({location.warehouseName})
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {(locations ?? []).length === 0 ? (
+                  <p className="text-sm leading-relaxed text-muted sm:col-span-2">
+                    Ainda não há endereço cadastrado.{' '}
+                    <Link href="/estoque/localizacoes" className="font-semibold text-primary">
+                      Criar localização
+                    </Link>
+                  </p>
+                ) : null}
+              </>
+            )}
           </FormSection>
 
           <FormSection
             id="fiscal"
             title="Fiscal"
-            description="Classificações informativas; confirme-as com sua assessoria fiscal."
+            description={
+              catalogLocked
+                ? 'Sua função não altera custo, estoque mínimo nem dados fiscais do produto.'
+                : 'Estes códigos ficam no produto. Esta tela não envia nota para a SEFAZ.'
+            }
+            disabled={catalogLocked}
           >
-            <Field id="product-ncm" label="NCM">
-              <Input id="product-ncm" name="ncm" defaultValue={product?.ncm ?? ''} />
+            <Field id="product-ncm" label="NCM" hint="8 números. Identifica o produto na nota.">
+              <Input
+                id="product-ncm"
+                name="ncm"
+                inputMode="numeric"
+                maxLength={8}
+                placeholder="00000000"
+                defaultValue={product?.ncm ?? ''}
+              />
             </Field>
-            <Field id="product-cest" label="CEST">
-              <Input id="product-cest" name="cest" defaultValue={product?.cest ?? ''} />
+            <Field
+              id="product-cest"
+              label="CEST"
+              hint="7 números. Só para item com substituição tributária."
+            >
+              <Input
+                id="product-cest"
+                name="cest"
+                inputMode="numeric"
+                maxLength={7}
+                placeholder="0000000"
+                defaultValue={product?.cest ?? ''}
+              />
             </Field>
-            <Field id="product-origin" label="Código de origem">
+            <Field id="product-origin" label="Origem" hint="0 é nacional. De 1 a 8 é importado.">
               <Input
                 id="product-origin"
                 name="originCode"
+                inputMode="numeric"
+                maxLength={1}
+                placeholder="0"
                 defaultValue={product?.originCode ?? ''}
               />
             </Field>
-            <Field id="product-tax-rate" label="Alíquota (%)">
+            <Field id="product-cfop-internal" label="CFOP dentro do estado" hint="4 números.">
               <Input
-                id="product-tax-rate"
-                name="taxRate"
+                id="product-cfop-internal"
+                name="cfopInternal"
+                inputMode="numeric"
+                maxLength={4}
+                defaultValue={product?.cfopInternal ?? ''}
+              />
+            </Field>
+            <Field id="product-cfop-interstate" label="CFOP para outro estado" hint="4 números.">
+              <Input
+                id="product-cfop-interstate"
+                name="cfopInterstate"
+                inputMode="numeric"
+                maxLength={4}
+                defaultValue={product?.cfopInterstate ?? ''}
+              />
+            </Field>
+            <Field id="product-icms-cst" label="CST do ICMS" hint="Para regime normal.">
+              <Input
+                id="product-icms-cst"
+                name="icmsCst"
+                inputMode="numeric"
+                maxLength={3}
+                defaultValue={product?.icmsCst ?? ''}
+              />
+            </Field>
+            <Field
+              id="product-csosn"
+              label="CSOSN"
+              hint="Para Simples Nacional. Use este ou o CST, conforme o regime da empresa."
+            >
+              <Input
+                id="product-csosn"
+                name="icmsCsosn"
+                inputMode="numeric"
+                maxLength={4}
+                defaultValue={product?.icmsCsosn ?? ''}
+              />
+            </Field>
+            <Field id="product-pis" label="CST do PIS">
+              <Input
+                id="product-pis"
+                name="pisCst"
+                inputMode="numeric"
+                maxLength={2}
+                defaultValue={product?.pisCst ?? ''}
+              />
+            </Field>
+            <Field id="product-cofins" label="CST da COFINS">
+              <Input
+                id="product-cofins"
+                name="cofinsCst"
+                inputMode="numeric"
+                maxLength={2}
+                defaultValue={product?.cofinsCst ?? ''}
+              />
+            </Field>
+            <Field id="product-icms-rate" label="Alíquota de ICMS (%)">
+              <Input
+                id="product-icms-rate"
+                name="icmsRate"
                 type="number"
                 min="0"
+                max="100"
                 step="0.01"
-                defaultValue={product?.taxRate ?? ''}
+                inputMode="decimal"
+                defaultValue={product?.icmsRate ?? ''}
+              />
+            </Field>
+            <Field id="product-pis-rate" label="Alíquota de PIS (%)">
+              <Input
+                id="product-pis-rate"
+                name="pisRate"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                inputMode="decimal"
+                defaultValue={product?.pisRate ?? ''}
+              />
+            </Field>
+            <Field id="product-cofins-rate" label="Alíquota de COFINS (%)">
+              <Input
+                id="product-cofins-rate"
+                name="cofinsRate"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                inputMode="decimal"
+                defaultValue={product?.cofinsRate ?? ''}
               />
             </Field>
           </FormSection>
@@ -411,25 +838,31 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
           <FormSection
             id="logistica"
             title="Logística"
-            description="Pesos em kg e dimensões conforme padrão da operação."
+            description="Peso em quilos. Nas três medidas, use sempre a mesma unidade."
           >
-            <Field id="product-gross-weight" label="Peso bruto">
+            <Field id="product-gross-weight" label="Peso bruto (kg)" hint="Com a embalagem.">
               <Input
                 id="product-gross-weight"
                 name="grossWeight"
                 type="number"
                 min="0"
                 step="0.001"
+                inputMode="decimal"
                 defaultValue={product?.grossWeight ?? ''}
               />
             </Field>
-            <Field id="product-net-weight" label="Peso líquido">
+            <Field
+              id="product-net-weight"
+              label="Peso líquido (kg)"
+              hint="Sem a embalagem. Não pode passar do bruto."
+            >
               <Input
                 id="product-net-weight"
                 name="netWeight"
                 type="number"
                 min="0"
                 step="0.001"
+                inputMode="decimal"
                 defaultValue={product?.netWeight ?? ''}
               />
             </Field>
@@ -440,6 +873,7 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
                 type="number"
                 min="0"
                 step="0.01"
+                inputMode="decimal"
                 defaultValue={product?.dimensionsLength ?? ''}
               />
             </Field>
@@ -450,6 +884,7 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
                 type="number"
                 min="0"
                 step="0.01"
+                inputMode="decimal"
                 defaultValue={product?.dimensionsWidth ?? ''}
               />
             </Field>
@@ -460,46 +895,147 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
                 type="number"
                 min="0"
                 step="0.01"
+                inputMode="decimal"
                 defaultValue={product?.dimensionsHeight ?? ''}
               />
             </Field>
           </FormSection>
 
-          <FormSection id="observacoes" title="Observações">
+          <FormSection
+            id="embalagens"
+            title="Embalagens de venda"
+            description={
+              product
+                ? 'Cadastre caixa, fardo ou pacote e quantas unidades cada um representa.'
+                : 'Salve o produto antes de cadastrar caixa, fardo ou pacote.'
+            }
+          >
+            {product ? (
+              <div className="space-y-4 sm:col-span-2">
+                {packageError ? <InlineAlert>{packageError}</InlineAlert> : null}
+                {packages?.length ? (
+                  <div className="divide-y rounded-xl border">
+                    {packages.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 p-3 text-sm"
+                      >
+                        <span>
+                          <strong>{item.name}</strong>
+                          <span className="ml-2 text-muted">
+                            {formatNumber(Number(item.factor))} unidades
+                            {item.barcode ? ` · ${item.barcode}` : ''}
+                          </span>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="size-10 px-0 text-danger"
+                          aria-label={`Remover embalagem ${item.name}`}
+                          onClick={() => void removePackage(item.id)}
+                        >
+                          <IconTrash className="size-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted">Nenhuma embalagem cadastrada.</p>
+                )}
+                <div className="grid items-end gap-4 md:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1fr)_auto]">
+                  <Field id="package-name" label="Nome">
+                    <Input
+                      id="package-name"
+                      placeholder="Ex.: Caixa com 12"
+                      value={packageName}
+                      onChange={(event) => setPackageName(event.target.value)}
+                    />
+                  </Field>
+                  <Field id="package-factor" label="Unidades">
+                    <Input
+                      id="package-factor"
+                      type="number"
+                      min="0.001"
+                      step="0.001"
+                      value={packageFactor}
+                      onChange={(event) => setPackageFactor(event.target.value)}
+                    />
+                  </Field>
+                  <Field id="package-barcode" label="Código de barras">
+                    <Input
+                      id="package-barcode"
+                      value={packageBarcode}
+                      onChange={(event) => setPackageBarcode(event.target.value)}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    disabled={
+                      !packageName.trim() || !((parseLocalizedDecimal(packageFactor) ?? 0) > 0)
+                    }
+                    onClick={() => void createPackage()}
+                  >
+                    <IconPlus className="size-4" />
+                    Adicionar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-muted sm:col-span-2">
+                Termine este cadastro. Depois, a seção de embalagens ficará disponível na edição.
+              </p>
+            )}
+          </FormSection>
+
+          <FormSection
+            id="observacoes"
+            title="Observações"
+            description="Só a equipe vê. Não sai no pedido nem para o cliente."
+          >
             <div className="sm:col-span-2">
-              <Field id="product-notes" label="Notas internas">
+              <Field id="product-notes" label="Anotação interna">
                 <Textarea
                   id="product-notes"
                   name="notes"
                   className="min-h-32"
+                  placeholder="Ex.: conferir validade na entrada"
                   defaultValue={product?.notes ?? ''}
                 />
               </Field>
             </div>
           </FormSection>
         </div>
-        <FormAside title="Resumo do cadastro">
-          <p>O código / referência é o SKU da loja. Deixe em branco para gerar automaticamente.</p>
-          <p>
-            Estoque mínimo automático cobre cerca de 14 dias de venda, com um fator de segurança.
-          </p>
-          <p>
-            Localização e tipo de estocagem são opcionais; o recebimento sugere o endereço quando
-            existirem cadastros.
-          </p>
+        <FormAside title="O que ainda falta">
+          {pending.length ? (
+            pending.map((item) => (
+              <p key={item.id}>
+                <a href={`#${item.id}`} className="font-medium text-foreground hover:text-primary">
+                  {item.label}.
+                </a>{' '}
+                {item.note}
+              </p>
+            ))
+          ) : (
+            <p>Este cadastro já tem o que a venda, o caixa e o estoque precisam para começar.</p>
+          )}
         </FormAside>
       </div>
-      <div className="sticky bottom-0 z-20 mt-6 border-t bg-background/95 py-3 backdrop-blur">
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" asChild>
-            <Link href={product ? `/produtos/${product.id}` : '/produtos'}>Cancelar</Link>
-          </Button>
-          <Button type="submit" disabled={submitting}>
-            <Save className="size-4" />
-            {submitting ? 'Salvando...' : product ? 'Salvar alterações' : 'Cadastrar produto'}
-          </Button>
-        </div>
-      </div>
+      <FormActions>
+        <Button variant="secondary" asChild>
+          <Link href={product ? `/produtos/${product.id}` : '/produtos'}>Cancelar</Link>
+        </Button>
+        <Button type="submit" disabled={submitting}>
+          <IconDeviceFloppy className="size-4" />
+          {submitting ? 'Salvando...' : product ? 'Salvar alterações' : 'Cadastrar produto'}
+        </Button>
+      </FormActions>
     </form>
   );
+}
+
+interface ProductPackage {
+  id: string;
+  name: string;
+  factor: string | number;
+  barcode: string | null;
 }

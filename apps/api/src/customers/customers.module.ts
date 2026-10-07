@@ -125,6 +125,18 @@ export class CustomersService {
     );
     const customerId = await this.database.db.transaction(async (tx) => {
       await assertPriceList(tx, principal.organizationId, input.priceListId);
+      if (input.document) {
+        const duplicate = await tx.query.customers.findFirst({
+          columns: { id: true },
+          where: and(
+            eq(customers.organizationId, principal.organizationId),
+            eq(customers.document, input.document),
+          ),
+        });
+        if (duplicate) {
+          throw new DomainError('CPF/CNPJ is already registered', HttpStatus.CONFLICT);
+        }
+      }
       const customer = (
         await tx
           .insert(customers)
@@ -158,6 +170,18 @@ export class CustomersService {
       'customers.privileged_fields',
     );
     const updatedId = await this.database.db.transaction(async (tx) => {
+      if (input.document) {
+        const duplicate = await tx.query.customers.findFirst({
+          columns: { id: true },
+          where: and(
+            eq(customers.organizationId, principal.organizationId),
+            eq(customers.document, input.document),
+          ),
+        });
+        if (duplicate && duplicate.id !== customerId) {
+          throw new DomainError('CPF/CNPJ is already registered', HttpStatus.CONFLICT);
+        }
+      }
       if ('priceListId' in input) {
         await assertPriceList(tx, principal.organizationId, input.priceListId);
       }
@@ -180,6 +204,12 @@ export class CustomersService {
       )[0];
       if (!customer) {
         throw new NotFoundException('Customer not found');
+      }
+      if (
+        customer.document &&
+        customer.kind !== (customer.document.length === 11 ? 'PERSON' : 'COMPANY')
+      ) {
+        throw new DomainError('Customer kind does not match the CPF/CNPJ', HttpStatus.BAD_REQUEST);
       }
       await tx.insert(auditEvents).values(
         this.audit.event({

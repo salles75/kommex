@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Ban, CheckCircle2 } from 'lucide-react';
+import { IconArrowLeft, IconBan, IconCircleCheck } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { usePermission } from '@/lib/access';
 import { apiFetch, normalizePurchaseReturn } from '@/lib/api';
 import { formatCurrency, formatDate, formatNumber, humanizeStatus } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
@@ -17,6 +18,7 @@ type ReturnAction = 'confirm' | 'cancel';
 
 export default function PurchaseReturnDetailPage(): React.ReactNode {
   const { id } = useParams<{ id: string }>();
+  const closeReturn = usePermission('returns.close');
   const router = useRouter();
   const [action, setAction] = useState<ReturnAction | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -26,7 +28,7 @@ export default function PurchaseReturnDetailPage(): React.ReactNode {
       normalizePurchaseReturn(await apiFetch(`purchases/returns/${encodeURIComponent(id)}`)),
     [id],
   );
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, `purchases/returns/${id}`);
   const draft = data?.status === 'DRAFT';
 
   async function run() {
@@ -51,23 +53,23 @@ export default function PurchaseReturnDetailPage(): React.ReactNode {
     <div className="space-y-6">
       <PageHeader
         title={data ? `Devolução ${data.number}` : 'Devolução de compra'}
-        description="A confirmação baixa o saldo disponível do depósito da compra."
+        description="Confirmar tira a quantidade do depósito da compra. Sem saldo livre, a confirmação não segue."
         actions={
           <>
             <Button variant="secondary" asChild>
               <Link href="/devolucoes">
-                <ArrowLeft className="size-4" />
+                <IconArrowLeft className="size-4" />
                 Voltar
               </Link>
             </Button>
-            {draft ? (
+            {draft && closeReturn.allowed ? (
               <>
                 <Button variant="danger" onClick={() => setAction('cancel')}>
-                  <Ban className="size-4" />
+                  <IconBan className="size-4" />
                   Cancelar
                 </Button>
                 <Button onClick={() => setAction('confirm')}>
-                  <CheckCircle2 className="size-4" />
+                  <IconCircleCheck className="size-4" />
                   Confirmar
                 </Button>
               </>
@@ -147,28 +149,30 @@ export default function PurchaseReturnDetailPage(): React.ReactNode {
         title={action === 'confirm' ? 'Confirmar devolução' : 'Cancelar rascunho'}
         description={
           action === 'confirm'
-            ? 'O saldo disponível do depósito será reduzido. A API recusa se houver reserva maior que o disponível.'
-            : 'O rascunho será encerrado sem movimentar estoque.'
+            ? 'A quantidade sai do depósito. Se estiver reservada em pedido, a confirmação não segue.'
+            : 'O rascunho encerra e o estoque fica como está.'
         }
         onClose={() => setAction(null)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAction(null)} disabled={submitting}>
+              Voltar
+            </Button>
+            <Button
+              variant={action === 'cancel' ? 'danger' : 'primary'}
+              onClick={run}
+              disabled={submitting}
+            >
+              {submitting
+                ? 'Processando...'
+                : action === 'confirm'
+                  ? 'Confirmar'
+                  : 'Cancelar rascunho'}
+            </Button>
+          </>
+        }
       >
         {submitError ? <InlineAlert>{submitError}</InlineAlert> : null}
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={() => setAction(null)} disabled={submitting}>
-            Voltar
-          </Button>
-          <Button
-            variant={action === 'cancel' ? 'danger' : 'primary'}
-            onClick={run}
-            disabled={submitting}
-          >
-            {submitting
-              ? 'Processando...'
-              : action === 'confirm'
-                ? 'Confirmar'
-                : 'Cancelar rascunho'}
-          </Button>
-        </div>
       </Modal>
     </div>
   );

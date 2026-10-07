@@ -1,4 +1,5 @@
 import type { CreatePurchaseOrderPayload } from '@/lib/types';
+import { parseLocalizedDecimal } from './form-utils';
 
 export interface PurchaseDraftItem {
   productId: string;
@@ -58,8 +59,5 @@ export function buildPurchaseOrderPayload(input: {
 }
 
 function parseDecimal(value: string): number | null {
-  const normalized = value.trim().replace(',', '.');
-  if (!normalized) return null;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
+  return parseLocalizedDecimal(value) ?? null;
 }

@@ -11,3 +11,5 @@ export * from './returns';
 export * from './dashboard';
 export * from './audit';
 export * from './wms';
+export * from './store';
+export * from './printing';

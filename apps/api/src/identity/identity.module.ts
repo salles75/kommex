@@ -20,13 +20,14 @@ import {
   loginRequestSchema,
   roleSchema,
   uuidSchema,
+  type Role,
 } from '@kommex/contracts';
 import { z } from 'zod';
 import { environment } from '../config/environment';
 import { ZodValidationPipe } from '../common/http';
 import { DatabaseService } from '../database/database.service';
-import { organizationMemberships, organizations, users } from '../database/schema';
-import { assertPermission, type Permission } from './permissions';
+import { organizationMemberships, organizationRoles, organizations, users } from '../database/schema';
+import { assertPermission, permissionsFromAssignment, type Permission } from './permissions';
 
 export { assertPermission, can, permissionsFor } from './permissions';
 export type { Permission } from './permissions';
@@ -36,8 +37,9 @@ export interface AuthenticatedUser {
   membershipId: string;
   organizationId: string;
   organizationSlug: string;
-  role: 'OWNER' | 'ADMIN' | 'MEMBER';
+  role: Role;
   email: string;
+  permissions?: Permission[];
 }
 
 /**
@@ -114,6 +116,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly tokens: TokenService,
+    private readonly database: DatabaseService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -134,8 +137,43 @@ export class JwtAuthGuard implements CanActivate {
     if (scheme !== 'Bearer' || !token) {
       throw new UnauthorizedException('Bearer token required');
     }
-    request.user = await this.tokens.verify(token);
+    request.user = await this.attachAccess(await this.tokens.verify(token));
     return true;
+  }
+
+  private async attachAccess(principal: AuthenticatedUser): Promise<AuthenticatedUser> {
+    const [row] = await this.database.db
+      .select({
+        active: organizationMemberships.active,
+        role: organizationMemberships.role,
+        permissions: organizationRoles.permissions,
+        isProtected: organizationRoles.isProtected,
+      })
+      .from(organizationMemberships)
+      .leftJoin(organizationRoles, eq(organizationRoles.id, organizationMemberships.roleId))
+      .where(
+        and(
+          eq(organizationMemberships.id, principal.membershipId),
+          eq(organizationMemberships.organizationId, principal.organizationId),
+        ),
+      )
+      .limit(1);
+    if (!row?.active) throw new UnauthorizedException('Invalid or expired access token');
+    let role: Role;
+    try {
+      role = roleSchema.parse(row.role);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired access token');
+    }
+    return {
+      ...principal,
+      role,
+      permissions: permissionsFromAssignment({
+        role: row.role,
+        protected: row.isProtected,
+        permissions: row.permissions,
+      }),
+    };
   }
 }
 
@@ -164,7 +202,7 @@ export class AuthService {
       .where(
         and(
           eq(users.email, input.email.toLowerCase()),
-          eq(organizations.slug, input.organizationSlug),
+          eq(organizations.slug, input.organizationSlug.toLowerCase()),
           eq(users.active, true),
           eq(organizations.active, true),
           eq(organizationMemberships.active, true),
@@ -182,7 +220,7 @@ export class AuthService {
       membershipId: match.membershipId,
       organizationId: match.organizationId,
       organizationSlug: match.organizationSlug,
-      role: match.role,
+      role: roleSchema.parse(match.role),
       email: match.email,
     };
     return {
@@ -195,7 +233,7 @@ export class AuthService {
         email: match.email,
         organizationId: match.organizationId,
         organizationSlug: match.organizationSlug,
-        role: match.role,
+        role: roleSchema.parse(match.role),
       },
     };
   }

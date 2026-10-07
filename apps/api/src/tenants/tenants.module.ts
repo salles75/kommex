@@ -1,25 +1,39 @@
 import {
+  Body,
   Controller,
   createParamDecorator,
   ExecutionContext,
   Get,
+  HttpStatus,
   Injectable,
   Logger,
   Module,
   OnModuleInit,
+  Param,
+  Patch,
 } from '@nestjs/common';
+import {
+  UpdateBranchRequest,
+  UpdateOrganizationRequest,
+  updateBranchRequestSchema,
+  updateOrganizationRequestSchema,
+  uuidSchema,
+} from '@kommex/contracts';
 import { hash } from 'argon2';
 import { and, eq } from 'drizzle-orm';
+import { DomainError, ZodValidationPipe } from '../common/http';
 import { environment } from '../config/environment';
 import { DatabaseService } from '../database/database.service';
 import {
+  auditEvents,
   branches,
   organizationMemberships,
   organizations,
   users,
   warehouses,
 } from '../database/schema';
-import { AuthenticatedUser, permissionsFor } from '../identity/identity.module';
+import { ensureProtectedOwnerRole } from '../identity/owner-role';
+import { assertPermission, type AuthenticatedUser, permissionsFor } from '../identity/identity.module';
 
 export const CurrentTenant = createParamDecorator(
   (_data: unknown, context: ExecutionContext): AuthenticatedUser => {
@@ -97,6 +111,18 @@ export class BootstrapService implements OnModuleInit {
           target: [organizationMemberships.organizationId, organizationMemberships.userId],
         });
 
+      const ownerRoleId = await ensureProtectedOwnerRole(tx, organization.id);
+      await tx
+        .update(organizationMemberships)
+        .set({ roleId: ownerRoleId, updatedAt: new Date() })
+        .where(
+          and(
+            eq(organizationMemberships.organizationId, organization.id),
+            eq(organizationMemberships.userId, user.id),
+            eq(organizationMemberships.role, 'OWNER'),
+          ),
+        );
+
       const existingBranch = await tx.query.branches.findFirst({
         where: and(eq(branches.organizationId, organization.id), eq(branches.name, branchName)),
       });
@@ -128,15 +154,70 @@ export class BootstrapService implements OnModuleInit {
 }
 
 @Controller()
+export class OrganizationController {
+  constructor(private readonly database: DatabaseService) {}
+
+  @Get('organization')
+  async profile(@CurrentTenant() principal: AuthenticatedUser) {
+    const organization = await this.database.db.query.organizations.findFirst({
+      where: eq(organizations.id, principal.organizationId),
+    });
+    const branchRows = await this.database.db
+      .select()
+      .from(branches)
+      .where(eq(branches.organizationId, principal.organizationId));
+    return { organization, branches: branchRows };
+  }
+
+  @Patch('organization')
+  async updateOrganization(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(updateOrganizationRequestSchema)) input: UpdateOrganizationRequest,
+  ) {
+    assertPermission(principal, 'organization.write');
+    const [updated] = await this.database.db
+      .update(organizations)
+      .set({ ...input, updatedAt: new Date() })
+      .where(eq(organizations.id, principal.organizationId))
+      .returning();
+    await this.database.db.insert(auditEvents).values({
+      organizationId: principal.organizationId,
+      actorUserId: principal.userId,
+      action: 'organization.updated',
+      entityType: 'organization',
+      entityId: principal.organizationId,
+      payload: { changedFields: Object.keys(input).sort() },
+    });
+    return updated;
+  }
+
+  @Patch('branches/:id')
+  async updateBranch(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(uuidSchema)) branchId: string,
+    @Body(new ZodValidationPipe(updateBranchRequestSchema)) input: UpdateBranchRequest,
+  ) {
+    assertPermission(principal, 'organization.write');
+    const [updated] = await this.database.db
+      .update(branches)
+      .set({ ...input, updatedAt: new Date() })
+      .where(and(eq(branches.organizationId, principal.organizationId), eq(branches.id, branchId)))
+      .returning();
+    if (!updated) throw new DomainError('Branch not found', HttpStatus.NOT_FOUND);
+    return updated;
+  }
+}
+
+@Controller()
 export class MeController {
   @Get('me')
   me(@CurrentTenant() principal: AuthenticatedUser) {
-    return { ...principal, permissions: permissionsFor(principal.role) };
+    return { ...principal, permissions: principal.permissions ?? permissionsFor(principal.role) };
   }
 }
 
 @Module({
-  controllers: [MeController],
+  controllers: [MeController, OrganizationController],
   providers: [BootstrapService],
 })
 export class TenantsModule {}

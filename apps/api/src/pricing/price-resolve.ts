@@ -1,14 +1,18 @@
 import { HttpStatus } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { DomainError } from '../common/http';
+import { priceFromMarkup } from './markup';
 import { effectiveMaxDiscountPercent } from './sale-price';
-import { customers, priceListItems, priceLists, products } from '../database/schema';
+import Decimal from 'decimal.js';
+import { customers, priceListItems, priceLists, priceQuantityBreaks, products } from '../database/schema';
 import type { AppTransaction } from '../inventory/inventory.ledger';
+import { pickQuantityBreak } from './quantity-break';
 
 export interface ResolvePriceInput {
   productId: string;
   customerId?: string;
   priceListId?: string;
+  quantity?: Decimal.Value;
 }
 
 export interface ResolvedPrice {
@@ -28,6 +32,7 @@ interface PriceListCandidate {
   validFrom: string | null;
   validTo: string | null;
   maxDiscountPercent: string | null;
+  markupPercent: string | null;
 }
 
 function todayIsoDate(): string {
@@ -54,9 +59,23 @@ async function loadList(
       validFrom: true,
       validTo: true,
       maxDiscountPercent: true,
+      markupPercent: true,
     },
     where: and(eq(priceLists.organizationId, organizationId), eq(priceLists.id, priceListId)),
   });
+}
+
+async function listUnitPrice(
+  tx: AppTransaction,
+  organizationId: string,
+  list: PriceListCandidate,
+  product: { price: string; costPrice: string | null },
+  productId: string,
+): Promise<string | undefined> {
+  if (list.markupPercent != null) {
+    return priceFromMarkup(product.costPrice ?? product.price, list.markupPercent);
+  }
+  return itemPrice(tx, organizationId, list.id, productId);
 }
 
 async function itemPrice(
@@ -82,7 +101,14 @@ export async function resolveUnitPrice(
   input: ResolvePriceInput,
 ): Promise<ResolvedPrice> {
   const product = await tx.query.products.findFirst({
-    columns: { id: true, price: true, minimumPrice: true, maxDiscountPercent: true, active: true },
+    columns: {
+      id: true,
+      price: true,
+      costPrice: true,
+      minimumPrice: true,
+      maxDiscountPercent: true,
+      active: true,
+    },
     where: and(eq(products.organizationId, organizationId), eq(products.id, input.productId)),
   });
   if (!product || !product.active) {
@@ -122,20 +148,47 @@ export async function resolveUnitPrice(
       validFrom: true,
       validTo: true,
       maxDiscountPercent: true,
+      markupPercent: true,
     },
     where: and(eq(priceLists.organizationId, organizationId), eq(priceLists.isDefault, true)),
   });
   if (defaultList && !candidates.some((list) => list.id === defaultList.id)) {
     candidates.push(defaultList);
   }
+  if (!defaultList || !isListEffective(defaultList, today)) {
+    const latest = await tx
+      .select({
+        id: priceLists.id,
+        name: priceLists.name,
+        status: priceLists.status,
+        validFrom: priceLists.validFrom,
+        validTo: priceLists.validTo,
+        maxDiscountPercent: priceLists.maxDiscountPercent,
+        markupPercent: priceLists.markupPercent,
+      })
+      .from(priceLists)
+      .where(eq(priceLists.organizationId, organizationId))
+      .orderBy(desc(priceLists.updatedAt));
+    for (const list of latest) {
+      if (!candidates.some((candidate) => candidate.id === list.id)) candidates.push(list);
+    }
+  }
 
   for (const list of candidates) {
     if (!isListEffective(list, today)) continue;
-    const price = await itemPrice(tx, organizationId, list.id, input.productId);
+    const price = await listUnitPrice(tx, organizationId, list, product, input.productId);
     if (price == null) continue;
+    const unitPrice = await priceForQuantity(
+      tx,
+      organizationId,
+      list.id,
+      input.productId,
+      price,
+      input.quantity ?? 1,
+    );
     return {
       productId: product.id,
-      unitPrice: Number(price),
+      unitPrice: unitPrice.toNumber(),
       minimumPrice: product.minimumPrice === null ? null : Number(product.minimumPrice),
       maxDiscountPercent: Number(
         effectiveMaxDiscountPercent(list.maxDiscountPercent, product.maxDiscountPercent),
@@ -155,6 +208,27 @@ export async function resolveUnitPrice(
     priceListId: null,
     priceListName: null,
   };
+}
+
+async function priceForQuantity(
+  tx: AppTransaction,
+  organizationId: string,
+  priceListId: string,
+  productId: string,
+  basePrice: string,
+  quantity: Decimal.Value,
+): Promise<Decimal> {
+  const breaks = await tx
+    .select({ minQuantity: priceQuantityBreaks.minQuantity, price: priceQuantityBreaks.price })
+    .from(priceQuantityBreaks)
+    .where(
+      and(
+        eq(priceQuantityBreaks.organizationId, organizationId),
+        eq(priceQuantityBreaks.priceListId, priceListId),
+        eq(priceQuantityBreaks.productId, productId),
+      ),
+    );
+  return pickQuantityBreak(basePrice, breaks, quantity);
 }
 
 export async function requirePriceList(

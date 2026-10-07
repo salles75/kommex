@@ -1,5 +1,7 @@
-import type { ProductUnit } from '@kommex/contracts';
+import { isValidBrazilianDocument, type ProductUnit } from '@kommex/contracts';
+import Decimal from 'decimal.js';
 import { DomainError } from '../common/http';
+import { money } from '../common/numeric';
 
 export interface ParsedNfeItem {
   itemNumber: number;
@@ -158,7 +160,7 @@ export function parseNfeXml(xml: string): ParsedNfe {
   const emit = extractBlocks(infNfe, 'emit')[0] ?? infNfe;
   const supplierDocument = onlyDigits(extractText(emit, 'CNPJ') ?? extractText(emit, 'CPF') ?? '');
   const supplierName = extractText(emit, 'xNome');
-  if (supplierDocument.length < 11 || !supplierName) {
+  if (!isValidBrazilianDocument(supplierDocument) || !supplierName) {
     throw new DomainError('NF-e XML is missing supplier identification');
   }
 
@@ -172,7 +174,9 @@ export function parseNfeXml(xml: string): ParsedNfe {
     const quantity = parseDecimal(extractText(block, 'qCom'), 'quantity');
     const unitCost = parseDecimal(extractText(block, 'vUnCom'), 'unitCost');
     const lineTotalRaw = extractText(block, 'vProd');
-    const lineTotal = lineTotalRaw ? parseDecimal(lineTotalRaw, 'lineTotal') : quantity * unitCost;
+    const lineTotal = lineTotalRaw
+      ? parseDecimal(lineTotalRaw, 'lineTotal')
+      : money(new Decimal(quantity).mul(unitCost)).toNumber();
     if (quantity <= 0) {
       throw new DomainError(`NF-e item ${index + 1} must have a positive quantity`);
     }

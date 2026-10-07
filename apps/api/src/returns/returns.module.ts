@@ -32,6 +32,7 @@ import {
   salesOrders,
   salesReturnItems,
   salesReturns,
+  storeVouchers,
   warehouses,
 } from '../database/schema';
 import { AuthenticatedUser } from '../identity/identity.module';
@@ -40,6 +41,7 @@ import {
   applyOnHandDelta,
   lockActiveWarehouse,
   recordMovement,
+  releaseReservation,
   type AppTransaction,
 } from '../inventory/inventory.ledger';
 import { CurrentTenant } from '../tenants/tenants.module';
@@ -98,7 +100,12 @@ export class ReturnsService {
         ),
       });
       if (!order) throw new DomainError('Sales order not found', HttpStatus.NOT_FOUND);
-      if (order.status !== 'CONFIRMED') {
+      if (
+        order.status !== 'CONFIRMED' &&
+        order.status !== 'RESERVED' &&
+        order.status !== 'PICKING' &&
+        order.status !== 'SHIPPED'
+      ) {
         throw new DomainError('Only confirmed sales orders can be returned', HttpStatus.CONFLICT);
       }
 
@@ -223,6 +230,15 @@ export class ReturnsService {
           ),
         );
       const originalByProduct = new Map(originalItems.map((item) => [item.productId, item]));
+      const order = await tx.query.salesOrders.findFirst({
+        columns: { status: true, reserved: true, channel: true },
+        where: and(
+          eq(salesOrders.organizationId, principal.organizationId),
+          eq(salesOrders.id, doc.salesOrderId),
+        ),
+      });
+      const stillReserved =
+        order?.reserved === true && order.status !== 'SHIPPED' && order.channel !== 'COUNTER';
       for (const item of items) {
         const original = originalByProduct.get(item.productId);
         if (!original) {
@@ -241,23 +257,32 @@ export class ReturnsService {
             HttpStatus.CONFLICT,
           );
         }
-        await applyOnHandDelta(tx, {
-          organizationId: principal.organizationId,
-          warehouseId: doc.warehouseId,
-          productId: item.productId,
-          delta: item.quantity,
-        });
-        await recordMovement(tx, {
-          organizationId: principal.organizationId,
-          warehouseId: doc.warehouseId,
-          productId: item.productId,
-          type: 'RETURN_SALE',
-          quantity: item.quantity,
-          idempotencyKey: `sales-return:${doc.id}:${item.productId}`,
-          reason: `Sales return ${doc.number} confirmed`,
-          referenceId: doc.id,
-          createdBy: principal.userId,
-        });
+        if (stillReserved) {
+          await releaseReservation(tx, {
+            organizationId: principal.organizationId,
+            warehouseId: doc.warehouseId,
+            productId: item.productId,
+            quantity: item.quantity,
+          });
+        } else {
+          await applyOnHandDelta(tx, {
+            organizationId: principal.organizationId,
+            warehouseId: doc.warehouseId,
+            productId: item.productId,
+            delta: item.quantity,
+          });
+          await recordMovement(tx, {
+            organizationId: principal.organizationId,
+            warehouseId: doc.warehouseId,
+            productId: item.productId,
+            type: 'RETURN_SALE',
+            quantity: item.quantity,
+            idempotencyKey: `sales-return:${doc.id}:${item.productId}`,
+            reason: `Sales return ${doc.number} confirmed`,
+            referenceId: doc.id,
+            createdBy: principal.userId,
+          });
+        }
       }
 
       await tx
@@ -283,6 +308,32 @@ export class ReturnsService {
           entityId: returnId,
         }),
       );
+      if (Number(doc.total) > 0) {
+        const existingVoucher = await tx.query.storeVouchers.findFirst({
+          where: and(
+            eq(storeVouchers.organizationId, principal.organizationId),
+            eq(storeVouchers.salesReturnId, doc.id),
+          ),
+        });
+        if (!existingVoucher) {
+          const sale = await tx.query.salesOrders.findFirst({
+            columns: { customerId: true },
+            where: and(
+              eq(salesOrders.organizationId, principal.organizationId),
+              eq(salesOrders.id, doc.salesOrderId),
+            ),
+          });
+          await tx.insert(storeVouchers).values({
+            organizationId: principal.organizationId,
+            code: `VL-${doc.number}`,
+            customerId: sale?.customerId,
+            salesReturnId: doc.id,
+            amount: doc.total,
+            balance: doc.total,
+            createdBy: principal.userId,
+          });
+        }
+      }
       return false;
     });
     return { ...(await this.detailSales(principal.organizationId, returnId)), idempotent };

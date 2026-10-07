@@ -1,7 +1,19 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Module, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Module,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import {
   CreatePurchaseOrderRequest,
+  UpdatePurchaseOrderRequest,
   createPurchaseOrderRequestSchema,
+  updatePurchaseOrderRequestSchema,
   uuidSchema,
 } from '@kommex/contracts';
 import { AuditModule } from '../audit/audit.module';
@@ -35,6 +47,16 @@ export class PurchasesController {
     input: CreatePurchaseOrderRequest,
   ) {
     return this.purchases.create(principal, input);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(uuidSchema)) orderId: string,
+    @Body(new ZodValidationPipe(updatePurchaseOrderRequestSchema))
+    input: UpdatePurchaseOrderRequest,
+  ) {
+    return this.purchases.update(principal, orderId, input);
   }
 
   @Post(':id/approve')

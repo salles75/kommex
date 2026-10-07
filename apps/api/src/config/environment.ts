@@ -20,6 +20,10 @@ const environmentSchema = z.object({
   APP_BOOTSTRAP_ADMIN_NAME: z.string().optional(),
   APP_BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   APP_BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
+  FISCAL_PROVIDER: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.enum(['sandbox']).optional(),
+  ),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

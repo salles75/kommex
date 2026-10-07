@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, Eye, EyeOff, LoaderCircle } from 'lucide-react';
+import { IconArrowRight, IconEye, IconEyeOff, IconLoader2 } from '@tabler/icons-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
@@ -9,6 +9,9 @@ import { Field, Input } from '@/components/ui/fields';
 import { InlineAlert } from '@/components/ui/feedback';
 import type { LoginRequest } from '@/lib/contract-types';
 import { readApiMessage } from '@/lib/api';
+import { prefetchRoute } from '@/lib/preload';
+import { resetResourceCache } from '@/lib/resource-cache';
+import { clearSessionCache, loadSession } from '@/lib/session';
 
 export function LoginForm({ destination }: { destination: string }): React.ReactNode {
   const router = useRouter();
@@ -23,8 +26,12 @@ export function LoginForm({ destination }: { destination: string }): React.React
 
     const form = new FormData(event.currentTarget);
     const input: LoginRequest = {
-      organizationSlug: String(form.get('organizationSlug') ?? '').trim(),
-      email: String(form.get('email') ?? '').trim(),
+      organizationSlug: String(form.get('organizationSlug') ?? '')
+        .trim()
+        .toLowerCase(),
+      email: String(form.get('email') ?? '')
+        .trim()
+        .toLowerCase(),
       password: String(form.get('password') ?? ''),
     };
 
@@ -34,8 +41,22 @@ export function LoginForm({ destination }: { destination: string }): React.React
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
       });
-      const payload = (await response.json()) as unknown;
+      const raw = await response.text();
+      let payload: unknown = null;
+      if (raw) {
+        try {
+          payload = JSON.parse(raw) as unknown;
+        } catch {
+          throw new Error('O servidor de autenticação não respondeu corretamente.');
+        }
+      }
       if (!response.ok) throw new Error(readApiMessage(payload));
+      resetResourceCache();
+      clearSessionCache();
+      await Promise.race([
+        Promise.all([prefetchRoute(destination), loadSession().catch(() => null)]),
+        new Promise((resolve) => setTimeout(resolve, 4000)),
+      ]);
       router.replace(destination);
       router.refresh();
     } catch (caught) {
@@ -87,20 +108,20 @@ export function LoginForm({ destination }: { destination: string }): React.React
             aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
             onClick={() => setShowPassword((visible) => !visible)}
           >
-            {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+            {showPassword ? <IconEyeOff className="size-5" /> : <IconEye className="size-5" />}
           </button>
         </div>
       </Field>
       <Button className="w-full" type="submit" disabled={submitting}>
         {submitting ? (
           <>
-            <LoaderCircle className="size-4 animate-spin" />
+            <IconLoader2 className="size-4 animate-spin motion-reduce:animate-none" />
             Entrando...
           </>
         ) : (
           <>
             Entrar
-            <ArrowRight className="size-4" />
+            <IconArrowRight className="size-4" />
           </>
         )}
       </Button>

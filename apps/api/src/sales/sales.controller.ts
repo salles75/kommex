@@ -1,5 +1,22 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { CreateSalesOrderRequest, createSalesOrderRequestSchema } from '@kommex/contracts';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import {
+  ConfirmSalesOrderRequest,
+  CreateSalesOrderRequest,
+  UpdateSalesOrderRequest,
+  confirmSalesOrderRequestSchema,
+  createSalesOrderRequestSchema,
+  updateSalesOrderRequestSchema,
+} from '@kommex/contracts';
 import { ZodValidationPipe } from '../common/http';
 import { AuthenticatedUser } from '../identity/identity.module';
 import { CurrentTenant } from '../tenants/tenants.module';
@@ -27,10 +44,23 @@ export class SalesController {
     return this.sales.create(principal, input);
   }
 
+  @Patch(':id')
+  update(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateSalesOrderRequestSchema)) input: UpdateSalesOrderRequest,
+  ) {
+    return this.sales.update(principal, id, input);
+  }
+
   @Post(':id/confirm')
   @HttpCode(HttpStatus.OK)
-  confirm(@CurrentTenant() principal: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.sales.confirm(principal, id);
+  confirm(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(confirmSalesOrderRequestSchema)) input: ConfirmSalesOrderRequest,
+  ) {
+    return this.sales.confirm(principal, id, input);
   }
 
   @Post(':id/cancel')

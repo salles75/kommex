@@ -52,7 +52,7 @@ export async function syncPendingCommands(
             !("id" in response) ||
             typeof response.id !== "string"
           ) {
-            throw new ApiError("A API não identificou a venda criada.", {
+            throw new ApiError("Não foi possível identificar a venda criada.", {
               code: "invalid_response",
             });
           }

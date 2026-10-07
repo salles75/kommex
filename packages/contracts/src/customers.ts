@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   isoDateSchema,
+  optionalBrazilianDocumentSchema,
   optionalNullableDecimalSchema,
   optionalNullableString,
   timestampSchema,
@@ -20,7 +21,7 @@ const customerRequestFields = {
   kind: customerKindSchema.optional(),
   name: z.string().trim().min(2).max(160),
   tradeName: optionalNullableString(z.string().trim().min(1).max(160)),
-  document: optionalNullableString(z.string().trim().min(3).max(40)),
+  document: optionalBrazilianDocumentSchema,
   stateRegistration: optionalNullableString(z.string().trim().min(1).max(40)),
   municipalRegistration: optionalNullableString(z.string().trim().min(1).max(40)),
   taxPayerType: customerTaxPayerTypeSchema.optional(),
@@ -44,14 +45,44 @@ const customerRequestFields = {
   status: customerStatusSchema.optional(),
 };
 
-export const createCustomerRequestSchema = z.object(customerRequestFields).strict();
+type DocumentKindFields = {
+  document?: string | null | undefined;
+  kind?: 'PERSON' | 'COMPANY' | undefined;
+};
+
+function validateDocumentKind(value: DocumentKindFields, context: z.RefinementCtx) {
+  if (!value.document || !value.kind) return;
+  const inferredKind = value.document.length === 11 ? 'PERSON' : 'COMPANY';
+  if (value.kind !== inferredKind) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['kind'],
+      message: `Document requires kind ${inferredKind}`,
+    });
+  }
+}
+
+function inferDocumentKind<T extends DocumentKindFields>(value: T): T {
+  if (!value.kind && value.document) {
+    return { ...value, kind: value.document.length === 11 ? 'PERSON' : 'COMPANY' };
+  }
+  return value;
+}
+
+export const createCustomerRequestSchema = z
+  .object(customerRequestFields)
+  .strict()
+  .superRefine(validateDocumentKind)
+  .transform(inferDocumentKind);
 export type CreateCustomerRequest = z.infer<typeof createCustomerRequestSchema>;
 
 export const updateCustomerRequestSchema = z
   .object(customerRequestFields)
   .partial()
   .strict()
-  .refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');
+  .refine((value) => Object.keys(value).length > 0, 'At least one field must be provided')
+  .superRefine(validateDocumentKind)
+  .transform(inferDocumentKind);
 export type UpdateCustomerRequest = z.infer<typeof updateCustomerRequestSchema>;
 
 export const customerSchema = z.object({
@@ -100,7 +131,7 @@ const supplierRequestFields = {
   kind: supplierKindSchema.optional(),
   name: z.string().trim().min(2).max(160),
   tradeName: optionalNullableString(z.string().trim().min(1).max(160)),
-  document: optionalNullableString(z.string().trim().min(3).max(40)),
+  document: optionalBrazilianDocumentSchema,
   stateRegistration: optionalNullableString(z.string().trim().min(1).max(40)),
   municipalRegistration: optionalNullableString(z.string().trim().min(1).max(40)),
   taxPayerType: supplierTaxPayerTypeSchema.optional(),
@@ -120,14 +151,20 @@ const supplierRequestFields = {
   status: supplierStatusSchema.optional(),
 };
 
-export const createSupplierRequestSchema = z.object(supplierRequestFields).strict();
+export const createSupplierRequestSchema = z
+  .object(supplierRequestFields)
+  .strict()
+  .superRefine(validateDocumentKind)
+  .transform(inferDocumentKind);
 export type CreateSupplierRequest = z.infer<typeof createSupplierRequestSchema>;
 
 export const updateSupplierRequestSchema = z
   .object(supplierRequestFields)
   .partial()
   .strict()
-  .refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');
+  .refine((value) => Object.keys(value).length > 0, 'At least one field must be provided')
+  .superRefine(validateDocumentKind)
+  .transform(inferDocumentKind);
 export type UpdateSupplierRequest = z.infer<typeof updateSupplierRequestSchema>;
 
 export const supplierSchema = z.object({

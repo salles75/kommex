@@ -7,6 +7,7 @@ import {
   maskPhone,
   maskZipCode,
   parseCurrency,
+  parseLocalizedDecimal,
   unmask,
 } from './form-utils';
 
@@ -31,5 +32,14 @@ describe('form visual helpers', () => {
     const formatted = maskCurrency('123456');
     expect(formatted).toContain('1.234,56');
     expect(parseCurrency(formatted)).toBe(1234.56);
+  });
+
+  it('parses explicit Brazilian and API decimal formats without guessing ambiguous input', () => {
+    expect(parseLocalizedDecimal('1.234,56')).toBe(1234.56);
+    expect(parseLocalizedDecimal('1234,56')).toBe(1234.56);
+    expect(parseLocalizedDecimal('1234.56')).toBe(1234.56);
+    expect(parseLocalizedDecimal('1.234')).toBeUndefined();
+    expect(parseLocalizedDecimal('-10,50')).toBeUndefined();
+    expect(parseLocalizedDecimal('-10,50', { allowNegative: true })).toBe(-10.5);
   });
 });

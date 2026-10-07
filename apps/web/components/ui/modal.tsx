@@ -1,6 +1,6 @@
 'use client';
 
-import { X } from 'lucide-react';
+import { IconX } from '@tabler/icons-react';
 import { useEffect, useRef } from 'react';
 
 export function Modal({
@@ -9,12 +9,14 @@ export function Modal({
   description,
   onClose,
   children,
+  footer,
 }: {
   open: boolean;
   title: string;
   description?: string;
   onClose: () => void;
-  children: React.ReactNode;
+  children?: React.ReactNode;
+  footer?: React.ReactNode;
 }): React.ReactNode {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -39,27 +41,36 @@ export function Modal({
         if (event.target === dialogRef.current) onClose();
       }}
     >
-      <div className="flex items-start justify-between gap-4 border-b px-5 py-4 sm:px-6">
-        <div>
-          <h2 id="modal-title" className="text-lg font-semibold">
-            {title}
-          </h2>
-          {description ? (
-            <p id="modal-description" className="mt-1 text-sm text-muted">
-              {description}
-            </p>
-          ) : null}
+      <div className="flex max-h-[90dvh] flex-col">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4 sm:px-6">
+          <div>
+            <h2 id="modal-title" className="text-lg font-semibold">
+              {title}
+            </h2>
+            {description ? (
+              <p id="modal-description" className="mt-1 text-sm leading-relaxed text-muted">
+                {description}
+              </p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="grid size-10 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-subtle hover:text-foreground"
+            aria-label="Fechar"
+            onClick={onClose}
+          >
+            <IconX className="size-5" aria-hidden="true" />
+          </button>
         </div>
-        <button
-          type="button"
-          className="grid size-10 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-subtle hover:text-foreground"
-          aria-label="Fechar"
-          onClick={onClose}
-        >
-          <X className="size-5" aria-hidden="true" />
-        </button>
+        {children ? (
+          <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">{children}</div>
+        ) : null}
+        {footer ? (
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t bg-surface px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+            {footer}
+          </div>
+        ) : null}
       </div>
-      <div className="max-h-[calc(90dvh-5rem)] overflow-y-auto p-5 sm:p-6">{children}</div>
     </dialog>
   );
 }

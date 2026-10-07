@@ -1,17 +1,14 @@
-import {
-  createCustomerRequestSchema,
-  type CreateCustomerRequest,
-} from "@kommex/contracts";
-import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
-import { useState } from "react";
-import { Alert, Text } from "react-native";
+import { createCustomerRequestSchema, type CreateCustomerRequest } from '@kommex/contracts';
+import { useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Alert, Text } from 'react-native';
 
-import { getErrorMessage } from "@/api/client";
-import { submitCustomer } from "@/api/resources";
-import { useAuth } from "@/auth";
-import { Button, FormScreen, TextField } from "@/components/ui";
-import { useAppTheme } from "@/theme";
+import { getErrorMessage } from '@/api/client';
+import { submitCustomer } from '@/api/resources';
+import { useAuth } from '@/auth';
+import { Button, FormScreen, TextField } from '@/components/ui';
+import { useAppTheme } from '@/theme';
 
 type Field = keyof CreateCustomerRequest;
 type Errors = Partial<Record<Field, string | undefined>>;
@@ -20,10 +17,10 @@ export default function NewCustomerScreen() {
   const { session } = useAuth();
   const { colors } = useAppTheme();
   const queryClient = useQueryClient();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [document, setDocument] = useState("");
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [document, setDocument] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [requestError, setRequestError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -52,12 +49,10 @@ export default function NewCustomerScreen() {
     setSubmitting(true);
     try {
       await submitCustomer(parsed.data);
-      await queryClient.invalidateQueries({ queryKey: ["customers"] });
-      Alert.alert(
-        "Cliente criado",
-        "O cliente foi cadastrado com sucesso.",
-        [{ text: "OK", onPress: () => router.back() }],
-      );
+      await queryClient.invalidateQueries({ queryKey: ['customers'] });
+      Alert.alert('Cliente criado', 'O cliente foi cadastrado com sucesso.', [
+        { text: 'OK', onPress: () => router.back() },
+      ]);
     } catch (error) {
       setRequestError(getErrorMessage(error));
     } finally {
@@ -84,7 +79,7 @@ export default function NewCustomerScreen() {
         error={errors.phone}
       />
       <TextField
-        label="CPF/CNPJ ou documento"
+        label="CPF/CNPJ"
         value={document}
         onChangeText={setDocument}
         autoCapitalize="characters"
@@ -96,7 +91,12 @@ export default function NewCustomerScreen() {
         </Text>
       ) : null}
       <Button title="Salvar cliente" onPress={() => void submit()} loading={submitting} />
-      <Button title="Cancelar" variant="secondary" onPress={() => router.back()} disabled={submitting} />
+      <Button
+        title="Cancelar"
+        variant="secondary"
+        onPress={() => router.back()}
+        disabled={submitting}
+      />
     </FormScreen>
   );
 }

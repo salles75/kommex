@@ -1,13 +1,14 @@
 'use client';
 
 import {
-  ArrowLeft,
-  Ban,
-  CheckCircle2,
-  CircleDot,
-  PackageCheck,
-  ShoppingBasket,
-} from 'lucide-react';
+  IconArrowLeft,
+  IconBan,
+  IconCircleCheck,
+  IconCircleDot,
+  IconPackageExport,
+  IconBasket,
+  IconPencil,
+} from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -16,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { usePermission } from '@/lib/access';
 import { apiFetch, normalizePurchaseOrder } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import type { PurchaseOrderView } from '@/lib/types';
@@ -36,7 +38,7 @@ const actionContent: Record<
   receive: {
     title: 'Receber compra',
     description:
-      'O recebimento é integral nesta versão e altera o estoque e o custo dos produtos. A API validará e executará a operação.',
+      'Recebe a quantidade inteira, soma no depósito e atualiza o custo do produto. O preço de venda não muda aqui.',
     confirm: 'Receber integralmente',
     pending: 'Recebendo...',
   },
@@ -50,6 +52,7 @@ const actionContent: Record<
 
 export default function PurchaseDetailPage(): React.ReactNode {
   const { id } = useParams<{ id: string }>();
+  const purchaseStatus = usePermission('purchases.status');
   const router = useRouter();
   const [action, setAction] = useState<PurchaseAction | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -59,7 +62,7 @@ export default function PurchaseDetailPage(): React.ReactNode {
       normalizePurchaseOrder(await apiFetch(`purchases/orders/${encodeURIComponent(id)}`)),
     [id],
   );
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, `purchases/orders/${id}`);
 
   function closeModal() {
     if (submitting) return;
@@ -96,25 +99,33 @@ export default function PurchaseDetailPage(): React.ReactNode {
           <>
             <Button variant="secondary" asChild>
               <Link href="/compras">
-                <ArrowLeft className="size-4" />
+                <IconArrowLeft className="size-4" />
                 Voltar
               </Link>
             </Button>
             {data?.status === 'DRAFT' ? (
+              <Button variant="secondary" asChild>
+                <Link href={`/compras/${data.id}/editar`}>
+                  <IconPencil className="size-4" />
+                  Editar
+                </Link>
+              </Button>
+            ) : null}
+            {data?.status === 'DRAFT' && purchaseStatus.allowed ? (
               <Button onClick={() => setAction('approve')}>
-                <CheckCircle2 className="size-4" />
+                <IconCircleCheck className="size-4" />
                 Aprovar
               </Button>
             ) : null}
-            {data?.status === 'APPROVED' ? (
+            {data?.status === 'APPROVED' && purchaseStatus.allowed ? (
               <Button onClick={() => setAction('receive')}>
-                <PackageCheck className="size-4" />
+                <IconPackageExport className="size-4" />
                 Receber estoque
               </Button>
             ) : null}
-            {data && ['DRAFT', 'APPROVED'].includes(data.status) ? (
+            {data && purchaseStatus.allowed && ['DRAFT', 'APPROVED'].includes(data.status) ? (
               <Button variant="danger" onClick={() => setAction('cancel')}>
-                <Ban className="size-4" />
+                <IconBan className="size-4" />
                 Cancelar
               </Button>
             ) : null}
@@ -165,7 +176,7 @@ export default function PurchaseDetailPage(): React.ReactNode {
                   ))}
                 </div>
               ) : (
-                <p className="p-6 text-sm text-muted">A API não retornou os itens desta compra.</p>
+                <p className="p-6 text-sm text-muted">Esta compra não tem itens.</p>
               )}
             </Card>
 
@@ -204,7 +215,7 @@ export default function PurchaseDetailPage(): React.ReactNode {
                   </div>
                 ) : null}
                 <div className="border-t pt-4">
-                  <dt className="text-muted">Total informado pela API</dt>
+                  <dt className="text-muted">Total</dt>
                   <dd className="mt-1 text-2xl font-semibold">{formatCurrency(data.total)}</dd>
                 </div>
               </dl>
@@ -220,33 +231,35 @@ export default function PurchaseDetailPage(): React.ReactNode {
         title={action ? actionContent[action].title : 'Atualizar compra'}
         description={action ? actionContent[action].description : undefined}
         onClose={closeModal}
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeModal} disabled={submitting}>
+              Voltar
+            </Button>
+            <Button
+              variant={action === 'cancel' ? 'danger' : 'primary'}
+              onClick={runAction}
+              disabled={submitting}
+            >
+              {submitting
+                ? action
+                  ? actionContent[action].pending
+                  : 'Processando...'
+                : action
+                  ? actionContent[action].confirm
+                  : 'Confirmar'}
+            </Button>
+          </>
+        }
       >
         {submitError ? <InlineAlert>{submitError}</InlineAlert> : null}
         <div className="rounded-lg bg-surface-subtle p-4">
-          <ShoppingBasket className="size-5 text-primary" aria-hidden="true" />
+          <IconBasket className="size-5 text-primary" aria-hidden="true" />
           <p className="mt-3 font-semibold">Compra #{data?.number}</p>
           <p className="mt-1 text-sm text-muted">
             {data?.supplierName ?? data?.supplierId ?? 'Fornecedor não informado'}
           </p>
           <p className="mt-3 text-lg font-semibold">{formatCurrency(data?.total ?? null)}</p>
-        </div>
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={closeModal} disabled={submitting}>
-            Voltar
-          </Button>
-          <Button
-            variant={action === 'cancel' ? 'danger' : 'primary'}
-            onClick={runAction}
-            disabled={submitting}
-          >
-            {submitting
-              ? action
-                ? actionContent[action].pending
-                : 'Processando...'
-              : action
-                ? actionContent[action].confirm
-                : 'Confirmar'}
-          </Button>
         </div>
       </Modal>
     </div>
@@ -267,7 +280,7 @@ function PurchaseTimeline({ order }: { order: PurchaseOrderView }): React.ReactN
       <ol className="mt-5 space-y-4">
         {events.map((event) => (
           <li key={`${event.label}-${event.date}`} className="flex gap-3">
-            <CircleDot className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+            <IconCircleDot className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
             <div>
               <p className="text-sm font-medium">{event.label}</p>
               <p className="mt-0.5 text-xs text-muted">{formatDate(event.date)}</p>

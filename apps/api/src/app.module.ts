@@ -13,6 +13,13 @@ import { ReturnsModule } from './returns/returns.module';
 import { SalesModule } from './sales/sales.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
 import { TenantsModule } from './tenants/tenants.module';
+import { CashModule } from './cash/cash.module';
+import { FinanceModule } from './finance/finance.module';
+import { FiscalModule } from './fiscal/fiscal.module';
+import { InventoryCountsModule } from './inventory/counts.module';
+import { PrintingModule } from './printing/printing.module';
+import { ReportsModule } from './reports/reports.module';
+import { UsersModule } from './users/users.module';
 import { WmsModule } from './wms/wms.module';
 
 @Controller('actuator')
@@ -43,6 +50,13 @@ export class HealthController {
     ReturnsModule,
     DashboardModule,
     WmsModule,
+    CashModule,
+    FinanceModule,
+    FiscalModule,
+    InventoryCountsModule,
+    PrintingModule,
+    ReportsModule,
+    UsersModule,
   ],
   controllers: [HealthController],
 })

@@ -1,13 +1,12 @@
 'use client';
 
-import { Search } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { apiFetch, normalizeAuditEvents } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { loadAudit } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 
 const ENTITY_TYPES = [
@@ -23,12 +22,11 @@ const ENTITY_TYPES = [
 export default function AuditPage(): React.ReactNode {
   const [search, setSearch] = useState('');
   const [entityType, setEntityType] = useState('ALL');
-  const loader = useCallback(async () => {
-    const query = new URLSearchParams({ limit: '100' });
-    if (entityType !== 'ALL') query.set('entityType', entityType);
-    return normalizeAuditEvents(await apiFetch(`audit/events?${query.toString()}`));
-  }, [entityType]);
-  const { data, error, loading, reload } = useResource(loader);
+  const loader = useCallback(() => loadAudit(entityType), [entityType]);
+  const { data, error, loading, reload } = useResource(loader, {
+    key: `screen:audit:${entityType}`,
+    tags: ['audit'],
+  });
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase('pt-BR');
     return (data?.items ?? []).filter((event) => {
@@ -56,7 +54,7 @@ export default function AuditPage(): React.ReactNode {
               value: entityType,
               onChange: setEntityType,
               options: ENTITY_TYPES,
-              className: 'w-44 shrink-0',
+              className: 'w-[13.5rem] max-w-full shrink-0',
             },
           ]}
           count={
@@ -73,7 +71,7 @@ export default function AuditPage(): React.ReactNode {
         {data && !filtered.length && !loading ? (
           <EmptyState
             title="Nenhum evento encontrado"
-            message="Os eventos aparecem quando a API grava uma operação auditada, como desconto autorizado ou movimento de estoque."
+            message="Os eventos aparecem quando o sistema registra uma operação, como desconto autorizado ou movimento de estoque."
           />
         ) : null}
         {filtered.length ? (

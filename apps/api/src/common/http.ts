@@ -96,8 +96,12 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     } else if (
       typeof exception === 'object' &&
       exception !== null &&
-      'code' in exception &&
-      (exception as { code: string }).code === '23505'
+      (('code' in exception && (exception as { code: string }).code === '23505') ||
+        ('cause' in exception &&
+          typeof exception.cause === 'object' &&
+          exception.cause !== null &&
+          'code' in exception.cause &&
+          (exception.cause as { code: string }).code === '23505'))
     ) {
       status = HttpStatus.CONFLICT;
       title = 'Conflict';

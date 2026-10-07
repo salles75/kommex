@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft } from 'lucide-react';
+import { IconArrowLeft } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback } from 'react';
@@ -18,7 +18,7 @@ export default function EditSupplierPage(): React.ReactNode {
     async () => normalizeSupplier(await apiFetch(`suppliers/${encodeURIComponent(id)}`)),
     [id],
   );
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, `suppliers/${id}`);
 
   return (
     <div className="space-y-6">
@@ -28,7 +28,7 @@ export default function EditSupplierPage(): React.ReactNode {
         actions={
           <Button variant="secondary" asChild>
             <Link href={`/fornecedores/${encodeURIComponent(id)}`}>
-              <ArrowLeft className="size-4" />
+              <IconArrowLeft className="size-4" />
               Voltar
             </Link>
           </Button>

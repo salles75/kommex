@@ -4,11 +4,12 @@ import { permissionSchema } from './access';
 import { roleSchema, uuidSchema } from './common';
 
 export const loginRequestSchema = z.object({
-  email: z.string().trim().email().max(254),
+  email: z.string().trim().toLowerCase().email().max(254),
   password: z.string().min(8).max(200),
   organizationSlug: z
     .string()
     .trim()
+    .toLowerCase()
     .min(2)
     .max(80)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),

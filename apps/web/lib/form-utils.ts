@@ -43,12 +43,42 @@ export function maskCurrency(value: string): string {
 }
 
 export function parseCurrency(value: string): number | undefined {
-  const normalized = value
-    .replace(/[^\d,.-]/g, '')
-    .replace(/\./g, '')
-    .replace(',', '.');
-  if (!normalized) return undefined;
-  const parsed = Number(normalized);
+  return parseLocalizedDecimal(value);
+}
+
+export function parseLocalizedDecimal(
+  value: string,
+  options: { allowNegative?: boolean } = {},
+): number | undefined {
+  const cleaned = value.trim().replace(/[^\d,.\-+]/g, '');
+  if (!cleaned || !/\d/.test(cleaned)) return undefined;
+  const sign = cleaned.startsWith('-') ? '-' : '';
+  if (sign && !options.allowNegative) return undefined;
+  const unsigned = cleaned.replace(/[+-]/g, '');
+  const commas = unsigned.match(/,/g)?.length ?? 0;
+  const dots = unsigned.match(/\./g)?.length ?? 0;
+  let normalized: string;
+
+  if (commas && dots) {
+    const decimalSeparator = unsigned.lastIndexOf(',') > unsigned.lastIndexOf('.') ? ',' : '.';
+    const thousandsSeparator = decimalSeparator === ',' ? '.' : ',';
+    normalized = unsigned.replaceAll(thousandsSeparator, '').replace(decimalSeparator, '.');
+  } else if (commas === 1) {
+    normalized = unsigned.replace(',', '.');
+  } else if (commas > 1) {
+    return undefined;
+  } else if (dots === 1) {
+    const fractionLength = unsigned.length - unsigned.lastIndexOf('.') - 1;
+    if (fractionLength === 3) return undefined;
+    normalized = unsigned;
+  } else if (dots > 1) {
+    return undefined;
+  } else {
+    normalized = unsigned;
+  }
+
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return undefined;
+  const parsed = Number(`${sign}${normalized}`);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
@@ -60,8 +90,7 @@ export function optionalText(value: FormDataEntryValue | null): string | undefin
 export function optionalNumber(value: FormDataEntryValue | null): number | undefined {
   const text = String(value ?? '').trim();
   if (!text) return undefined;
-  const parsed = Number(text.replace(',', '.'));
-  return Number.isFinite(parsed) ? parsed : undefined;
+  return parseLocalizedDecimal(text);
 }
 
 export function unmask(value: FormDataEntryValue | null): string | undefined {

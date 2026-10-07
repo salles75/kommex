@@ -1,22 +1,23 @@
 'use client';
 
-import { Eye, Plus } from 'lucide-react';
+import { IconEye, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
-import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { apiFetch, normalizePriceLists } from '@/lib/api';
+import { Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { formatDate, humanizeStatus } from '@/lib/format';
+import { loadPriceLists, priceListResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 
 export default function PriceListsPage(): React.ReactNode {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
-  const loader = useCallback(async () => normalizePriceLists(await apiFetch('pricing/lists')), []);
-  const { data, error, loading, reload } = useResource(loader);
+  const loader = useCallback(() => loadPriceLists(), []);
+  const { data, error, loading, reload } = useResource(loader, priceListResource);
   const filtered = useMemo(
     () =>
       (data ?? []).filter((list) => {
@@ -41,11 +42,32 @@ export default function PriceListsPage(): React.ReactNode {
           actions={
             <Button asChild>
               <Link href="/precos/novo">
-                <Plus className="size-4" />
+                <IconPlus className="size-4" />
                 Nova lista
               </Link>
             </Button>
           }
+        />
+      }
+      toolbar={
+        <ListToolbar
+          searchId="price-list-search"
+          searchPlaceholder="Buscar por nome ou código"
+          searchValue={search}
+          onSearchChange={setSearch}
+          filters={[
+            {
+              id: 'price-list-status',
+              value: status,
+              onChange: setStatus,
+              options: [
+                { value: 'ALL', label: 'Todas as situações' },
+                { value: 'ACTIVE', label: 'Ativas' },
+                { value: 'INACTIVE', label: 'Inativas' },
+              ],
+            },
+          ]}
+          count={`${filtered.length} ${filtered.length === 1 ? 'lista' : 'listas'}`}
         />
       }
     >
@@ -59,7 +81,7 @@ export default function PriceListsPage(): React.ReactNode {
             action={
               <Button asChild>
                 <Link href="/precos/novo">
-                  <Plus className="size-4" />
+                  <IconPlus className="size-4" />
                   Criar lista
                 </Link>
               </Button>
@@ -86,12 +108,10 @@ export default function PriceListsPage(): React.ReactNode {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge tone={list.status === 'ACTIVE' ? 'success' : 'neutral'}>
-                    {humanizeStatus(list.status)}
-                  </Badge>
+                  <StatusBadge status={list.status} />
                   <Button variant="ghost" asChild className="min-h-9 px-3">
                     <Link href={`/precos/${list.id}`}>
-                      <Eye className="size-4" />
+                      <IconEye className="size-4" />
                       Detalhes
                     </Link>
                   </Button>

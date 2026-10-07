@@ -1,24 +1,35 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { CreateSalesOrderRequest } from '@kommex/contracts';
+import {
+  ConfirmSalesOrderRequest,
+  CreateSalesOrderRequest,
+  UpdateSalesOrderRequest,
+} from '@kommex/contracts';
 import Decimal from 'decimal.js';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.module';
-import { DomainError } from '../common/http';
+import { recordSalePayments } from '../cash/record-payments';
+import { DomainError, domainProblem } from '../common/http';
+import { toDecimal } from '../common/numeric';
 import { CreditService } from '../credit/credit.module';
 import { DatabaseService } from '../database/database.service';
 import {
   auditEvents,
+  cashSessions,
   customers,
+  fiscalDocuments,
   priceLists,
   pickingTaskItems,
   pickingTasks,
   products,
+  receivables,
+  salePayments,
   salesOrderItems,
   salesOrders,
+  storeVouchers,
   warehouses,
 } from '../database/schema';
 import { AuthenticatedUser } from '../identity/identity.module';
-import { assertPermission, can } from '../identity/permissions';
+import { assertPermission } from '../identity/permissions';
 import {
   applyOnHandDelta,
   AppTransaction,
@@ -28,8 +39,8 @@ import {
   releaseReservation,
   reserveStock,
 } from '../inventory/inventory.ledger';
-import { resolveUnitPrice } from '../pricing/price-resolve';
-import { decideSaleUnitPrice } from '../pricing/sale-price';
+import { createReceivables } from '../finance/record-titles';
+import { buildSalesDraft } from './build-sales-draft';
 
 @Injectable()
 export class SalesService {
@@ -47,8 +58,18 @@ export class SalesService {
       .orderBy(desc(salesOrders.createdAt));
     if (!orders.length) return [];
     const items = await this.database.db
-      .select()
+      .select({
+        ...getTableColumns(salesOrderItems),
+        productName: products.name,
+      })
       .from(salesOrderItems)
+      .innerJoin(
+        products,
+        and(
+          eq(products.organizationId, salesOrderItems.organizationId),
+          eq(products.id, salesOrderItems.productId),
+        ),
+      )
       .where(
         and(
           eq(salesOrderItems.organizationId, organizationId),
@@ -65,12 +86,16 @@ export class SalesService {
       canceledAt: order.canceledAt?.toISOString() ?? null,
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
+      freightAmount: Number(order.freightAmount),
+      changeAmount: Number(order.changeAmount),
       items: items
         .filter((item) => item.salesOrderId === order.id)
         .map(({ organizationId: _itemOrganizationId, ...item }) => ({
           ...item,
           quantity: Number(item.quantity),
           unitPrice: Number(item.unitPrice),
+          listUnitPrice: Number(item.listUnitPrice),
+          discountAmount: Number(item.discountAmount),
           lineTotal: Number(item.lineTotal),
         })),
     }));
@@ -96,6 +121,8 @@ export class SalesService {
           productName: products.name,
           quantity: salesOrderItems.quantity,
           unitPrice: salesOrderItems.unitPrice,
+          listUnitPrice: salesOrderItems.listUnitPrice,
+          discountAmount: salesOrderItems.discountAmount,
           lineTotal: salesOrderItems.lineTotal,
           createdAt: salesOrderItems.createdAt,
         })
@@ -155,6 +182,8 @@ export class SalesService {
         ...item,
         quantity: Number(item.quantity),
         unitPrice: Number(item.unitPrice),
+        listUnitPrice: Number(item.listUnitPrice),
+        discountAmount: Number(item.discountAmount),
         lineTotal: Number(item.lineTotal),
         createdAt: item.createdAt.toISOString(),
       })),
@@ -162,11 +191,6 @@ export class SalesService {
   }
 
   async create(principal: AuthenticatedUser, input: CreateSalesOrderRequest) {
-    const productIds = input.items.map((item) => item.productId);
-    if (new Set(productIds).size !== productIds.length) {
-      throw new DomainError('Each product may appear only once in an order');
-    }
-
     return this.database.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(
         hashtext(${principal.organizationId}), hashtext(${input.idempotencyKey})
@@ -180,86 +204,49 @@ export class SalesService {
       if (existing) return { ...existing, total: Number(existing.total), idempotent: true };
 
       await lockActiveWarehouse(tx, principal.organizationId, input.warehouseId);
+      const { lines, authorizedDiscounts, snapshotPriceListId, freight, total } =
+        await buildSalesDraft(tx, principal, input);
 
-      const selectedProducts = await tx
-        .select({
-          id: products.id,
-          price: products.price,
-          minimumPrice: products.minimumPrice,
-          trackStock: products.trackStock,
-        })
-        .from(products)
-        .where(
-          and(
-            eq(products.organizationId, principal.organizationId),
-            eq(products.active, true),
-            inArray(products.id, productIds),
-          ),
+      const paymentMode = input.paymentMode ?? (input.customerId ? 'CREDIT' : 'CASH');
+      const channel = input.channel ?? 'ORDER';
+      if (paymentMode === 'CREDIT' && !input.customerId) {
+        throw domainProblem(
+          'CUSTOMER_REQUIRED',
+          'Credit sales require a customer',
+          HttpStatus.CONFLICT,
         );
-      if (selectedProducts.length !== productIds.length) {
-        throw new DomainError('One or more products were not found', HttpStatus.NOT_FOUND);
       }
-      const productById = new Map(selectedProducts.map((product) => [product.id, product]));
-
-      const lines = [];
-      const authorizedDiscounts: Array<{
-        productId: string;
-        listUnitPrice: string;
-        unitPrice: string;
-        discountPercent: string;
-      }> = [];
-      let snapshotPriceListId: string | null = input.priceListId ?? null;
-      for (const item of input.items) {
-        const resolved = await resolveUnitPrice(tx, principal.organizationId, {
-          productId: item.productId,
-          customerId: input.customerId,
-          priceListId: input.priceListId,
-        });
-        const priced = decideSaleUnitPrice({
-          canOverrideDiscount: can(principal, 'pricing.discount.override'),
-          resolvedUnitPrice: resolved.unitPrice,
-          requestedUnitPrice: item.unitPrice,
-          minimumPrice: resolved.minimumPrice,
-          maxDiscountPercent: resolved.maxDiscountPercent,
-          productId: item.productId,
-        });
-        if (priced.authorizedOverride) {
-          authorizedDiscounts.push({
-            productId: item.productId,
-            listUnitPrice: priced.listUnitPrice.toFixed(4),
-            unitPrice: priced.unitPrice.toFixed(4),
-            discountPercent: priced.discountPercent.toFixed(4),
-          });
-        }
-        if (!snapshotPriceListId && resolved.priceListId) {
-          snapshotPriceListId = resolved.priceListId;
-        }
-        const lineTotal = priced.unitPrice.mul(item.quantity);
-        lines.push({
-          productId: item.productId,
-          quantity: new Decimal(item.quantity).toFixed(4),
-          unitPrice: priced.unitPrice.toFixed(4),
-          lineTotal: lineTotal.toFixed(4),
-          trackStock: productById.get(item.productId)!.trackStock,
-        });
-      }
-      const total = lines.reduce((sum, line) => sum.plus(line.lineTotal), new Decimal(0));
-      if (total.greaterThan('999999999999999.9999')) {
-        throw new DomainError('Order total exceeds the supported monetary limit');
-      }
-
-      if (input.customerId) {
+      if (input.customerId && paymentMode === 'CREDIT') {
         await this.credit.assertOrderAllowed(tx, principal.organizationId, input.customerId, total);
+      } else if (input.customerId) {
+        await this.credit.assertCustomerActive(tx, principal.organizationId, input.customerId);
       }
 
+      const warehouse = await tx.query.warehouses.findFirst({
+        columns: { branchId: true },
+        where: and(
+          eq(warehouses.organizationId, principal.organizationId),
+          eq(warehouses.id, input.warehouseId),
+        ),
+      });
+      const number = await nextSalesNumber(tx, principal.organizationId);
       const order = (
         await tx
           .insert(salesOrders)
           .values({
             organizationId: principal.organizationId,
+            number,
             warehouseId: input.warehouseId,
+            branchId: warehouse?.branchId,
             customerId: input.customerId,
+            sellerUserId: input.sellerUserId ?? principal.userId,
             priceListId: snapshotPriceListId,
+            channel,
+            paymentMode,
+            notes: input.notes,
+            carrierName: input.carrierName,
+            freightAmount: freight.toFixed(4),
+            installmentCount: input.installmentCount ?? 1,
             idempotencyKey: input.idempotencyKey,
             total: total.toFixed(4),
             createdBy: principal.userId,
@@ -300,6 +287,10 @@ export class SalesService {
             productId: line.productId,
             quantity: line.quantity,
             unitPrice: line.unitPrice,
+            listUnitPrice: line.listUnitPrice,
+            discountAmount: line.discountAmount,
+            packageId: line.packageId,
+            packageQuantity: line.packageQuantity,
             lineTotal: line.lineTotal,
           })),
         )
@@ -339,7 +330,192 @@ export class SalesService {
     });
   }
 
-  async confirm(principal: AuthenticatedUser, orderId: string) {
+  async update(
+    principal: AuthenticatedUser,
+    orderId: string,
+    input: UpdateSalesOrderRequest,
+  ) {
+    return this.database.db.transaction(async (tx) => {
+      await tx.execute(sql`
+        select id from sales_orders
+        where organization_id = ${principal.organizationId} and id = ${orderId}
+        for update
+      `);
+      const order = await tx.query.salesOrders.findFirst({
+        where: and(
+          eq(salesOrders.organizationId, principal.organizationId),
+          eq(salesOrders.id, orderId),
+        ),
+      });
+      if (!order) throw new DomainError('Sales order not found', HttpStatus.NOT_FOUND);
+      if (order.status !== 'DRAFT') {
+        throw domainProblem(
+          'INVALID_SALES_ORDER_TRANSITION',
+          'Only draft sales orders can be edited',
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const warehouseIds = [...new Set([order.warehouseId, input.warehouseId])].sort();
+      for (const warehouseId of warehouseIds) {
+        await lockActiveWarehouse(tx, principal.organizationId, warehouseId);
+      }
+      const oldItems = await tx
+        .select({
+          productId: salesOrderItems.productId,
+          quantity: salesOrderItems.quantity,
+          trackStock: products.trackStock,
+        })
+        .from(salesOrderItems)
+        .innerJoin(
+          products,
+          and(
+            eq(products.organizationId, salesOrderItems.organizationId),
+            eq(products.id, salesOrderItems.productId),
+          ),
+        )
+        .where(
+          and(
+            eq(salesOrderItems.organizationId, principal.organizationId),
+            eq(salesOrderItems.salesOrderId, orderId),
+          ),
+        )
+        .orderBy(salesOrderItems.productId);
+      if (order.reserved) {
+        for (const item of oldItems) {
+          if (!item.trackStock) continue;
+          await releaseReservation(tx, {
+            organizationId: principal.organizationId,
+            warehouseId: order.warehouseId,
+            productId: item.productId,
+            quantity: item.quantity,
+          });
+        }
+      }
+
+      const { lines, authorizedDiscounts, snapshotPriceListId, freight, total } =
+        await buildSalesDraft(tx, principal, input);
+      const paymentMode = input.paymentMode ?? (input.customerId ? 'CREDIT' : 'CASH');
+      if (paymentMode === 'CREDIT' && !input.customerId) {
+        throw domainProblem(
+          'CUSTOMER_REQUIRED',
+          'Credit sales require a customer',
+          HttpStatus.CONFLICT,
+        );
+      }
+      if (input.customerId && paymentMode === 'CREDIT') {
+        await this.credit.assertOrderAllowed(tx, principal.organizationId, input.customerId, total);
+      } else if (input.customerId) {
+        await this.credit.assertCustomerActive(tx, principal.organizationId, input.customerId);
+      }
+      const warehouse = await tx.query.warehouses.findFirst({
+        columns: { branchId: true },
+        where: and(
+          eq(warehouses.organizationId, principal.organizationId),
+          eq(warehouses.id, input.warehouseId),
+        ),
+      });
+      const tracked = [...lines]
+        .filter((line) => line.trackStock)
+        .sort((left, right) => left.productId.localeCompare(right.productId));
+      for (const line of tracked) {
+        await reserveStock(tx, {
+          organizationId: principal.organizationId,
+          warehouseId: input.warehouseId,
+          productId: line.productId,
+          quantity: line.quantity,
+        });
+      }
+
+      await tx
+        .delete(salesOrderItems)
+        .where(
+          and(
+            eq(salesOrderItems.organizationId, principal.organizationId),
+            eq(salesOrderItems.salesOrderId, orderId),
+          ),
+        );
+      const insertedItems = await tx
+        .insert(salesOrderItems)
+        .values(
+          lines.map((line) => ({
+            organizationId: principal.organizationId,
+            salesOrderId: orderId,
+            productId: line.productId,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+            listUnitPrice: line.listUnitPrice,
+            discountAmount: line.discountAmount,
+            packageId: line.packageId,
+            packageQuantity: line.packageQuantity,
+            lineTotal: line.lineTotal,
+          })),
+        )
+        .returning();
+      const [updated] = await tx
+        .update(salesOrders)
+        .set({
+          warehouseId: input.warehouseId,
+          branchId: warehouse?.branchId,
+          customerId: input.customerId ?? null,
+          sellerUserId: input.sellerUserId ?? order.sellerUserId,
+          priceListId: snapshotPriceListId,
+          channel: input.channel ?? order.channel,
+          paymentMode,
+          notes: input.notes ?? null,
+          carrierName: input.carrierName ?? null,
+          freightAmount: freight.toFixed(4),
+          installmentCount: input.installmentCount ?? 1,
+          total: total.toFixed(4),
+          reserved: tracked.length > 0,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(salesOrders.organizationId, principal.organizationId),
+            eq(salesOrders.id, orderId),
+          ),
+        )
+        .returning();
+      await tx.insert(auditEvents).values(
+        this.audit.event({
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'sales_order.updated',
+          entityType: 'sales_order',
+          entityId: orderId,
+        }),
+      );
+      if (authorizedDiscounts.length) {
+        await tx.insert(auditEvents).values(
+          this.audit.event({
+            organizationId: principal.organizationId,
+            actorUserId: principal.userId,
+            action: 'sales_order.discount_authorized',
+            entityType: 'sales_order',
+            entityId: orderId,
+            payload: { lines: authorizedDiscounts },
+          }),
+        );
+      }
+      return {
+        ...updated!,
+        total: Number(updated!.total),
+        items: insertedItems.map((item) => ({
+          ...item,
+          quantity: Number(item.quantity),
+          unitPrice: Number(item.unitPrice),
+          lineTotal: Number(item.lineTotal),
+        })),
+      };
+    });
+  }
+
+  async confirm(
+    principal: AuthenticatedUser,
+    orderId: string,
+    input: ConfirmSalesOrderRequest = {},
+  ) {
     return this.database.db.transaction(async (tx) => {
       const locked = await tx.execute(sql`
         select id from sales_orders
@@ -356,7 +532,12 @@ export class SalesService {
         ),
       });
       if (!order) throw new DomainError('Sales order not found', HttpStatus.NOT_FOUND);
-      if (order.status === 'CONFIRMED') {
+      if (
+        order.status === 'CONFIRMED' ||
+        order.status === 'RESERVED' ||
+        order.status === 'PICKING' ||
+        order.status === 'SHIPPED'
+      ) {
         return { ...order, total: Number(order.total), idempotent: true };
       }
       if (order.status !== 'DRAFT') {
@@ -367,13 +548,15 @@ export class SalesService {
         );
       }
 
-      if (order.customerId) {
+      if (order.customerId && order.paymentMode === 'CREDIT') {
         await this.credit.assertOrderAllowed(
           tx,
           principal.organizationId,
           order.customerId,
           order.total,
         );
+      } else if (order.customerId) {
+        await this.credit.assertCustomerActive(tx, principal.organizationId, order.customerId);
       }
 
       await lockActiveWarehouse(tx, principal.organizationId, order.warehouseId);
@@ -401,23 +584,24 @@ export class SalesService {
 
       for (const item of items) {
         if (!item.trackStock) continue;
-        
-        // No fluxo WMS (reserved=true), a confirmação mantém a reserva
-        // A baixa de estoque ocorre apenas na expedição (createShipment)
-        if (order.reserved) {
-          // Pedido com reserva: não consumir agora, apenas confirmar
-          // A reserva já existe desde o create() e será consumida no ship
-          continue;
+        const counter = order.channel === 'COUNTER';
+        if (order.reserved && !counter) continue;
+        if (order.reserved && counter) {
+          await consumeReservation(tx, {
+            organizationId: principal.organizationId,
+            warehouseId: order.warehouseId,
+            productId: item.productId,
+            quantity: item.quantity,
+          });
+        } else {
+          await applyOnHandDelta(tx, {
+            organizationId: principal.organizationId,
+            warehouseId: order.warehouseId,
+            productId: item.productId,
+            delta: new Decimal(item.quantity).negated(),
+          });
         }
-        
-        // Fluxo direto sem WMS (reserved=false): baixa imediata
-        await applyOnHandDelta(tx, {
-          organizationId: principal.organizationId,
-          warehouseId: order.warehouseId,
-          productId: item.productId,
-          delta: new Decimal(item.quantity).negated(),
-        });
-        
+
         await recordMovement(tx, {
           organizationId: principal.organizationId,
           warehouseId: order.warehouseId,
@@ -431,11 +615,34 @@ export class SalesService {
         });
       }
 
+      const settlement = await recordSalePayments(
+        tx,
+        principal,
+        {
+          id: order.id,
+          warehouseId: order.warehouseId,
+          channel: order.channel,
+          paymentMode: order.paymentMode,
+          total: order.total,
+        },
+        input,
+      );
+      if (settlement.financed.greaterThan(0) && order.customerId) {
+        await createReceivables(tx, {
+          organizationId: principal.organizationId,
+          customerId: order.customerId,
+          salesOrderId: order.id,
+          amount: settlement.financed,
+          installmentCount: order.installmentCount,
+        });
+      }
+
       const confirmed = (
         await tx
           .update(salesOrders)
           .set({
             status: 'CONFIRMED',
+            changeAmount: settlement.change.toFixed(4),
             confirmedAt: new Date(),
             updatedAt: new Date(),
           })
@@ -457,9 +664,9 @@ export class SalesService {
         }),
       );
 
-      // Criar picking task automaticamente se houver reserva (fluxo WMS)
-      if (confirmed.reserved) {
+      if (confirmed.reserved && order.channel !== 'COUNTER') {
         await this.createPickingTaskForOrder(tx, principal, confirmed);
+        return { ...confirmed, status: 'PICKING' as const, total: Number(confirmed.total), idempotent: false };
       }
 
       return { ...confirmed, total: Number(confirmed.total), idempotent: false };
@@ -572,7 +779,8 @@ export class SalesService {
       if (order.status === 'CANCELED') {
         return { ...order, total: Number(order.total), idempotent: true };
       }
-      if (order.status !== 'DRAFT') {
+      const counterVoid = order.channel === 'COUNTER' && order.status === 'CONFIRMED';
+      if (order.status !== 'DRAFT' && !counterVoid) {
         throw new DomainError(
           'Only draft sales orders can be canceled',
           HttpStatus.CONFLICT,
@@ -581,7 +789,9 @@ export class SalesService {
       }
       assertPermission(principal, 'sales.cancel');
 
-      if (order.reserved) {
+      if (counterVoid) {
+        await this.voidConfirmedCounter(tx, principal, order);
+      } else if (order.reserved) {
         const items = await tx
           .select({
             productId: salesOrderItems.productId,
@@ -620,6 +830,7 @@ export class SalesService {
           .set({
             status: 'CANCELED',
             reserved: false,
+            changeAmount: '0.0000',
             canceledBy: principal.userId,
             canceledAt: new Date(),
             updatedAt: new Date(),
@@ -644,4 +855,187 @@ export class SalesService {
       return { ...canceled, total: Number(canceled.total), idempotent: false };
     });
   }
+
+  private async voidConfirmedCounter(
+    tx: AppTransaction,
+    principal: AuthenticatedUser,
+    order: typeof salesOrders.$inferSelect,
+  ) {
+    if (order.fiscalStatus === 'AUTHORIZED' || order.fiscalStatus === 'PARTIAL') {
+      throw domainProblem(
+        'FISCAL_ALREADY_AUTHORIZED',
+        'Authorized fiscal documents must be canceled before the sale',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const authorized = await tx
+      .select({ id: fiscalDocuments.id })
+      .from(fiscalDocuments)
+      .where(
+        and(
+          eq(fiscalDocuments.organizationId, principal.organizationId),
+          eq(fiscalDocuments.salesOrderId, order.id),
+          eq(fiscalDocuments.status, 'AUTHORIZED'),
+        ),
+      )
+      .limit(1);
+    if (authorized.length > 0) {
+      throw domainProblem(
+        'FISCAL_ALREADY_AUTHORIZED',
+        'Authorized fiscal documents must be canceled before the sale',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const payments = await tx
+      .select()
+      .from(salePayments)
+      .where(
+        and(
+          eq(salePayments.organizationId, principal.organizationId),
+          eq(salePayments.salesOrderId, order.id),
+        ),
+      );
+    const sessionIds = [
+      ...new Set(payments.map((payment) => payment.cashSessionId).filter((id): id is string => !!id)),
+    ];
+    for (const sessionId of sessionIds) {
+      const [session] = await tx
+        .select({ status: cashSessions.status })
+        .from(cashSessions)
+        .where(
+          and(
+            eq(cashSessions.organizationId, principal.organizationId),
+            eq(cashSessions.id, sessionId),
+          ),
+        )
+        .for('update');
+      if (!session || session.status !== 'OPEN') {
+        throw domainProblem(
+          'CASH_SESSION_CLOSED',
+          'Cash session is not open',
+          HttpStatus.CONFLICT,
+        );
+      }
+    }
+
+    for (const payment of payments) {
+      if (payment.method !== 'STORE_CREDIT' || !payment.voucherId) continue;
+      const [voucher] = await tx
+        .select()
+        .from(storeVouchers)
+        .where(
+          and(
+            eq(storeVouchers.organizationId, principal.organizationId),
+            eq(storeVouchers.id, payment.voucherId),
+          ),
+        )
+        .for('update');
+      if (!voucher) continue;
+      const balance = toDecimal(voucher.balance).plus(toDecimal(payment.amount));
+      await tx
+        .update(storeVouchers)
+        .set({
+          balance: balance.toFixed(4),
+          status: 'OPEN',
+          updatedAt: new Date(),
+        })
+        .where(eq(storeVouchers.id, voucher.id));
+    }
+
+    if (payments.length > 0) {
+      await tx
+        .delete(salePayments)
+        .where(
+          and(
+            eq(salePayments.organizationId, principal.organizationId),
+            eq(salePayments.salesOrderId, order.id),
+          ),
+        );
+    }
+
+    const titles = await tx
+      .select()
+      .from(receivables)
+      .where(
+        and(
+          eq(receivables.organizationId, principal.organizationId),
+          eq(receivables.salesOrderId, order.id),
+        ),
+      );
+    for (const title of titles) {
+      if (toDecimal(title.balance).lessThan(toDecimal(title.amount))) {
+        throw domainProblem(
+          'TITLE_SETTLED',
+          'Settled receivables must be reversed before canceling the sale',
+          HttpStatus.CONFLICT,
+        );
+      }
+    }
+    if (titles.length > 0) {
+      await tx
+        .update(receivables)
+        .set({ status: 'CANCELED', balance: '0.0000', updatedAt: new Date() })
+        .where(
+          and(
+            eq(receivables.organizationId, principal.organizationId),
+            eq(receivables.salesOrderId, order.id),
+          ),
+        );
+    }
+
+    const items = await tx
+      .select({
+        productId: salesOrderItems.productId,
+        quantity: salesOrderItems.quantity,
+        trackStock: products.trackStock,
+      })
+      .from(salesOrderItems)
+      .innerJoin(
+        products,
+        and(
+          eq(products.organizationId, salesOrderItems.organizationId),
+          eq(products.id, salesOrderItems.productId),
+        ),
+      )
+      .where(
+        and(
+          eq(salesOrderItems.organizationId, principal.organizationId),
+          eq(salesOrderItems.salesOrderId, order.id),
+        ),
+      );
+    for (const item of items) {
+      if (!item.trackStock) continue;
+      await applyOnHandDelta(tx, {
+        organizationId: principal.organizationId,
+        warehouseId: order.warehouseId,
+        productId: item.productId,
+        delta: item.quantity,
+      });
+      await recordMovement(tx, {
+        organizationId: principal.organizationId,
+        warehouseId: order.warehouseId,
+        productId: item.productId,
+        type: 'RETURN_SALE',
+        quantity: item.quantity,
+        idempotencyKey: `sales-void:${order.id}:${item.productId}`,
+        reason: `Sales order ${order.number} canceled`,
+        referenceId: order.id,
+        createdBy: principal.userId,
+      });
+    }
+  }
+}
+
+async function nextSalesNumber(tx: AppTransaction, organizationId: string): Promise<string> {
+  const rows = await tx.execute<{ last_number: number }>(sql`
+    INSERT INTO sales_order_sequences (organization_id, last_number)
+    VALUES (${organizationId}, 1)
+    ON CONFLICT (organization_id)
+    DO UPDATE SET last_number = sales_order_sequences.last_number + 1
+    RETURNING last_number
+  `);
+  const last = rows.rows[0]?.last_number;
+  if (!last) throw new DomainError('Could not allocate order number');
+  return `PV-${String(last).padStart(6, '0')}`;
 }

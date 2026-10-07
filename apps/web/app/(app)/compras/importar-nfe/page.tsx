@@ -1,6 +1,6 @@
 'use client';
 
-import { FileUp } from 'lucide-react';
+import { IconFileUpload } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -10,13 +10,16 @@ import { Button } from '@/components/ui/button';
 import { InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Select } from '@/components/ui/fields';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
-import { apiFetch, normalizeNfePreview, normalizeWarehouses } from '@/lib/api';
+import { usePermission } from '@/lib/access';
+import { apiFetch, normalizeNfePreview } from '@/lib/api';
 import { formatCurrency, formatNumber } from '@/lib/format';
+import { loadActiveWarehouses, warehouseResource } from '@/lib/screen-data';
 import type { NfePreviewView, WarehouseView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 
 export default function ImportNfePage(): React.ReactNode {
   const router = useRouter();
+  const importNfe = usePermission('purchases.nfe.import');
   const [xml, setXml] = useState('');
   const [fileName, setFileName] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -25,12 +28,8 @@ export default function ImportNfePage(): React.ReactNode {
   const [preview, setPreview] = useState<NfePreviewView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState<'preview' | 'import' | null>(null);
-  const loader = useCallback(async () => {
-    return normalizeWarehouses(await apiFetch('inventory/warehouses')).filter(
-      (warehouse) => warehouse.active,
-    );
-  }, []);
-  const { data: warehouses } = useResource(loader);
+  const loader = useCallback(() => loadActiveWarehouses(), []);
+  const { data: warehouses } = useResource(loader, warehouseResource);
 
   async function onFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -41,6 +40,7 @@ export default function ImportNfePage(): React.ReactNode {
   }
 
   async function runPreview() {
+    if (!importNfe.allowed) return;
     setWorking('preview');
     setError(null);
     try {
@@ -59,6 +59,7 @@ export default function ImportNfePage(): React.ReactNode {
   }
 
   async function runImport() {
+    if (!importNfe.allowed) return;
     setWorking('import');
     setError(null);
     try {
@@ -85,9 +86,13 @@ export default function ImportNfePage(): React.ReactNode {
     <div className="space-y-6">
       <PageHeader
         title="Importar NF-e"
-        description="Leia o XML da nota de entrada, conferir fornecedor e itens, e gerar a compra em rascunho."
+        description="Leia o XML do fornecedor e gere a compra em rascunho. O estoque só entra no recebimento."
       />
       <InventoryNav />
+      {!importNfe.allowed ? (
+        <p className="text-sm text-muted">Sua função não importa NF-e de compra.</p>
+      ) : (
+      <>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <Card className="p-5 sm:p-6">
           <h2 className="text-lg font-semibold">Arquivo da nota</h2>
@@ -141,7 +146,7 @@ export default function ImportNfePage(): React.ReactNode {
             {error ? <InlineAlert>{error}</InlineAlert> : null}
             <div className="flex flex-wrap gap-2">
               <Button onClick={runPreview} disabled={!xml || working !== null}>
-                <FileUp className="size-4" />
+                <IconFileUpload className="size-4" />
                 {working === 'preview' ? 'Lendo XML...' : 'Conferir XML'}
               </Button>
               <Button variant="secondary" asChild>
@@ -160,7 +165,7 @@ export default function ImportNfePage(): React.ReactNode {
         </Card>
       </div>
 
-      {working === 'preview' ? <LoadingState label="Interpretando XML..." /> : null}
+      {working === 'preview' ? <LoadingState label="Interpretando XML..." compact /> : null}
 
       {preview ? (
         <Card>
@@ -246,6 +251,8 @@ export default function ImportNfePage(): React.ReactNode {
           </div>
         </Card>
       ) : null}
+      </>
+      )}
     </div>
   );
 }

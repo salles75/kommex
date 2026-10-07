@@ -14,6 +14,8 @@ import {
   pickingTasks,
   products,
   purchaseOrders,
+  salesOrderItems,
+  salesOrders,
   stockBalances,
   users,
   warehouses,
@@ -24,6 +26,8 @@ describe('Kommex API integration', () => {
   let app: NestFastifyApplication;
   let warehouseA: string;
   let warehouseB: string;
+  let organizationA: string;
+  let branchA: string;
 
   beforeAll(async () => {
     const externalDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -50,6 +54,7 @@ describe('Kommex API integration', () => {
         { name: 'Tenant B', slug: 'tenant-b' },
       ])
       .returning();
+    organizationA = orgA!.id;
     const [userA, userB, memberA] = await db
       .insert(users)
       .values([
@@ -63,24 +68,25 @@ describe('Kommex API integration', () => {
       { organizationId: orgB!.id, userId: userB!.id, role: 'OWNER' },
       { organizationId: orgA!.id, userId: memberA!.id, role: 'MEMBER' },
     ]);
-    const [branchA] = await db
+    const [mainBranch] = await db
       .insert(branches)
       .values({
         organizationId: orgA!.id,
         name: 'Main',
       })
       .returning();
+    branchA = mainBranch!.id;
     const [warehouse, secondary] = await db
       .insert(warehouses)
       .values([
         {
           organizationId: orgA!.id,
-          branchId: branchA!.id,
+          branchId: branchA,
           name: 'Main Warehouse',
         },
         {
           organizationId: orgA!.id,
-          branchId: branchA!.id,
+          branchId: branchA,
           name: 'Secondary Warehouse',
         },
       ])
@@ -149,6 +155,131 @@ describe('Kommex API integration', () => {
     ).toEqual([]);
   });
 
+  it('creates and updates warehouses with permission, tenant and deactivation guards', async () => {
+    const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+    const tokenB = (await login('b@example.com', 'tenant-b')).json().accessToken as string;
+    const memberToken = (await login('member-a@example.com', 'tenant-a')).json()
+      .accessToken as string;
+
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/inventory/warehouses',
+          headers: { authorization: `Bearer ${memberToken}` },
+          payload: { branchId: branchA, name: 'Restricted Warehouse' },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/inventory/warehouses',
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { branchId: branchA, name: 'Operations Warehouse' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({
+      branchId: branchA,
+      branchName: 'Main',
+      name: 'Operations Warehouse',
+      active: true,
+    });
+    const warehouseId = created.json().id as string;
+
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/inventory/warehouses',
+          headers: { authorization: `Bearer ${tokenA}` },
+          payload: { branchId: branchA, name: 'operations warehouse' },
+        })
+      ).statusCode,
+    ).toBe(409);
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/v1/inventory/warehouses/${warehouseId}`,
+          headers: { authorization: `Bearer ${tokenB}` },
+          payload: { name: 'Cross tenant' },
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    const renamed = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/inventory/warehouses/${warehouseId}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { name: 'Overflow Warehouse' },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({ name: 'Overflow Warehouse', active: true });
+
+    const product = await app.inject({
+      method: 'POST',
+      url: '/api/v1/products',
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { sku: 'WAREHOUSE-GUARD-1', name: 'Warehouse guard product', price: 5 },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/inventory/movements',
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        warehouseId,
+        productId: product.json().id,
+        type: 'RECEIPT',
+        quantity: 1,
+        idempotencyKey: 'warehouse-guard-stock-0001',
+        reason: 'Deactivation guard',
+      },
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/v1/inventory/warehouses/${warehouseId}`,
+          headers: { authorization: `Bearer ${tokenA}` },
+          payload: { active: false },
+        })
+      ).statusCode,
+    ).toBe(409);
+  });
+
+  it('updates organization membership state and commission without disabling the global user', async () => {
+    const token = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/v1/users',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const member = list
+      .json()
+      .find((user: { email: string }) => user.email === 'member-a@example.com') as {
+      id: string;
+    };
+    const updated = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/users/${member.id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { active: false, commissionPercent: 4.5 },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({ active: false, commissionPercent: '4.50' });
+    expect((await login('member-a@example.com', 'tenant-a')).statusCode).toBe(401);
+
+    const reactivated = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/users/${member.id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { active: true },
+    });
+    expect(reactivated.json()).toMatchObject({ active: true, commissionPercent: '4.50' });
+    expect((await login('member-a@example.com', 'tenant-a')).statusCode).toBe(201);
+  });
+
   it('isolates customer data by JWT organization', async () => {
     const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
     const tokenB = (await login('b@example.com', 'tenant-b')).json().accessToken as string;
@@ -182,7 +313,7 @@ describe('Kommex API integration', () => {
         kind: 'COMPANY',
         name: 'Kommex Customer',
         tradeName: '',
-        document: '11222333000181',
+        document: '11.222.333/0001-81',
         stateRegistration: 'ISENTO',
         taxPayerType: 'EXEMPT',
         email: 'finance@example.com',
@@ -218,6 +349,13 @@ describe('Kommex API integration', () => {
     });
     expect(detail.statusCode).toBe(200);
     expect(detail.json().document).toBe('11222333000181');
+    const duplicateDocument = await app.inject({
+      method: 'POST',
+      url: '/api/v1/customers',
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { name: 'Duplicate canonical document', document: '11222333000181' },
+    });
+    expect(duplicateDocument.statusCode).toBe(409);
 
     const updated = await app.inject({
       method: 'PATCH',
@@ -461,7 +599,7 @@ describe('Kommex API integration', () => {
         kind: 'COMPANY',
         name: 'Kommex Supplier',
         tradeName: '',
-        document: '99888777000166',
+        document: '99.888.777/0001-00',
         stateRegistration: '123456',
         municipalRegistration: '654321',
         taxPayerType: 'CONTRIBUTOR',
@@ -495,7 +633,7 @@ describe('Kommex API integration', () => {
       headers: { authorization: `Bearer ${tokenA}` },
     });
     expect(detail.statusCode).toBe(200);
-    expect(detail.json().document).toBe('99888777000166');
+    expect(detail.json().document).toBe('99888777000100');
 
     const updated = await app.inject({
       method: 'PATCH',
@@ -552,10 +690,324 @@ describe('Kommex API integration', () => {
           method: 'PATCH',
           url: `/api/v1/suppliers/${memberSupplier.json().id}`,
           headers: { authorization: `Bearer ${memberToken}` },
-          payload: { document: '11122233000144' },
+          payload: { document: '11.122.233/0001-83' },
         })
       ).statusCode,
     ).toBe(403);
+  });
+
+  it('lists, details and posts a multi-item inventory count with tenant isolation', async () => {
+    const token = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+    const tenantBToken = (await login('b@example.com', 'tenant-b')).json().accessToken as string;
+    const productIds: string[] = [];
+    for (const [sku, name] of [
+      ['COUNT-MULTI-1', 'Count first product'],
+      ['COUNT-MULTI-2', 'Count second product'],
+    ]) {
+      const product = await app.inject({
+        method: 'POST',
+        url: '/api/v1/products',
+        headers: { authorization: `Bearer ${token}` },
+        payload: { sku, name, price: 10 },
+      });
+      productIds.push(product.json().id as string);
+    }
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/inventory/counts',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        warehouseId: warehouseA,
+        idempotencyKey: 'multi-item-count-0001',
+        items: [
+          { productId: productIds[0], countedQuantity: 3 },
+          { productId: productIds[1], countedQuantity: 7.5 },
+        ],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const countId = created.json().id as string;
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/v1/inventory/counts',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(list.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: countId, status: 'DRAFT', itemCount: 2 }),
+      ]),
+    );
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/api/v1/inventory/counts/${countId}`,
+          headers: { authorization: `Bearer ${tenantBToken}` },
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/v1/inventory/counts/${countId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(detail.json()).toMatchObject({
+      id: countId,
+      itemCount: 2,
+      items: expect.arrayContaining([
+        expect.objectContaining({ productId: productIds[0], countedQuantity: 3 }),
+        expect.objectContaining({ productId: productIds[1], countedQuantity: 7.5 }),
+      ]),
+    });
+
+    const posted = await app.inject({
+      method: 'POST',
+      url: `/api/v1/inventory/counts/${countId}/post`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(posted.statusCode).toBe(200);
+    expect(posted.json()).toMatchObject({ status: 'POSTED', idempotent: false });
+    const reposted = await app.inject({
+      method: 'POST',
+      url: `/api/v1/inventory/counts/${countId}/post`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(reposted.json()).toMatchObject({ status: 'POSTED', idempotent: true });
+  });
+
+  it('atomically edits sales drafts, swaps reservations and rolls back failed replacements', async () => {
+    const token = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+    const tenantBToken = (await login('b@example.com', 'tenant-b')).json().accessToken as string;
+    const productIds: string[] = [];
+    for (const [sku, name] of [
+      ['SALE-EDIT-1', 'Sale edit first'],
+      ['SALE-EDIT-2', 'Sale edit second'],
+    ]) {
+      const product = await app.inject({
+        method: 'POST',
+        url: '/api/v1/products',
+        headers: { authorization: `Bearer ${token}` },
+        payload: { sku, name, price: 12 },
+      });
+      productIds.push(product.json().id as string);
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/inventory/movements',
+        headers: { authorization: `Bearer ${token}` },
+        payload: {
+          warehouseId: warehouseA,
+          productId: product.json().id,
+          type: 'RECEIPT',
+          quantity: 10,
+          idempotencyKey: `sale-edit-stock-${productIds.length}`,
+          reason: 'Draft edit stock',
+        },
+      });
+    }
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/sales/orders',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        warehouseId: warehouseA,
+        idempotencyKey: 'sale-edit-draft-0001',
+        items: [{ productId: productIds[0], quantity: 3 }],
+      },
+    });
+    const orderId = created.json().id as string;
+    const updated = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/sales/orders/${orderId}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        warehouseId: warehouseA,
+        items: [{ productId: productIds[1], quantity: 4 }],
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({
+      id: orderId,
+      status: 'DRAFT',
+      items: [expect.objectContaining({ productId: productIds[1], quantity: 4 })],
+    });
+
+    const stock = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/v1/inventory/stock',
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json() as Array<{ productId: string; reservedQuantity: number }>;
+    expect(stock.find((row) => row.productId === productIds[0])?.reservedQuantity).toBe(0);
+    expect(stock.find((row) => row.productId === productIds[1])?.reservedQuantity).toBe(4);
+
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/v1/sales/orders/${orderId}`,
+          headers: { authorization: `Bearer ${tenantBToken}` },
+          payload: {
+            warehouseId: warehouseA,
+            items: [{ productId: productIds[1], quantity: 1 }],
+          },
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/v1/sales/orders/${orderId}`,
+          headers: { authorization: `Bearer ${token}` },
+          payload: {
+            warehouseId: warehouseA,
+            items: [{ productId: productIds[1], quantity: 100 }],
+          },
+        })
+      ).statusCode,
+    ).toBe(409);
+    const afterFailure = await app.inject({
+      method: 'GET',
+      url: `/api/v1/sales/orders/${orderId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(afterFailure.json().items).toEqual([
+      expect.objectContaining({ productId: productIds[1], quantity: 4 }),
+    ]);
+
+    const concurrentUpdates = await Promise.all(
+      [5, 6].map((quantity) =>
+        app.inject({
+          method: 'PATCH',
+          url: `/api/v1/sales/orders/${orderId}`,
+          headers: { authorization: `Bearer ${token}` },
+          payload: {
+            warehouseId: warehouseA,
+            items: [{ productId: productIds[1], quantity }],
+          },
+        }),
+      ),
+    );
+    expect(concurrentUpdates.map((response) => response.statusCode)).toEqual([200, 200]);
+    const afterConcurrency = await app.inject({
+      method: 'GET',
+      url: `/api/v1/sales/orders/${orderId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const finalQuantity = afterConcurrency.json().items[0].quantity as number;
+    expect([5, 6]).toContain(finalQuantity);
+    const stockAfterConcurrency = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/v1/inventory/stock',
+        headers: { authorization: `Bearer ${token}` },
+      })
+    )
+      .json()
+      .find((row: { productId: string }) => row.productId === productIds[1]);
+    expect(stockAfterConcurrency.reservedQuantity).toBe(finalQuantity);
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/sales/orders/${orderId}/confirm`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/v1/sales/orders/${orderId}`,
+          headers: { authorization: `Bearer ${token}` },
+          payload: {
+            warehouseId: warehouseA,
+            items: [{ productId: productIds[1], quantity: 2 }],
+          },
+        })
+      ).statusCode,
+    ).toBe(409);
+  });
+
+  it('edits purchase drafts and rejects cross-tenant or non-draft changes', async () => {
+    const token = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+    const tenantBToken = (await login('b@example.com', 'tenant-b')).json().accessToken as string;
+    const supplier = await app.inject({
+      method: 'POST',
+      url: '/api/v1/suppliers',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: 'Editable purchase supplier' },
+    });
+    const product = await app.inject({
+      method: 'POST',
+      url: '/api/v1/products',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { sku: 'PURCHASE-EDIT-1', name: 'Editable purchase product', price: 20 },
+    });
+    const order = await app.inject({
+      method: 'POST',
+      url: '/api/v1/purchases/orders',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        supplierId: supplier.json().id,
+        warehouseId: warehouseA,
+        idempotencyKey: 'purchase-edit-draft-0001',
+        items: [{ productId: product.json().id, quantity: 2, unitCost: 5 }],
+      },
+    });
+    const orderId = order.json().id as string;
+    const payload = {
+      supplierId: supplier.json().id,
+      warehouseId: warehouseA,
+      notes: 'Updated draft',
+      items: [{ productId: product.json().id, quantity: 3, unitCost: 7.5 }],
+    };
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/v1/purchases/orders/${orderId}`,
+          headers: { authorization: `Bearer ${tenantBToken}` },
+          payload,
+        })
+      ).statusCode,
+    ).toBe(404);
+    const updated = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/purchases/orders/${orderId}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload,
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({
+      id: orderId,
+      status: 'DRAFT',
+      notes: 'Updated draft',
+      total: 22.5,
+      items: [expect.objectContaining({ quantity: 3, unitCost: 7.5, lineTotal: 22.5 })],
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/purchases/orders/${orderId}/approve`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/v1/purchases/orders/${orderId}`,
+          headers: { authorization: `Bearer ${token}` },
+          payload,
+        })
+      ).statusCode,
+    ).toBe(409);
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/purchases/orders/${orderId}/cancel`,
+      headers: { authorization: `Bearer ${token}` },
+    });
   });
 
   it('handles purchase lifecycle and concurrent receipt atomically', async () => {
@@ -619,7 +1071,7 @@ describe('Kommex API integration', () => {
       supplierName: 'Purchase Supplier',
       warehouseName: 'Main Warehouse',
       status: 'DRAFT',
-      total: 60.9375,
+      total: 60.94,
       idempotent: false,
       items: [
         {
@@ -628,7 +1080,7 @@ describe('Kommex API integration', () => {
           sku: 'PURCHASE-PRODUCT',
           quantity: 7.5,
           unitCost: 8.125,
-          lineTotal: 60.9375,
+          lineTotal: 60.94,
         },
       ],
     });
@@ -672,14 +1124,16 @@ describe('Kommex API integration', () => {
       url: '/api/v1/purchases/orders',
       headers: { authorization: `Bearer ${token}` },
     });
-    expect(list.json()).toEqual([
-      expect.objectContaining({
-        id: orderId,
-        supplierName: 'Purchase Supplier',
-        warehouseName: 'Main Warehouse',
-        items: [expect.objectContaining({ productName: 'Purchased Product' })],
-      }),
-    ]);
+    expect(list.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: orderId,
+          supplierName: 'Purchase Supplier',
+          warehouseName: 'Main Warehouse',
+          items: [expect.objectContaining({ productName: 'Purchased Product' })],
+        }),
+      ]),
+    );
 
     expect(
       (
@@ -918,7 +1372,7 @@ describe('Kommex API integration', () => {
     ).json();
     expect(
       stock.find((balance: { productId: string }) => balance.productId === productId).quantity,
-    ).toBe(7);
+    ).toBe(10);
   });
 
   it('applies price lists, reservations, transfers and returns atomically', async () => {
@@ -1097,7 +1551,7 @@ describe('Kommex API integration', () => {
       url: `/api/v1/sales/orders/${firstDraft.json().id}/confirm`,
       headers: { authorization: `Bearer ${token}` },
     });
-    expect(confirmed.json()).toMatchObject({ status: 'CONFIRMED', idempotent: false });
+    expect(confirmed.json()).toMatchObject({ status: 'PICKING', idempotent: false });
 
     // Novo comportamento WMS: confirmação mantém reserva, não consome estoque
     // Estoque só é consumido na expedição (createShipment)
@@ -1158,7 +1612,7 @@ describe('Kommex API integration', () => {
       stockAfterTransfer.find(
         (row) => row.productId === productId && row.warehouseId === warehouseA,
       )?.quantity,
-    ).toBe(2);
+    ).toBe(9);
     expect(
       stockAfterTransfer.find(
         (row) => row.productId === productId && row.warehouseId === warehouseB,
@@ -1208,7 +1662,7 @@ describe('Kommex API integration', () => {
           (row: { productId: string; warehouseId: string }) =>
             row.productId === productId && row.warehouseId === warehouseA,
         ).quantity,
-    ).toBe(4);
+    ).toBe(9);
 
     const supplier = await app.inject({
       method: 'POST',
@@ -1270,7 +1724,7 @@ describe('Kommex API integration', () => {
           (row: { productId: string; warehouseId: string }) =>
             row.productId === productId && row.warehouseId === warehouseA,
         ).quantity,
-    ).toBe(5);
+    ).toBe(10);
 
     const dashboard = await app.inject({
       method: 'GET',
@@ -1840,6 +2294,159 @@ describe('Kommex API integration', () => {
     );
   });
 
+  it('persists an explicit fiscal tax snapshot without changing the sale total', async () => {
+    const token = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+    const db = app.get(DatabaseService).db;
+    const [owner] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, 'a@example.com'));
+    await db
+      .update(organizations)
+      .set({ document: '11222333000181' })
+      .where(eq(organizations.id, organizationA));
+    await db
+      .update(branches)
+      .set({ state: 'SP', city: 'São Paulo' })
+      .where(eq(branches.id, branchA));
+    const [product] = await db
+      .insert(products)
+      .values({
+        organizationId: organizationA,
+        sku: 'FISCAL-SNAPSHOT',
+        name: 'Fiscal snapshot product',
+        price: '19.9950',
+        ncm: '12345678',
+        cfopInternal: '5102',
+        icmsCst: '00',
+        pisCst: '01',
+        cofinsCst: '01',
+        icmsRate: '18.0000',
+        pisRate: '1.6500',
+        cofinsRate: '7.6000',
+      })
+      .returning();
+    const [order] = await db
+      .insert(salesOrders)
+      .values({
+        organizationId: organizationA,
+        number: 'SO-FISCAL-SNAPSHOT',
+        warehouseId: warehouseA,
+        branchId: branchA,
+        status: 'CONFIRMED',
+        idempotencyKey: 'fiscal-snapshot-order',
+        total: '59.9900',
+        createdBy: owner!.id,
+        confirmedAt: new Date(),
+      })
+      .returning();
+    await db.insert(salesOrderItems).values({
+      organizationId: organizationA,
+      salesOrderId: order!.id,
+      productId: product!.id,
+      quantity: '3.0000',
+      unitPrice: '19.9950',
+      listUnitPrice: '19.9950',
+      lineTotal: '59.9900',
+    });
+
+    const issued = await app.inject({
+      method: 'POST',
+      url: '/api/v1/fiscal/documents',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        salesOrderId: order!.id,
+        kind: 'NFCE',
+        idempotencyKey: 'fiscal-snapshot-document',
+      },
+    });
+
+    expect(issued.statusCode).toBe(201);
+    expect(issued.json()).toMatchObject({
+      taxBaseTotal: '59.99',
+      icmsTotal: '10.80',
+      pisTotal: '0.99',
+      cofinsTotal: '4.56',
+    });
+    const persisted = await db.execute<{
+      line_total: string;
+      tax_base: string;
+      icms_amount: string;
+    }>(sql`
+      select line_total, tax_base, icms_amount
+      from fiscal_document_items
+      where fiscal_document_id = ${issued.json().id}
+    `);
+    expect(persisted.rows[0]).toMatchObject({
+      line_total: '59.99',
+      tax_base: '59.99',
+      icms_amount: '10.80',
+    });
+    const [unchangedOrder] = await db
+      .select({ total: salesOrders.total })
+      .from(salesOrders)
+      .where(eq(salesOrders.id, order!.id));
+    expect(unchangedOrder?.total).toBe('59.9900');
+  });
+
+  it('resolves package quantity breaks and stacked discounts in the API preview', async () => {
+    const token = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+    const productResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/products',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: 'Package priced product', sku: 'PACKAGE-PRICE', price: 10 },
+    });
+    expect(productResponse.statusCode).toBe(201);
+    const productId = productResponse.json().id as string;
+    const listResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pricing/lists',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        name: 'Package price list',
+        code: 'PACKAGE-PRICE-LIST',
+        maxDiscountPercent: 20,
+        items: [{ productId, price: 10 }],
+      },
+    });
+    expect(listResponse.statusCode).toBe(201);
+    const priceListId = listResponse.json().id as string;
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: `/api/v1/pricing/lists/${priceListId}/breaks`,
+          headers: { authorization: `Bearer ${token}` },
+          payload: { productId, minQuantity: 10, price: 8 },
+        })
+      ).statusCode,
+    ).toBe(201);
+    const packageResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/product-packages',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { productId, name: 'Caixa com 4', factor: 4 },
+    });
+    expect(packageResponse.statusCode).toBe(201);
+
+    const resolved = await app.inject({
+      method: 'GET',
+      url:
+        `/api/v1/pricing/resolve?productId=${productId}` +
+        `&priceListId=${priceListId}&quantity=3&packageId=${packageResponse.json()[0].id}` +
+        '&itemDiscountPercent=5&orderDiscountPercent=5',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(resolved.statusCode).toBe(200);
+    expect(resolved.json()).toMatchObject({
+      listUnitPrice: 8,
+      unitPrice: 7.22,
+      discountPercent: 9.75,
+      limited: false,
+    });
+  });
+
   describe('WMS operations', () => {
     it('creates picking task, scans items, completes, and ships', async () => {
       const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
@@ -1848,12 +2455,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: 'WMS-TEST-001',
           barcode: '7891234567890',
           name: 'Test Product for WMS',
@@ -1877,7 +2479,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -1890,7 +2492,7 @@ describe('Kommex API integration', () => {
 
       const confirmResponse = await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
       expect(confirmResponse.statusCode).toBe(200);
@@ -1938,6 +2540,23 @@ describe('Kommex API integration', () => {
       });
       expect(completeResponse.statusCode).toBe(200);
 
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: '7891234567890',
+          quantity: 10,
+        },
+      });
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
       const shipmentResponse = await app.inject({
         method: 'POST',
         url: '/api/v1/wms/shipments',
@@ -1956,7 +2575,7 @@ describe('Kommex API integration', () => {
 
       const orderDetailResponse = await app.inject({
         method: 'GET',
-        url: `/api/v1/sales/${order.id}`,
+        url: `/api/v1/sales/orders/${order.id}`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
       const updatedOrder = orderDetailResponse.json();
@@ -1980,12 +2599,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: 'WMS-RESERVE-001',
           barcode: '7891234567899',
           name: 'Reserve Test Product',
@@ -2009,7 +2623,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2032,7 +2646,7 @@ describe('Kommex API integration', () => {
 
       const confirmResponse = await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
       expect(confirmResponse.statusCode).toBe(200);
@@ -2084,6 +2698,23 @@ describe('Kommex API integration', () => {
         payload: {},
       });
 
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: '7891234567899',
+          quantity: 15,
+        },
+      });
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
       // Criar expedição: aqui o estoque é consumido
       const shipmentResponse = await app.inject({
         method: 'POST',
@@ -2116,12 +2747,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: 'WMS-TEST-002',
           barcode: '7891234567891',
           name: 'Test Product 2',
@@ -2145,7 +2771,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2157,7 +2783,7 @@ describe('Kommex API integration', () => {
 
       await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
 
@@ -2219,12 +2845,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: `WMS-AUTO-${Date.now()}`,
           barcode: `789${Date.now()}`,
           name: 'Auto Task Product',
@@ -2248,7 +2869,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2269,7 +2890,7 @@ describe('Kommex API integration', () => {
 
       const confirmResponse = await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
       expect(confirmResponse.statusCode).toBe(200);
@@ -2293,7 +2914,7 @@ describe('Kommex API integration', () => {
 
       const secondConfirmResponse = await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
       expect(secondConfirmResponse.statusCode).toBe(200);
@@ -2319,12 +2940,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: `WMS-IDEM-${Date.now()}`,
           barcode: `788${Date.now()}`,
           name: 'Idempotent Ship Product',
@@ -2348,7 +2964,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2360,7 +2976,7 @@ describe('Kommex API integration', () => {
 
       await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
 
@@ -2394,6 +3010,23 @@ describe('Kommex API integration', () => {
       await app.inject({
         method: 'POST',
         url: `/api/v1/wms/picking-tasks/${task.id}/complete`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {},
+      });
+
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/scan-check`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: {
+          productId: product!.id,
+          scannedCode: product!.sku,
+          quantity: 25,
+        },
+      });
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/wms/picking-tasks/${task.id}/complete-check`,
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {},
       });
@@ -2449,12 +3082,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: `WMS-NOPICK-${Date.now()}`,
           barcode: `777${Date.now()}`,
           name: 'No Pick Test Product',
@@ -2478,7 +3106,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2490,7 +3118,7 @@ describe('Kommex API integration', () => {
 
       await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
 
@@ -2528,12 +3156,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: `WMS-NOSHIP-${Date.now()}`,
           barcode: `766${Date.now()}`,
           name: 'No Ship Test Product',
@@ -2557,7 +3180,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2569,7 +3192,7 @@ describe('Kommex API integration', () => {
 
       await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
 
@@ -2618,12 +3241,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: `WMS-CONF-${Date.now()}`,
           barcode: `789CONF${Date.now()}`,
           name: 'Conference Test Product',
@@ -2647,7 +3265,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2659,7 +3277,7 @@ describe('Kommex API integration', () => {
 
       await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
 
@@ -2754,12 +3372,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: `WMS-EXCESS-${Date.now()}`,
           barcode: `789EXCESS${Date.now()}`,
           name: 'Excess Conference Product',
@@ -2783,7 +3396,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2795,7 +3408,7 @@ describe('Kommex API integration', () => {
 
       await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
 
@@ -2858,12 +3471,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: `WMS-SHORT-${Date.now()}`,
           barcode: `789SHORT${Date.now()}`,
           name: 'Shortage Conference Product',
@@ -2887,7 +3495,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -2899,7 +3507,7 @@ describe('Kommex API integration', () => {
 
       await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
 
@@ -2970,12 +3578,7 @@ describe('Kommex API integration', () => {
       const [product] = await db
         .insert(products)
         .values({
-          organizationId: (
-            await db.query.users.findFirst({
-              columns: { id: true },
-              where: eq(users.email, 'a@example.com'),
-            })
-          )!.id,
+          organizationId: organizationA,
           sku: `WMS-CEXCESS-${Date.now()}`,
           barcode: `789CEXCESS${Date.now()}`,
           name: 'Complete Check Excess Product',
@@ -2999,7 +3602,7 @@ describe('Kommex API integration', () => {
 
       const orderResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/sales',
+        url: '/api/v1/sales/orders',
         headers: { authorization: `Bearer ${tokenA}` },
         payload: {
           warehouseId: warehouseA,
@@ -3011,7 +3614,7 @@ describe('Kommex API integration', () => {
 
       await app.inject({
         method: 'POST',
-        url: `/api/v1/sales/${order.id}/confirm`,
+        url: `/api/v1/sales/orders/${order.id}/confirm`,
         headers: { authorization: `Bearer ${tokenA}` },
       });
 

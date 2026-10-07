@@ -4,7 +4,7 @@ export const uuidSchema = z.string().uuid();
 export const idempotencyKeySchema = z.string().trim().min(8).max(120);
 export const decimalInputSchema = z.number().finite().max(999_999_999_999_999);
 
-export const roleSchema = z.enum(['OWNER', 'ADMIN', 'MEMBER']);
+export const roleSchema = z.enum(['OWNER', 'ADMIN', 'MEMBER', 'CASHIER', 'SELLER']);
 export type Role = z.infer<typeof roleSchema>;
 
 export const timestampSchema = z.string().datetime();
@@ -16,6 +16,63 @@ export const optionalNullableString = (schema: z.ZodString) =>
   );
 
 export const optionalNullableDecimalSchema = decimalInputSchema.nonnegative().nullable().optional();
+
+export function digitsOnly(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+export function isValidCpf(value: string): boolean {
+  const digits = digitsOnly(value);
+  if (digits.length !== 11 || /^(\d)\1+$/.test(digits)) return false;
+  const check = (length: number): number => {
+    let sum = 0;
+    for (let index = 0; index < length; index += 1) {
+      sum += Number(digits[index]) * (length + 1 - index);
+    }
+    const remainder = (sum * 10) % 11;
+    return remainder === 10 ? 0 : remainder;
+  };
+  return check(9) === Number(digits[9]) && check(10) === Number(digits[10]);
+}
+
+export function isValidCnpj(value: string): boolean {
+  const digits = digitsOnly(value);
+  if (digits.length !== 14 || /^(\d)\1+$/.test(digits)) return false;
+  const digit = (length: 12 | 13): number => {
+    const weights =
+      length === 12
+        ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+        : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const sum = weights.reduce((total, weight, index) => total + Number(digits[index]) * weight, 0);
+    const remainder = sum % 11;
+    return remainder < 2 ? 0 : 11 - remainder;
+  };
+  return digit(12) === Number(digits[12]) && digit(13) === Number(digits[13]);
+}
+
+export function isValidBrazilianDocument(value: string): boolean {
+  const digits = digitsOnly(value);
+  return digits.length === 11 ? isValidCpf(digits) : isValidCnpj(digits);
+}
+
+export const brazilianDocumentSchema = z.preprocess(
+  (value) => (typeof value === 'string' ? digitsOnly(value) : value),
+  z.string().refine(isValidBrazilianDocument, 'Invalid CPF or CNPJ'),
+);
+
+export const optionalBrazilianDocumentSchema = z.preprocess((value) => {
+  if (value == null) return value;
+  if (typeof value !== 'string') return value;
+  const digits = digitsOnly(value);
+  return digits || null;
+}, z.string().refine(isValidBrazilianDocument, 'Invalid CPF or CNPJ').nullable().optional());
+
+export const optionalCnpjSchema = z.preprocess((value) => {
+  if (value == null) return value;
+  if (typeof value !== 'string') return value;
+  const digits = digitsOnly(value);
+  return digits || null;
+}, z.string().refine(isValidCnpj, 'Invalid CNPJ').nullable().optional());
 
 export const isoDateSchema = z
   .string()

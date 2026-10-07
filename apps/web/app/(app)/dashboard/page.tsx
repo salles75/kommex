@@ -1,93 +1,117 @@
 'use client';
 
 import {
-  ArrowLeftRight,
-  Boxes,
-  Package,
-  ScrollText,
-  ShoppingBasket,
-  ShoppingCart,
-  Truck,
-  Undo2,
-  Users,
-  WalletCards,
-} from 'lucide-react';
+  IconArrowsLeftRight,
+  IconBoxMultiple,
+  IconPackage,
+  IconNotes,
+  IconBasket,
+  IconShoppingCart,
+  IconTruck,
+  IconArrowBackUp,
+  IconUsers,
+  IconCreditCard,
+  IconBuildingStore,
+} from '@tabler/icons-react';
 import Link from 'next/link';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
-import { Button } from '@/components/ui/button';
 import { ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Card, PageHeader } from '@/components/ui/page';
-import { ApiError, apiFetch, normalizeAuditEvents, normalizeDashboard } from '@/lib/api';
+import { usePermission } from '@/lib/access';
+import { Card } from '@/components/ui/page';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
+import { loadSession } from '@/lib/session';
+import {
+  dashboardAuditResource,
+  dashboardResource,
+  loadDashboard,
+  loadRecentAudit,
+} from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 
 export default function DashboardPage(): React.ReactNode {
-  const loader = useCallback(async () => normalizeDashboard(await apiFetch('dashboard')), []);
-  const { data, error, loading, reload } = useResource(loader);
-  const auditLoader = useCallback(async () => {
-    try {
-      return normalizeAuditEvents(await apiFetch('audit/events?limit=5'));
-    } catch (caught) {
-      if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
-        return null;
-      }
-      throw caught;
-    }
+  const loader = useCallback(() => loadDashboard(), []);
+  const { data, error, loading, reload } = useResource(loader, dashboardResource);
+  const auditAccess = usePermission('audit.read');
+  const auditLoader = useCallback(() => {
+    if (!auditAccess.allowed) return Promise.resolve(null);
+    return loadRecentAudit();
+  }, [auditAccess.allowed]);
+  const audit = useResource(
+    auditLoader,
+    auditAccess.allowed ? dashboardAuditResource : undefined,
+  );
+  const [firstName, setFirstName] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void loadSession()
+      .then((session) => {
+        const name = session?.name?.trim().split(/\s+/)[0];
+        if (active && name) setFirstName(name);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
-  const audit = useResource(auditLoader);
 
   return (
-    <div className="space-y-3">
-      <PageHeader
-        title="Dashboard"
-        actions={
-          <Button asChild>
-            <Link href="/vendas/nova">
-              <ShoppingCart className="size-4" />
-              Nova venda
+    <div className="space-y-6">
+      <section className="overflow-hidden rounded-3xl bg-[#0c3f48] px-6 py-7 text-white sm:px-8">
+        <p className="text-sm text-white/70">{firstName ? `Olá, ${firstName}.` : 'Olá.'}</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-[-0.04em]">Em que vamos trabalhar hoje?</h1>
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          {modules.map((module) => (
+            <Link
+              key={module.href}
+              href={module.href}
+              className={`flex min-h-28 flex-col justify-between rounded-2xl p-4 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25)] transition hover:-translate-y-0.5 ${module.tone}`}
+            >
+              <module.icon className="size-6" stroke={1.75} aria-hidden="true" />
+              <span className="text-sm font-semibold leading-tight">{module.label}</span>
             </Link>
-          </Button>
-        }
-      />
+          ))}
+        </div>
+      </section>
 
       {loading ? <LoadingState label="Carregando indicadores..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {data ? (
         <>
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-            <Metric label="Clientes" value={formatNumber(data.customers)} icon={Users} />
-            <Metric label="Produtos" value={formatNumber(data.products)} icon={Package} />
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <Metric label="Clientes" value={formatNumber(data.customers)} icon={IconUsers} />
+            <Metric label="Produtos" value={formatNumber(data.products)} icon={IconPackage} />
             <Metric
               label="Receita confirmada"
               value={formatCurrency(data.revenue)}
-              icon={WalletCards}
+              icon={IconCreditCard}
             />
             <Metric
               label="Pedidos confirmados"
               value={formatNumber(data.orders)}
-              icon={ShoppingCart}
+              icon={IconShoppingCart}
             />
             <Metric
               label="Quantidade em estoque"
               value={formatNumber(data.stockQuantity)}
-              icon={Boxes}
+              icon={IconBoxMultiple}
             />
             {data.suppliers !== undefined ? (
-              <Metric label="Fornecedores" value={formatNumber(data.suppliers)} icon={Truck} />
+              <Metric label="Fornecedores" value={formatNumber(data.suppliers)} icon={IconTruck} />
             ) : null}
             {data.openPurchaseOrders !== undefined ? (
               <Metric
                 label="Compras em aberto"
                 value={formatNumber(data.openPurchaseOrders)}
-                icon={ShoppingBasket}
+                icon={IconBasket}
               />
             ) : null}
             {data.reservedStockQuantity !== undefined ? (
               <Metric
                 label="Estoque reservado"
                 value={formatNumber(data.reservedStockQuantity)}
-                icon={Boxes}
+                icon={IconBoxMultiple}
                 attention={data.reservedStockQuantity > 0}
               />
             ) : null}
@@ -95,14 +119,14 @@ export default function DashboardPage(): React.ReactNode {
               <Metric
                 label="Transferências em aberto"
                 value={formatNumber(data.openTransfers)}
-                icon={ArrowLeftRight}
+                icon={IconArrowsLeftRight}
               />
             ) : null}
             {data.openReturns !== undefined ? (
               <Metric
                 label="Devoluções em aberto"
                 value={formatNumber(data.openReturns)}
-                icon={Undo2}
+                icon={IconArrowBackUp}
               />
             ) : null}
           </div>
@@ -112,14 +136,14 @@ export default function DashboardPage(): React.ReactNode {
                 <div>
                   <h2 className="text-lg font-semibold">Eventos recentes</h2>
                   <p className="mt-1 text-sm text-muted">
-                    Trilha gravada pela API. Abra Auditoria para filtrar por entidade.
+                    O que aconteceu na operação. Abra Auditoria para ver o histórico.
                   </p>
                 </div>
                 <Link
                   href="/auditoria"
                   className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-primary hover:underline"
                 >
-                  <ScrollText className="size-4" />
+                  <IconNotes className="size-4" />
                   Ver auditoria
                 </Link>
               </div>
@@ -146,8 +170,7 @@ export default function DashboardPage(): React.ReactNode {
               <h2 className="text-lg font-semibold">Comece por aqui</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 Cadastre clientes e produtos, registre o saldo inicial em Estoque e então crie sua
-                primeira venda. Os indicadores serão preenchidos com os dados reais retornados pela
-                API.
+                primeira venda. Os indicadores passam a mostrar esses dados.
               </p>
             </Card>
           ) : null}
@@ -157,6 +180,15 @@ export default function DashboardPage(): React.ReactNode {
   );
 }
 
+const modules = [
+  { href: '/vendas', label: 'Vendas e pedidos', icon: IconShoppingCart, tone: 'bg-[#ff9f1c]' },
+  { href: '/pdv', label: 'PDV', icon: IconBuildingStore, tone: 'bg-[#14b8a6]' },
+  { href: '/estoque', label: 'Estoque', icon: IconBoxMultiple, tone: 'bg-[#ff6b6b]' },
+  { href: '/financeiro', label: 'Finanças', icon: IconCreditCard, tone: 'bg-[#57c46d]' },
+  { href: '/clientes', label: 'Clientes', icon: IconUsers, tone: 'bg-[#3d9be9]' },
+  { href: '/compras', label: 'Compras', icon: IconBasket, tone: 'bg-[#f0734a]' },
+] as const;
+
 function Metric({
   label,
   value,
@@ -165,24 +197,24 @@ function Metric({
 }: {
   label: string;
   value: string;
-  icon: typeof Users;
+  icon: typeof IconUsers;
   attention?: boolean;
 }): React.ReactNode {
   return (
-    <Card className="p-3">
+    <Card className="p-4">
       <div className="flex items-center gap-2">
         <span
           className={
             attention
-              ? 'rounded-md p-1.5 text-warning'
-              : 'rounded-md p-1.5 text-muted'
+              ? 'grid size-8 place-items-center rounded-lg bg-warning-soft text-warning'
+              : 'grid size-8 place-items-center rounded-lg bg-primary-soft text-primary'
           }
         >
           <Icon className="size-4" />
         </span>
         <p className="text-xs font-medium text-muted">{label}</p>
       </div>
-      <p className="mt-2 text-xl font-semibold tracking-tight">{value}</p>
+      <p className="mt-3 text-2xl font-semibold tracking-tight">{value}</p>
     </Card>
   );
 }

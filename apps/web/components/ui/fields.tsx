@@ -8,7 +8,7 @@ import {
 import { cn } from '@/lib/styles';
 
 const controlClass =
-  'min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted/75 transition-colors hover:border-muted focus:border-primary disabled:cursor-not-allowed disabled:opacity-60';
+  'min-h-11 w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted/70 hover:border-primary/40 focus:border-primary disabled:cursor-not-allowed disabled:opacity-60';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, ...props }, ref) {
@@ -17,8 +17,15 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 );
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(
-  function Select({ className, ...props }, ref) {
-    return <select ref={ref} className={cn(controlClass, className)} {...props} />;
+  function Select({ className, style, ...props }, ref) {
+    return (
+      <select
+        ref={ref}
+        className={cn(controlClass, 'field-sizing-fixed max-w-full min-w-0', className)}
+        style={{ paddingLeft: '0.75rem', paddingRight: '2.5rem', ...style }}
+        {...props}
+      />
+    );
   },
 );
 
@@ -47,7 +54,7 @@ export function Field({
   children: React.ReactNode;
 }): React.ReactNode {
   return (
-    <div>
+    <div className="min-w-0">
       <label htmlFor={id} className="mb-1.5 block text-sm font-medium">
         {label}
         {required ? <span aria-hidden="true"> *</span> : null}

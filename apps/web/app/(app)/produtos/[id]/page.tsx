@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { IconArrowLeft, IconPencil } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback } from 'react';
@@ -19,7 +19,7 @@ export default function ProductDetailPage(): React.ReactNode {
     async () => normalizeProduct(await apiFetch(`products/${encodeURIComponent(id)}`)),
     [id],
   );
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, `products/${id}`);
   return (
     <div className="space-y-6">
       <PageHeader
@@ -31,14 +31,14 @@ export default function ProductDetailPage(): React.ReactNode {
           <>
             <Button variant="secondary" asChild>
               <Link href="/produtos">
-                <ArrowLeft className="size-4" />
+                <IconArrowLeft className="size-4" />
                 Voltar
               </Link>
             </Button>
             {data ? (
               <Button asChild>
                 <Link href={`/produtos/${id}/editar`}>
-                  <Pencil className="size-4" />
+                  <IconPencil className="size-4" />
                   Editar
                 </Link>
               </Button>
@@ -71,7 +71,17 @@ export default function ProductDetailPage(): React.ReactNode {
             <h2 className="text-lg font-semibold">Preços</h2>
             <DetailGrid>
               <DetailItem label="Custo" value={formatCurrency(data.costPrice)} />
+              <DetailItem
+                label="Markup varejo"
+                value={data.markupPercent == null ? null : `${formatNumber(data.markupPercent)}%`}
+              />
               <DetailItem label="Venda" value={formatCurrency(data.price)} />
+              <DetailItem
+                label="Markup atacado"
+                value={
+                  data.wholesaleMarkupPercent == null ? null : `${formatNumber(data.wholesaleMarkupPercent)}%`
+                }
+              />
               <DetailItem label="Mínimo" value={formatCurrency(data.minimumPrice)} />
               <DetailItem label="Atacado" value={formatCurrency(data.wholesalePrice)} />
             </DetailGrid>

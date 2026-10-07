@@ -23,7 +23,6 @@ const timestamps = {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 };
 
-export const membershipRole = pgEnum('membership_role', ['OWNER', 'ADMIN', 'MEMBER']);
 export const movementType = pgEnum('inventory_movement_type', [
   'RECEIPT',
   'ADJUSTMENT',
@@ -103,10 +102,26 @@ export const organizations = pgTable(
     name: varchar('name', { length: 160 }).notNull(),
     slug: varchar('slug', { length: 80 }).notNull(),
     active: boolean('active').notNull().default(true),
+    document: varchar('document', { length: 20 }),
+    stateRegistration: varchar('state_registration', { length: 40 }),
+    municipalRegistration: varchar('municipal_registration', { length: 40 }),
+    taxRegime: varchar('tax_regime', { length: 32 }),
+    email: varchar('email', { length: 254 }),
+    phone: varchar('phone', { length: 40 }),
+    zipCode: varchar('zip_code', { length: 20 }),
+    street: varchar('street', { length: 160 }),
+    number: varchar('number', { length: 30 }),
+    complement: varchar('complement', { length: 120 }),
+    district: varchar('district', { length: 120 }),
+    city: varchar('city', { length: 120 }),
+    state: varchar('state', { length: 2 }),
     ...timestamps,
   },
   (table) => [
     uniqueIndex('organizations_slug_uq').on(table.slug),
+    uniqueIndex('organizations_document_uq')
+      .on(table.document)
+      .where(sql`${table.document} is not null`),
     check('organizations_slug_lower_ck', sql`${table.slug} = lower(${table.slug})`),
   ],
 );
@@ -120,6 +135,27 @@ export const branches = pgTable(
       .references(() => organizations.id),
     name: varchar('name', { length: 160 }).notNull(),
     active: boolean('active').notNull().default(true),
+    document: varchar('document', { length: 20 }),
+    stateRegistration: varchar('state_registration', { length: 40 }),
+    phone: varchar('phone', { length: 40 }),
+    zipCode: varchar('zip_code', { length: 20 }),
+    street: varchar('street', { length: 160 }),
+    number: varchar('number', { length: 30 }),
+    complement: varchar('complement', { length: 120 }),
+    district: varchar('district', { length: 120 }),
+    city: varchar('city', { length: 120 }),
+    state: varchar('state', { length: 2 }),
+    defaultWarehouseId: uuid('default_warehouse_id'),
+    fiscalEnvironment: varchar('fiscal_environment', { length: 20 })
+      .notNull()
+      .default('HOMOLOGATION'),
+    crt: varchar('crt', { length: 1 }),
+    nfeSeries: varchar('nfe_series', { length: 10 }).notNull().default('1'),
+    nfceSeries: varchar('nfce_series', { length: 10 }).notNull().default('1'),
+    nfceCscId: varchar('nfce_csc_id', { length: 10 }),
+    nfceCscToken: varchar('nfce_csc_token', { length: 80 }),
+    nfceCancelMinutes: integer('nfce_cancel_minutes').notNull().default(30),
+    nfeCancelMinutes: integer('nfe_cancel_minutes').notNull().default(1440),
     ...timestamps,
   },
   (table) => [
@@ -145,6 +181,29 @@ export const users = pgTable(
   ],
 );
 
+export const organizationRoles = pgTable(
+  'organization_roles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    name: varchar('name', { length: 80 }).notNull(),
+    permissions: text('permissions').array().notNull().default(sql`'{}'::text[]`),
+    isProtected: boolean('protected').notNull().default(false),
+    active: boolean('active').notNull().default(true),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('organization_roles_org_name_uq').on(table.organizationId, sql`lower(${table.name})`),
+    uniqueIndex('organization_roles_protected_uq')
+      .on(table.organizationId)
+      .where(sql`${table.isProtected}`),
+    index('organization_roles_org_idx').on(table.organizationId),
+    check('organization_roles_name_ck', sql`char_length(btrim(${table.name})) >= 2`),
+  ],
+);
+
 export const organizationMemberships = pgTable(
   'organization_memberships',
   {
@@ -155,7 +214,9 @@ export const organizationMemberships = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
-    role: membershipRole('role').notNull(),
+    role: varchar('role', { length: 20 }).notNull(),
+    roleId: uuid('role_id').references(() => organizationRoles.id),
+    commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }),
     active: boolean('active').notNull().default(true),
     ...timestamps,
   },
@@ -163,6 +224,7 @@ export const organizationMemberships = pgTable(
     uniqueIndex('memberships_org_user_uq').on(table.organizationId, table.userId),
     index('memberships_user_idx').on(table.userId),
     index('memberships_org_idx').on(table.organizationId),
+    index('memberships_role_idx').on(table.roleId),
   ],
 );
 
@@ -249,6 +311,7 @@ export const suppliers = pgTable(
     state: varchar('state', { length: 80 }),
     country: varchar('country', { length: 80 }).notNull().default('Brasil'),
     notes: text('notes'),
+    paymentTermsDays: integer('payment_terms_days').notNull().default(0),
     status: supplierStatus('status').notNull().default('ACTIVE'),
     ...timestamps,
   },
@@ -285,6 +348,8 @@ export const products = pgTable(
     minimumPrice: numeric('minimum_price', { precision: 19, scale: 4 }),
     wholesalePrice: numeric('wholesale_price', { precision: 19, scale: 4 }),
     maxDiscountPercent: numeric('max_discount_percent', { precision: 5, scale: 2 }),
+    markupPercent: numeric('markup_percent', { precision: 7, scale: 2 }),
+    wholesaleMarkupPercent: numeric('wholesale_markup_percent', { precision: 7, scale: 2 }),
     trackStock: boolean('track_stock').notNull().default(true),
     minimumStockMode: minimumStockMode('minimum_stock_mode').notNull().default('AUTOMATIC'),
     coverageDays: integer('coverage_days'),
@@ -296,6 +361,15 @@ export const products = pgTable(
     cest: varchar('cest', { length: 7 }),
     originCode: varchar('origin_code', { length: 1 }),
     taxRate: numeric('tax_rate', { precision: 7, scale: 4 }),
+    cfopInternal: varchar('cfop_internal', { length: 4 }),
+    cfopInterstate: varchar('cfop_interstate', { length: 4 }),
+    icmsCst: varchar('icms_cst', { length: 3 }),
+    icmsCsosn: varchar('icms_csosn', { length: 4 }),
+    pisCst: varchar('pis_cst', { length: 2 }),
+    cofinsCst: varchar('cofins_cst', { length: 2 }),
+    icmsRate: numeric('icms_rate', { precision: 7, scale: 4 }),
+    pisRate: numeric('pis_rate', { precision: 7, scale: 4 }),
+    cofinsRate: numeric('cofins_rate', { precision: 7, scale: 4 }),
     grossWeight: numeric('gross_weight', { precision: 19, scale: 4 }),
     netWeight: numeric('net_weight', { precision: 19, scale: 4 }),
     dimensionsLength: numeric('dimensions_length', { precision: 19, scale: 4 }),
@@ -321,6 +395,14 @@ export const products = pgTable(
     check(
       'products_max_discount_percent_ck',
       sql`${table.maxDiscountPercent} is null or (${table.maxDiscountPercent} >= 0 and ${table.maxDiscountPercent} <= 100)`,
+    ),
+    check(
+      'products_markup_percent_ck',
+      sql`${table.markupPercent} is null or (${table.markupPercent} >= 0 and ${table.markupPercent} <= 9999.99)`,
+    ),
+    check(
+      'products_wholesale_markup_percent_ck',
+      sql`${table.wholesaleMarkupPercent} is null or (${table.wholesaleMarkupPercent} >= 0 and ${table.wholesaleMarkupPercent} <= 9999.99)`,
     ),
     check(
       'products_wholesale_price_ck',
@@ -378,6 +460,7 @@ export const priceLists = pgTable(
     validTo: date('valid_to', { mode: 'string' }),
     isDefault: boolean('is_default').notNull().default(false),
     maxDiscountPercent: numeric('max_discount_percent', { precision: 5, scale: 2 }),
+    markupPercent: numeric('markup_percent', { precision: 7, scale: 2 }),
     status: priceListStatus('status').notNull().default('ACTIVE'),
     ...timestamps,
   },
@@ -395,6 +478,10 @@ export const priceLists = pgTable(
     check(
       'price_lists_max_discount_percent_ck',
       sql`${table.maxDiscountPercent} is null or (${table.maxDiscountPercent} >= 0 and ${table.maxDiscountPercent} <= 100)`,
+    ),
+    check(
+      'price_lists_markup_percent_ck',
+      sql`${table.markupPercent} is null or (${table.markupPercent} >= 0 and ${table.markupPercent} <= 9999.99)`,
     ),
   ],
 );
@@ -609,12 +696,23 @@ export const salesOrders = pgTable(
     organizationId: uuid('organization_id')
       .notNull()
       .references(() => organizations.id),
+    number: varchar('number', { length: 40 }).notNull(),
     warehouseId: uuid('warehouse_id').notNull(),
+    branchId: uuid('branch_id'),
     customerId: uuid('customer_id'),
+    sellerUserId: uuid('seller_user_id').references(() => users.id),
     priceListId: uuid('price_list_id'),
     status: salesOrderStatus('status').notNull().default('DRAFT'),
+    channel: varchar('channel', { length: 20 }).notNull().default('ORDER'),
+    paymentMode: varchar('payment_mode', { length: 20 }).notNull().default('CREDIT'),
+    fiscalStatus: varchar('fiscal_status', { length: 20 }).notNull().default('NONE'),
     reserved: boolean('reserved').notNull().default(false),
     idempotencyKey: varchar('idempotency_key', { length: 120 }).notNull(),
+    notes: text('notes'),
+    carrierName: varchar('carrier_name', { length: 160 }),
+    freightAmount: numeric('freight_amount', { precision: 19, scale: 4 }).notNull().default('0'),
+    changeAmount: numeric('change_amount', { precision: 19, scale: 4 }).notNull().default('0'),
+    installmentCount: integer('installment_count').notNull().default(1),
     total: numeric('total', { precision: 19, scale: 4 }).notNull().default('0'),
     createdBy: uuid('created_by')
       .notNull()
@@ -663,6 +761,10 @@ export const salesOrderItems = pgTable(
     productId: uuid('product_id').notNull(),
     quantity: numeric('quantity', { precision: 19, scale: 4 }).notNull(),
     unitPrice: numeric('unit_price', { precision: 19, scale: 4 }).notNull(),
+    listUnitPrice: numeric('list_unit_price', { precision: 19, scale: 4 }).notNull(),
+    discountAmount: numeric('discount_amount', { precision: 19, scale: 4 }).notNull().default('0'),
+    packageId: uuid('package_id'),
+    packageQuantity: numeric('package_quantity', { precision: 19, scale: 4 }),
     lineTotal: numeric('line_total', { precision: 19, scale: 4 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1078,9 +1180,11 @@ export const pickingTaskItems = pgTable(
     locationId: uuid('location_id'),
     requestedQuantity: numeric('requested_quantity', { precision: 19, scale: 4 }).notNull(),
     pickedQuantity: numeric('picked_quantity', { precision: 19, scale: 4 }).notNull().default('0'),
-    checkedQuantity: numeric('checked_quantity', { precision: 19, scale: 4 }).notNull().default('0'),
+    checkedQuantity: numeric('checked_quantity', { precision: 19, scale: 4 })
+      .notNull()
+      .default('0'),
     sku: varchar('sku', { length: 100 }),
-    ean: varchar('ean', { length: 14 }),
+    ean: varchar('ean', { length: 80 }),
     ...timestamps,
   },
   (table) => [
@@ -1156,6 +1260,320 @@ export const shipments = pgTable(
       columns: [table.organizationId, table.warehouseId],
       foreignColumns: [warehouses.organizationId, warehouses.id],
     }),
+  ],
+);
+
+export const salesOrderSequences = pgTable('sales_order_sequences', {
+  organizationId: uuid('organization_id')
+    .primaryKey()
+    .references(() => organizations.id),
+  lastNumber: integer('last_number').notNull(),
+});
+
+export const productPackages = pgTable(
+  'product_packages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    productId: uuid('product_id').notNull(),
+    name: varchar('name', { length: 80 }).notNull(),
+    factor: numeric('factor', { precision: 19, scale: 4 }).notNull(),
+    barcode: varchar('barcode', { length: 80 }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('product_packages_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('product_packages_org_product_name_uq').on(
+      table.organizationId,
+      table.productId,
+      table.name,
+    ),
+  ],
+);
+
+export const priceQuantityBreaks = pgTable(
+  'price_quantity_breaks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    priceListId: uuid('price_list_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    minQuantity: numeric('min_quantity', { precision: 19, scale: 4 }).notNull(),
+    price: numeric('price', { precision: 19, scale: 4 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('price_quantity_breaks_org_id_uq').on(table.organizationId, table.id)],
+);
+
+export const cashRegisters = pgTable(
+  'cash_registers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    branchId: uuid('branch_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    name: varchar('name', { length: 80 }).notNull(),
+    active: boolean('active').notNull().default(true),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('cash_registers_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('cash_registers_org_name_uq').on(table.organizationId, table.name),
+  ],
+);
+
+export const cashSessions = pgTable(
+  'cash_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    registerId: uuid('register_id').notNull(),
+    openedBy: uuid('opened_by')
+      .notNull()
+      .references(() => users.id),
+    status: varchar('status', { length: 20 }).notNull().default('OPEN'),
+    openingAmount: numeric('opening_amount', { precision: 19, scale: 4 }).notNull(),
+    expectedCash: numeric('expected_cash', { precision: 19, scale: 4 }),
+    countedCash: numeric('counted_cash', { precision: 19, scale: 4 }),
+    differenceCash: numeric('difference_cash', { precision: 19, scale: 4 }),
+    idempotencyKey: varchar('idempotency_key', { length: 120 }).notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: uuid('closed_by').references(() => users.id),
+  },
+  (table) => [
+    uniqueIndex('cash_sessions_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('cash_sessions_org_key_uq').on(table.organizationId, table.idempotencyKey),
+  ],
+);
+
+export const cashMovements = pgTable('cash_movements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id')
+    .notNull()
+    .references(() => organizations.id),
+  sessionId: uuid('session_id').notNull(),
+  kind: varchar('kind', { length: 20 }).notNull(),
+  amount: numeric('amount', { precision: 19, scale: 4 }).notNull(),
+  reason: varchar('reason', { length: 200 }).notNull(),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const salePayments = pgTable('sale_payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id')
+    .notNull()
+    .references(() => organizations.id),
+  salesOrderId: uuid('sales_order_id').notNull(),
+  cashSessionId: uuid('cash_session_id'),
+  method: varchar('method', { length: 20 }).notNull(),
+  amount: numeric('amount', { precision: 19, scale: 4 }).notNull(),
+  voucherId: uuid('voucher_id'),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const storeVouchers = pgTable(
+  'store_vouchers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    code: varchar('code', { length: 40 }).notNull(),
+    customerId: uuid('customer_id'),
+    salesReturnId: uuid('sales_return_id'),
+    amount: numeric('amount', { precision: 19, scale: 4 }).notNull(),
+    balance: numeric('balance', { precision: 19, scale: 4 }).notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('OPEN'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('store_vouchers_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('store_vouchers_org_code_uq').on(table.organizationId, table.code),
+  ],
+);
+
+export const fiscalDocuments = pgTable(
+  'fiscal_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    branchId: uuid('branch_id').notNull(),
+    salesOrderId: uuid('sales_order_id').notNull(),
+    kind: varchar('kind', { length: 10 }).notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('DRAFT'),
+    environment: varchar('environment', { length: 20 }).notNull(),
+    series: varchar('series', { length: 10 }).notNull(),
+    number: integer('number'),
+    accessKey: varchar('access_key', { length: 44 }),
+    providerProtocol: varchar('provider_protocol', { length: 60 }),
+    rejectionReason: text('rejection_reason'),
+    payload: jsonb('payload').notNull().default({}),
+    taxBaseTotal: numeric('tax_base_total', { precision: 19, scale: 2 }),
+    icmsTotal: numeric('icms_total', { precision: 19, scale: 2 }),
+    pisTotal: numeric('pis_total', { precision: 19, scale: 2 }),
+    cofinsTotal: numeric('cofins_total', { precision: 19, scale: 2 }),
+    idempotencyKey: varchar('idempotency_key', { length: 120 }).notNull(),
+    authorizedAt: timestamp('authorized_at', { withTimezone: true }),
+    canceledAt: timestamp('canceled_at', { withTimezone: true }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('fiscal_documents_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('fiscal_documents_org_key_uq').on(table.organizationId, table.idempotencyKey),
+  ],
+);
+
+export const fiscalDocumentItems = pgTable('fiscal_document_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id')
+    .notNull()
+    .references(() => organizations.id),
+  fiscalDocumentId: uuid('fiscal_document_id').notNull(),
+  productId: uuid('product_id').notNull(),
+  quantity: numeric('quantity', { precision: 19, scale: 4 }).notNull(),
+  unitPrice: numeric('unit_price', { precision: 19, scale: 4 }).notNull(),
+  lineTotal: numeric('line_total', { precision: 19, scale: 2 }),
+  taxBase: numeric('tax_base', { precision: 19, scale: 2 }),
+  ncm: varchar('ncm', { length: 8 }),
+  cfop: varchar('cfop', { length: 4 }),
+  icmsCst: varchar('icms_cst', { length: 3 }),
+  icmsCsosn: varchar('icms_csosn', { length: 4 }),
+  icmsRate: numeric('icms_rate', { precision: 7, scale: 4 }),
+  icmsAmount: numeric('icms_amount', { precision: 19, scale: 2 }),
+  pisCst: varchar('pis_cst', { length: 2 }),
+  pisRate: numeric('pis_rate', { precision: 7, scale: 4 }),
+  pisAmount: numeric('pis_amount', { precision: 19, scale: 2 }),
+  cofinsCst: varchar('cofins_cst', { length: 2 }),
+  cofinsRate: numeric('cofins_rate', { precision: 7, scale: 4 }),
+  cofinsAmount: numeric('cofins_amount', { precision: 19, scale: 2 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const receivables = pgTable(
+  'receivables',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    customerId: uuid('customer_id').notNull(),
+    salesOrderId: uuid('sales_order_id').notNull(),
+    installment: integer('installment').notNull(),
+    amount: numeric('amount', { precision: 19, scale: 4 }).notNull(),
+    balance: numeric('balance', { precision: 19, scale: 4 }).notNull(),
+    dueDate: date('due_date', { mode: 'string' }).notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('OPEN'),
+    ...timestamps,
+  },
+  (table) => [uniqueIndex('receivables_org_id_uq').on(table.organizationId, table.id)],
+);
+
+export const payables = pgTable(
+  'payables',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    supplierId: uuid('supplier_id').notNull(),
+    purchaseOrderId: uuid('purchase_order_id').notNull(),
+    amount: numeric('amount', { precision: 19, scale: 4 }).notNull(),
+    balance: numeric('balance', { precision: 19, scale: 4 }).notNull(),
+    dueDate: date('due_date', { mode: 'string' }).notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('OPEN'),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('payables_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('payables_purchase_uq').on(table.organizationId, table.purchaseOrderId),
+  ],
+);
+
+export const inventoryCounts = pgTable(
+  'inventory_counts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    warehouseId: uuid('warehouse_id').notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('DRAFT'),
+    idempotencyKey: varchar('idempotency_key', { length: 120 }).notNull(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    postedAt: timestamp('posted_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('inventory_counts_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('inventory_counts_org_key_uq').on(table.organizationId, table.idempotencyKey),
+  ],
+);
+
+export const inventoryCountItems = pgTable('inventory_count_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id')
+    .notNull()
+    .references(() => organizations.id),
+  inventoryCountId: uuid('inventory_count_id').notNull(),
+  productId: uuid('product_id').notNull(),
+  countedQuantity: numeric('counted_quantity', { precision: 19, scale: 4 }).notNull(),
+  systemQuantity: numeric('system_quantity', { precision: 19, scale: 4 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const printers = pgTable(
+  'printers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    name: varchar('name', { length: 80 }).notNull(),
+    role: varchar('role', { length: 20 }).notNull(),
+    paper: varchar('paper', { length: 20 }).notNull(),
+    copies: integer('copies').notNull().default(1),
+    active: boolean('active').notNull().default(true),
+    isDefault: boolean('is_default').notNull().default(false),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('printers_org_id_uq').on(table.organizationId, table.id),
+    index('printers_org_role_idx').on(table.organizationId, table.role),
+    uniqueIndex('printers_org_default_role_uq')
+      .on(table.organizationId, table.role)
+      .where(sql`${table.isDefault} and ${table.active}`),
+    check('printers_role_ck', sql`${table.role} in ('RECEIPT', 'QUOTE', 'INVOICE')`),
+    check('printers_paper_ck', sql`${table.paper} in ('THERMAL_58', 'THERMAL_80', 'A4')`),
+    check('printers_copies_ck', sql`${table.copies} between 1 and 5`),
+    check(
+      'printers_role_paper_ck',
+      sql`(${table.role} in ('RECEIPT', 'QUOTE') and ${table.paper} in ('THERMAL_58', 'THERMAL_80')) or (${table.role} = 'INVOICE' and ${table.paper} = 'A4')`,
+    ),
   ],
 );
 

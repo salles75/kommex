@@ -1,13 +1,13 @@
 'use client';
 
-import { ArrowLeftRight, Eye, Plus, Search } from 'lucide-react';
+import { IconArrowsLeftRight, IconEye, IconPlus, IconSearch } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { InventoryNav } from '@/components/layout/inventory-nav';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/fields';
+import { Field, Input, Select } from '@/components/ui/fields';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
 import { apiFetch, normalizeTransfers } from '@/lib/api';
 import { formatDate, formatNumber, humanizeStatus } from '@/lib/format';
@@ -26,7 +26,7 @@ export default function TransfersPage(): React.ReactNode {
     async () => normalizeTransfers(await apiFetch('inventory/transfers')),
     [],
   );
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, 'inventory/transfers');
   const filtered = useMemo(
     () =>
       (data ?? []).filter((transfer) => {
@@ -46,7 +46,7 @@ export default function TransfersPage(): React.ReactNode {
     <div className="space-y-6">
       <PageHeader
         title="Transferências"
-        description="Movimente saldo entre depósitos sem vender nem ajustar o estoque manualmente."
+        description="Move quantidade de um depósito para outro. O saldo só muda quando a transferência é concluída."
         actions={
           <>
             <Button variant="secondary" asChild>
@@ -54,7 +54,7 @@ export default function TransfersPage(): React.ReactNode {
             </Button>
             <Button asChild>
               <Link href="/estoque/transferencias/nova">
-                <Plus className="size-4" />
+                <IconPlus className="size-4" />
                 Nova transferência
               </Link>
             </Button>
@@ -63,13 +63,10 @@ export default function TransfersPage(): React.ReactNode {
       />
       <InventoryNav />
       <Card>
-        <div className="grid gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_auto] lg:items-end">
-          <div>
-            <label htmlFor="transfer-search" className="mb-1.5 block text-sm font-medium">
-              Buscar
-            </label>
+        <div className="grid items-end gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_auto]">
+          <Field id="transfer-search" label="Buscar">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+              <IconSearch className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
               <Input
                 id="transfer-search"
                 type="search"
@@ -79,18 +76,22 @@ export default function TransfersPage(): React.ReactNode {
                 onChange={(event) => setSearch(event.target.value)}
               />
             </div>
-          </div>
-          <Select
-            id="transfer-status"
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-          >
-            <option value="ALL">Todas</option>
-            <option value="DRAFT">Rascunho</option>
-            <option value="COMPLETED">Concluída</option>
-            <option value="CANCELED">Cancelada</option>
-          </Select>
-          <p className="pb-2 text-sm text-muted">{filtered.length} registros</p>
+          </Field>
+          <Field id="transfer-status" label="Situação">
+            <Select
+              id="transfer-status"
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="ALL">Todas</option>
+              <option value="DRAFT">Rascunho</option>
+              <option value="COMPLETED">Concluída</option>
+              <option value="CANCELED">Cancelada</option>
+            </Select>
+          </Field>
+          <p className="pb-2.5 text-sm text-muted">
+            {filtered.length} {filtered.length === 1 ? 'registro' : 'registros'}
+          </p>
         </div>
         {loading ? <LoadingState label="Carregando transferências..." /> : null}
         {error ? <ErrorState message={error} onRetry={reload} /> : null}
@@ -101,7 +102,7 @@ export default function TransfersPage(): React.ReactNode {
             action={
               <Button asChild>
                 <Link href="/estoque/transferencias/nova">
-                  <ArrowLeftRight className="size-4" />
+                  <IconArrowsLeftRight className="size-4" />
                   Nova transferência
                 </Link>
               </Button>
@@ -132,7 +133,7 @@ export default function TransfersPage(): React.ReactNode {
               <Badge tone={tone(transfer.status)}>{humanizeStatus(transfer.status)}</Badge>
               <Button variant="ghost" asChild className="min-h-9 px-3">
                 <Link href={`/estoque/transferencias/${transfer.id}`}>
-                  <Eye className="size-4" />
+                  <IconEye className="size-4" />
                 </Link>
               </Button>
             </div>

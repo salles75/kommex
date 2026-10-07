@@ -9,7 +9,7 @@ interface RouteContext {
 async function proxy(request: NextRequest, context: RouteContext): Promise<Response> {
   const { path } = await context.params;
   if (!path.length || path.some((segment) => segment === '.' || segment === '..')) {
-    return Response.json({ message: 'Caminho de API inválido.' }, { status: 400 });
+    return Response.json({ message: 'Caminho inválido.' }, { status: 400 });
   }
 
   const safePath = path.map(encodeURIComponent).join('/');

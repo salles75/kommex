@@ -1,0 +1,252 @@
+import { z } from 'zod';
+
+import { permissionSchema } from './access';
+import {
+  decimalInputSchema,
+  idempotencyKeySchema,
+  isoDateSchema,
+  optionalCnpjSchema,
+  timestampSchema,
+  uniqueProductItems,
+  uuidSchema,
+} from './common';
+
+export const taxRegimeSchema = z.enum(['SIMPLES_NACIONAL', 'LUCRO_PRESUMIDO', 'LUCRO_REAL']);
+export const salesChannelSchema = z.enum(['COUNTER', 'ORDER', 'FIELD']);
+export const paymentModeSchema = z.enum(['CASH', 'CREDIT']);
+export const tenderMethodSchema = z.enum(['CASH', 'PIX', 'CARD', 'STORE_CREDIT']);
+export const fiscalKindSchema = z.enum(['NFCE', 'NFE']);
+
+const optionalText = (max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    z.string().trim().min(1).max(max).nullable().optional(),
+  );
+
+export const updateOrganizationRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160).optional(),
+    document: optionalCnpjSchema,
+    stateRegistration: optionalText(40),
+    municipalRegistration: optionalText(40),
+    taxRegime: taxRegimeSchema.nullable().optional(),
+    email: z.string().trim().toLowerCase().email().nullable().optional(),
+    phone: optionalText(40),
+    zipCode: optionalText(20),
+    street: optionalText(160),
+    number: optionalText(30),
+    complement: optionalText(120),
+    district: optionalText(120),
+    city: optionalText(120),
+    state: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{2}$/)
+      .nullable()
+      .optional(),
+  })
+  .strict();
+export type UpdateOrganizationRequest = z.infer<typeof updateOrganizationRequestSchema>;
+
+export const updateBranchRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160).optional(),
+    document: optionalCnpjSchema,
+    stateRegistration: optionalText(40),
+    phone: optionalText(40),
+    zipCode: optionalText(20),
+    street: optionalText(160),
+    number: optionalText(30),
+    complement: optionalText(120),
+    district: optionalText(120),
+    city: optionalText(120),
+    state: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{2}$/)
+      .nullable()
+      .optional(),
+    defaultWarehouseId: uuidSchema.nullable().optional(),
+    fiscalEnvironment: z.enum(['HOMOLOGATION', 'PRODUCTION']).optional(),
+    crt: z
+      .string()
+      .trim()
+      .regex(/^[123]$/)
+      .nullable()
+      .optional(),
+    nfeSeries: z.string().trim().min(1).max(10).optional(),
+    nfceSeries: z.string().trim().min(1).max(10).optional(),
+    nfceCscId: optionalText(10),
+    nfceCscToken: optionalText(80),
+    nfceCancelMinutes: z.number().int().min(1).max(10080).optional(),
+    nfeCancelMinutes: z.number().int().min(1).max(10080).optional(),
+  })
+  .strict();
+export type UpdateBranchRequest = z.infer<typeof updateBranchRequestSchema>;
+
+export const createUserRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160),
+    email: z.string().trim().toLowerCase().email(),
+    password: z.string().min(12).max(200),
+    roleId: uuidSchema,
+    commissionPercent: decimalInputSchema.min(0).max(100).nullable().optional(),
+  })
+  .strict();
+export type CreateUserRequest = z.infer<typeof createUserRequestSchema>;
+
+export const updateUserRequestSchema = z
+  .object({
+    roleId: uuidSchema.optional(),
+    active: z.boolean().optional(),
+    commissionPercent: decimalInputSchema.min(0).max(100).nullable().optional(),
+  })
+  .strict();
+
+export const createOrganizationRoleRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80),
+    permissions: z.array(permissionSchema).max(40),
+  })
+  .strict();
+export type CreateOrganizationRoleRequest = z.infer<typeof createOrganizationRoleRequestSchema>;
+
+export const updateOrganizationRoleRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    permissions: z.array(permissionSchema).max(40).optional(),
+    active: z.boolean().optional(),
+  })
+  .strict();
+export type UpdateOrganizationRoleRequest = z.infer<typeof updateOrganizationRoleRequestSchema>;
+export type UpdateUserRequest = z.infer<typeof updateUserRequestSchema>;
+
+export const openCashSessionRequestSchema = z
+  .object({
+    registerId: uuidSchema,
+    openingAmount: decimalInputSchema.nonnegative(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+export type OpenCashSessionRequest = z.infer<typeof openCashSessionRequestSchema>;
+
+export const createCashRegisterRequestSchema = z
+  .object({
+    branchId: uuidSchema,
+    warehouseId: uuidSchema,
+    name: z.string().trim().min(2).max(80),
+  })
+  .strict();
+export type CreateCashRegisterRequest = z.infer<typeof createCashRegisterRequestSchema>;
+
+export const cashMovementRequestSchema = z
+  .object({
+    kind: z.enum(['WITHDRAWAL', 'SUPPLY']),
+    amount: decimalInputSchema.positive(),
+    reason: z.string().trim().min(3).max(200),
+  })
+  .strict();
+export type CashMovementRequest = z.infer<typeof cashMovementRequestSchema>;
+
+export const closeCashSessionRequestSchema = z
+  .object({
+    countedCash: decimalInputSchema.nonnegative(),
+  })
+  .strict();
+export type CloseCashSessionRequest = z.infer<typeof closeCashSessionRequestSchema>;
+
+export const issueFiscalDocumentRequestSchema = z
+  .object({
+    salesOrderId: uuidSchema,
+    kind: fiscalKindSchema,
+    idempotencyKey: idempotencyKeySchema,
+    items: z
+      .array(
+        z
+          .object({
+            productId: uuidSchema,
+            quantity: decimalInputSchema.positive(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100)
+      .optional(),
+  })
+  .strict();
+export type IssueFiscalDocumentRequest = z.infer<typeof issueFiscalDocumentRequestSchema>;
+
+export const settleTitleRequestSchema = z
+  .object({
+    amount: decimalInputSchema.positive(),
+  })
+  .strict();
+export type SettleTitleRequest = z.infer<typeof settleTitleRequestSchema>;
+
+export const createInventoryCountRequestSchema = z
+  .object({
+    warehouseId: uuidSchema,
+    idempotencyKey: idempotencyKeySchema,
+    items: z
+      .array(
+        z
+          .object({
+            productId: uuidSchema,
+            countedQuantity: decimalInputSchema.nonnegative(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(500),
+  })
+  .strict()
+  .superRefine((value, context) => uniqueProductItems(value.items, context));
+export type CreateInventoryCountRequest = z.infer<typeof createInventoryCountRequestSchema>;
+
+export const inventoryCountStatusSchema = z.enum(['DRAFT', 'POSTED', 'CANCELED']);
+export const inventoryCountItemSchema = z.object({
+  id: uuidSchema,
+  productId: uuidSchema,
+  productName: z.string(),
+  productSku: z.string().nullable(),
+  countedQuantity: z.number().nonnegative(),
+  systemQuantity: z.number().nonnegative().nullable(),
+});
+export const inventoryCountSchema = z.object({
+  id: uuidSchema,
+  warehouseId: uuidSchema,
+  warehouseName: z.string(),
+  status: inventoryCountStatusSchema,
+  itemCount: z.number().int().nonnegative(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+  postedAt: timestampSchema.nullable(),
+  items: z.array(inventoryCountItemSchema).optional(),
+});
+export type InventoryCount = z.infer<typeof inventoryCountSchema>;
+
+export const createProductPackageRequestSchema = z
+  .object({
+    productId: uuidSchema,
+    name: z.string().trim().min(1).max(80),
+    factor: decimalInputSchema.positive(),
+    barcode: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+export type CreateProductPackageRequest = z.infer<typeof createProductPackageRequestSchema>;
+
+export const createPriceBreakRequestSchema = z
+  .object({
+    productId: uuidSchema,
+    minQuantity: decimalInputSchema.positive(),
+    price: decimalInputSchema.nonnegative(),
+  })
+  .strict();
+export type CreatePriceBreakRequest = z.infer<typeof createPriceBreakRequestSchema>;
+
+export const salesDayQuerySchema = z
+  .object({
+    date: isoDateSchema,
+  })
+  .strict();
+export type SalesDayQuery = z.infer<typeof salesDayQuerySchema>;

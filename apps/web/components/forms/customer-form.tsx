@@ -1,15 +1,16 @@
 'use client';
 
-import { Save } from 'lucide-react';
+import { IconDeviceFloppy } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
-import { FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
+import { FormActions, FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
-import { apiFetch, normalizePriceLists } from '@/lib/api';
+import { omitLockedFields, usePermission } from '@/lib/access';
+import { apiFetch } from '@/lib/api';
 import {
   maskCurrency,
   maskDocument,
@@ -23,6 +24,7 @@ import {
 } from '@/lib/form-utils';
 import { formatCurrency } from '@/lib/format';
 import type { CustomerView } from '@/lib/types';
+import { loadPriceLists, priceListResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 
 const sections = [
@@ -38,11 +40,10 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const listsLoader = useCallback(
-    async () => normalizePriceLists(await apiFetch('pricing/lists')),
-    [],
-  );
-  const { data: priceLists } = useResource(listsLoader);
+  const commercial = usePermission('customers.privileged_fields');
+  const commercialLocked = commercial.ready && !commercial.allowed;
+  const listsLoader = useCallback(() => loadPriceLists(), []);
+  const { data: priceLists } = useResource(listsLoader, priceListResource);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -90,6 +91,17 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
       notes: optionalText(form.get('notes')),
       status,
     };
+    const payload = omitLockedFields(input, commercialLocked, [
+      'code',
+      'document',
+      'stateRegistration',
+      'municipalRegistration',
+      'taxPayerType',
+      'creditLimit',
+      'paymentTermsDays',
+      'priceListId',
+      'status',
+    ]);
 
     setSubmitting(true);
     setError(null);
@@ -99,7 +111,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
         customer ? `customers/${encodeURIComponent(customer.id)}` : 'customers',
         {
           method: customer ? 'PATCH' : 'POST',
-          body: JSON.stringify(input),
+          body: JSON.stringify(payload),
         },
       );
       const id = customer?.id ?? result?.id;
@@ -113,7 +125,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
   }
 
   return (
-    <form onSubmit={submit} noValidate>
+    <form onSubmit={submit} noValidate className="pb-20">
       {error ? (
         <div className="mb-5">
           <InlineAlert>{error}</InlineAlert>
@@ -125,9 +137,27 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
           <FormSection
             id="identificacao"
             title="Identificação"
-            description="Dados cadastrais e situação do cliente."
+            description="É este nome que o pedido, o caixa e as contas a receber mostram."
           >
-            <Field id="customer-kind" label="Tipo" required>
+            <div className="sm:col-span-2">
+              <Field
+                id="customer-name"
+                label="Nome ou razão social"
+                required
+                error={fieldErrors.name}
+                hint="Como a equipe encontra este cliente na venda."
+              >
+                <Input
+                  id="customer-name"
+                  name="name"
+                  defaultValue={customer?.name}
+                  autoComplete="name"
+                  placeholder="Ex.: Maria Souza ou Mercado Silva Ltda"
+                  required
+                />
+              </Field>
+            </div>
+            <Field id="customer-kind" label="Tipo" required hint="Pessoa física pede CPF. Empresa pede CNPJ.">
               <Select
                 id="customer-kind"
                 name="kind"
@@ -138,33 +168,25 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
                 <option value="COMPANY">Pessoa jurídica</option>
               </Select>
             </Field>
-            <Field id="customer-status" label="Status" required>
+            <Field
+              id="customer-status"
+              label="Situação"
+              required
+              hint="Inativo e bloqueado não aparecem no pedido novo."
+            >
               <Select
                 id="customer-status"
                 name="status"
                 defaultValue={customer?.status ?? 'ACTIVE'}
                 required
+                disabled={commercialLocked}
               >
-                <option value="ACTIVE">Ativo</option>
+                <option value="ACTIVE">Pode comprar</option>
                 <option value="INACTIVE">Inativo</option>
                 <option value="BLOCKED">Bloqueado</option>
               </Select>
             </Field>
-            <Field
-              id="customer-name"
-              label="Nome ou razão social"
-              required
-              error={fieldErrors.name}
-            >
-              <Input
-                id="customer-name"
-                name="name"
-                defaultValue={customer?.name}
-                autoComplete="name"
-                required
-              />
-            </Field>
-            <Field id="customer-trade-name" label="Nome fantasia">
+            <Field id="customer-trade-name" label="Nome fantasia" hint="Opcional. Útil quando a empresa é conhecida por outro nome.">
               <Input
                 id="customer-trade-name"
                 name="tradeName"
@@ -176,16 +198,17 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
               label="Código"
               hint="Use o código interno da sua operação, se houver."
             >
-              <Input id="customer-code" name="code" defaultValue={customer?.code ?? ''} />
+              <Input id="customer-code" name="code" defaultValue={customer?.code ?? ''} disabled={commercialLocked} />
             </Field>
             <Field
               id="customer-document"
               label="CPF ou CNPJ"
-              hint="A máscara é apenas visual; não substitui validação fiscal."
+              hint="Pode digitar com pontos. O sistema guarda só os números."
             >
               <Input
                 id="customer-document"
                 name="document"
+                disabled={commercialLocked}
                 inputMode="numeric"
                 defaultValue={maskDocument(customer?.document ?? '')}
                 onChange={(event) => {
@@ -198,7 +221,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
           <FormSection
             id="contato"
             title="Contato"
-            description="Canais usados em propostas, pedidos e comunicações."
+            description="Opcional. Serve para achar a pessoa certa quando o pedido precisar de retorno."
           >
             <Field id="customer-contact" label="Pessoa de contato">
               <Input
@@ -249,7 +272,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
             </Field>
           </FormSection>
 
-          <FormSection id="endereco" title="Endereço">
+          <FormSection id="endereco" title="Endereço" description="Opcional. A entrega e a nota usam este endereço quando ele existir.">
             <Field id="customer-zip" label="CEP">
               <Input
                 id="customer-zip"
@@ -317,7 +340,12 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
           <FormSection
             id="comercial"
             title="Comercial e fiscal"
-            description="Condições comerciais e informações tributárias declaradas."
+            description={
+              commercialLocked
+                ? 'Sua função não altera limite, tabela, documento nem situação.'
+                : 'O limite trava a venda a prazo. A lista daqui entra sozinha no pedido novo.'
+            }
+            disabled={commercialLocked}
           >
             <Field id="customer-taxpayer" label="Tipo de contribuinte">
               <Select
@@ -345,7 +373,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
                 defaultValue={customer?.municipalRegistration ?? ''}
               />
             </Field>
-            <Field id="customer-credit" label="Limite de crédito">
+            <Field id="customer-credit" label="Limite de crédito" hint="Acima disso, a venda a prazo não é criada.">
               <Input
                 id="customer-credit"
                 name="creditLimit"
@@ -358,7 +386,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
                 }}
               />
             </Field>
-            <Field id="customer-terms" label="Prazo de pagamento (dias)">
+            <Field id="customer-terms" label="Prazo de pagamento (dias)" hint="Quantos dias o cliente tem para pagar a venda a prazo.">
               <Input
                 id="customer-terms"
                 name="paymentTermsDays"
@@ -368,7 +396,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
                 defaultValue={customer?.paymentTermsDays ?? ''}
               />
             </Field>
-            <Field id="customer-price-list" label="Lista de preço">
+            <Field id="customer-price-list" label="Lista de preço" hint="O pedido novo escolhe esta lista ao selecionar o cliente.">
               <Select
                 id="customer-price-list"
                 name="priceListId"
@@ -385,12 +413,12 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
             </Field>
           </FormSection>
 
-          <FormSection id="observacoes" title="Observações">
+          <FormSection id="observacoes" title="Observações" description="Só a equipe vê.">
             <div className="sm:col-span-2">
               <Field
                 id="customer-notes"
-                label="Notas internas"
-                hint="Não inclua dados sensíveis desnecessários."
+                label="Anotação interna"
+                hint="Não coloque senha, cartão ou dado que não precise ficar aqui."
               >
                 <Textarea
                   id="customer-notes"
@@ -405,26 +433,21 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
 
         <div className="space-y-6">
           <FormAside title="Resumo do cadastro">
-            <p>
-              Somente nome, tipo e status são essenciais para iniciar. Complete os demais dados
-              conforme a relação comercial.
-            </p>
-            <p>CPF/CNPJ, telefone, CEP e moeda são desformatados antes do envio.</p>
+            <p>Para vender, basta o nome e a situação Pode comprar. O pedido novo só lista esses clientes.</p>
+            <p>Documento, telefone e endereço podem ficar para depois. O pedido não espera esses campos.</p>
           </FormAside>
         </div>
       </div>
 
-      <div className="sticky bottom-0 z-20 mt-6 border-t bg-background/95 py-3 backdrop-blur">
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" asChild>
-            <Link href={customer ? `/clientes/${customer.id}` : '/clientes'}>Cancelar</Link>
-          </Button>
-          <Button type="submit" disabled={submitting}>
-            <Save className="size-4" />
-            {submitting ? 'Salvando...' : customer ? 'Salvar alterações' : 'Cadastrar cliente'}
-          </Button>
-        </div>
-      </div>
+      <FormActions>
+        <Button variant="secondary" asChild>
+          <Link href={customer ? `/clientes/${customer.id}` : '/clientes'}>Cancelar</Link>
+        </Button>
+        <Button type="submit" disabled={submitting}>
+          <IconDeviceFloppy className="size-4" />
+          {submitting ? 'Salvando...' : customer ? 'Salvar alterações' : 'Cadastrar cliente'}
+        </Button>
+      </FormActions>
     </form>
   );
 }

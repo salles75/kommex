@@ -1,78 +1,109 @@
 'use client';
 
-import { CheckCircle2, Clock3, Eye, Plus, ShoppingCart, WalletCards } from 'lucide-react';
+import { IconCircleCheck, IconEye, IconLayoutKanban, IconList, IconPlus, IconSearch, IconShoppingCart } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
+import { Input } from '@/components/ui/fields';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Modal } from '@/components/ui/modal';
-import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { apiFetch, normalizeCustomers, normalizeOrders, normalizeWarehouses } from '@/lib/api';
+import { Badge, Card } from '@/components/ui/page';
+import { apiFetch } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
+import { loadSales, salesResource } from '@/lib/screen-data';
 import type { OrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { useRenderWindow } from '@/components/ui/render-window';
 
 export default function SalesPage(): React.ReactNode {
   const [confirmation, setConfirmation] = useState<OrderView | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
-  const loader = useCallback(async () => {
-    const [ordersPayload, customersPayload, warehousesPayload] = await Promise.all([
-      apiFetch('sales/orders'),
-      apiFetch('customers'),
-      apiFetch('inventory/warehouses'),
-    ]);
-    const customers = new Map(
-      normalizeCustomers(customersPayload).map((customer) => [customer.id, customer.name]),
-    );
-    const warehouses = new Map(
-      normalizeWarehouses(warehousesPayload).map((warehouse) => [warehouse.id, warehouse.name]),
-    );
-    return normalizeOrders(ordersPayload).map((order) => ({
-      ...order,
-      customerName:
-        order.customerName ?? (order.customerId ? customers.get(order.customerId) : null) ?? null,
-      warehouseName: order.warehouseName ?? warehouses.get(order.warehouseId) ?? null,
-    }));
-  }, []);
-  const { data, error, loading, reload } = useResource(loader);
-  const filtered = useMemo(
+  const [view, setView] = useState<'board' | 'list'>('board');
+  const [showCanceled, setShowCanceled] = useState(false);
+  const loader = useCallback(() => loadSales(), []);
+  const { data, error, loading, reload } = useResource(loader, salesResource);
+  const searched = useMemo(
     () =>
       (data ?? []).filter((order) => {
         const term = search.trim().toLocaleLowerCase('pt-BR');
         return (
-          (!term ||
-            [order.number, order.customerName, order.warehouseName]
-              .filter(Boolean)
-              .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term))) &&
-          (status === 'ALL' || order.status.toUpperCase() === status)
+          !term ||
+          [order.number, order.customerName, order.warehouseName]
+            .filter(Boolean)
+            .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term))
         );
       }),
-    [data, search, status],
+    [data, search],
   );
-  const confirmed = data?.filter((order) => order.status.toUpperCase() === 'CONFIRMED') ?? [];
-  const drafts =
-    data?.filter((order) => ['DRAFT', 'PENDING'].includes(order.status.toUpperCase())) ?? [];
-  const confirmedTotal = confirmed.reduce((sum, order) => sum + (order.total ?? 0), 0);
+  const filtered = useMemo(
+    () =>
+      searched.filter((order) => status === 'ALL' || order.status.toUpperCase() === status),
+    [searched, status],
+  );
+  const { visible, sentinel } = useRenderWindow(filtered);
+  const canceledCount = searched.filter((order) => isCanceled(order.status)).length;
+  const boardOrders = searched.filter((order) => showCanceled || !isCanceled(order.status));
 
   return (
-    <StickyPageLayout
-      header={
-        <PageHeader
-          title="Vendas"
-          actions={
-            <Button asChild>
-              <Link href="/vendas/nova">
-                <Plus className="size-4" />
-                Nova venda
-              </Link>
-            </Button>
-          }
-        />
-      }
-      toolbar={
+    <div className="flex min-h-full flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-[-0.03em]">Vendas</h1>
+          <p className="mt-1 text-sm text-muted">Pedido, separação, confirmação e entrega.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-xl border border-border bg-surface p-1">
+            <button
+              type="button"
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${view === 'board' ? 'bg-[#0c3f48] text-white' : 'text-muted'}`}
+              onClick={() => setView('board')}
+            >
+              <IconLayoutKanban className="size-4" />
+              Quadro
+            </button>
+            <button
+              type="button"
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${view === 'list' ? 'bg-[#0c3f48] text-white' : 'text-muted'}`}
+              onClick={() => setView('list')}
+            >
+              <IconList className="size-4" />
+              Lista
+            </button>
+          </div>
+          <Button asChild>
+            <Link href="/vendas/nova">
+              <IconPlus className="size-4" />
+              Novo pedido
+            </Link>
+          </Button>
+        </div>
+      </div>
+
+      {view === 'board' ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
+            <IconSearch className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+            <Input
+              id="sale-search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Buscar número, cliente ou depósito"
+              className="pl-9"
+              aria-label="Buscar vendas"
+            />
+          </div>
+          <button
+            type="button"
+            className={`min-h-11 rounded-xl border px-4 text-sm font-semibold ${showCanceled ? 'border-[#0c3f48] bg-[#0c3f48] text-white' : 'border-border bg-surface text-muted'}`}
+            onClick={() => setShowCanceled((current) => !current)}
+          >
+            Canceladas ({canceledCount})
+          </button>
+        </div>
+      ) : (
         <ListToolbar
           searchId="sale-search"
           searchPlaceholder="Buscar: número, cliente, depósito"
@@ -87,7 +118,10 @@ export default function SalesPage(): React.ReactNode {
                 { value: 'ALL', label: 'Todos' },
                 { value: 'DRAFT', label: 'Rascunho' },
                 { value: 'PENDING', label: 'Pendente' },
+                { value: 'RESERVED', label: 'Reservado' },
+                { value: 'PICKING', label: 'Separando' },
                 { value: 'CONFIRMED', label: 'Confirmada' },
+                { value: 'SHIPPED', label: 'Enviado' },
                 { value: 'CANCELED', label: 'Cancelada' },
               ],
             },
@@ -98,52 +132,75 @@ export default function SalesPage(): React.ReactNode {
             </>
           }
         />
-      }
-    >
-      {data?.length ? (
-        <div className="grid gap-2 sm:grid-cols-3">
-          <SaleMetric label="Total de vendas" value={String(data.length)} icon={ShoppingCart} />
-          <SaleMetric
-            label="Aguardando confirmação"
-            value={String(drafts.length)}
-            icon={Clock3}
-            attention={drafts.length > 0}
-          />
-          <SaleMetric
-            label="Receita confirmada"
-            value={formatCurrency(confirmedTotal)}
-            icon={WalletCards}
-          />
-        </div>
-      ) : null}
+      )}
 
-      <Card>
-        {loading ? <LoadingState label="Carregando vendas..." /> : null}
-        {error ? <ErrorState message={error} onRetry={reload} /> : null}
-        {data && !data.length ? (
+      {loading ? <LoadingState label="Carregando vendas..." /> : null}
+      {error ? <ErrorState message={error} onRetry={reload} /> : null}
+      {data && !data.length && view === 'list' ? (
+        <Card>
           <EmptyState
             title="Nenhuma venda registrada"
-            message="Crie uma venda para iniciar o fluxo comercial."
+            message="Crie um pedido para iniciar o fluxo."
             action={
               <Button asChild>
                 <Link href="/vendas/nova">
-                  <Plus className="size-4" />
-                  Criar venda
+                  <IconPlus className="size-4" />
+                  Novo pedido
                 </Link>
               </Button>
             }
           />
-        ) : null}
-        {data?.length && !filtered.length ? (
+        </Card>
+      ) : null}
+
+      {data && view === 'board' ? (
+        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2">
+          {boardStages(showCanceled).map((stage) => {
+            const orders = boardOrders.filter((order) => stageKey(order.status) === stage.key);
+            return (
+              <section
+                key={stage.key}
+                className="flex w-[min(100%,19rem)] shrink-0 flex-col rounded-2xl border border-border bg-surface-subtle/70"
+              >
+                <header className="border-b border-border/70 px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold">{stage.label}</h2>
+                    <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-muted">
+                      {orders.length}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted">
+                    {orders.length ? formatCurrency(sumTotals(orders)) : 'Nenhum registro'}
+                  </p>
+                </header>
+                <div className="flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto p-2">
+                  {orders.map((order) => (
+                    <OrderCard
+                      key={order.id}
+                      order={order}
+                      onConfirm={() => setConfirmation(order)}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {data?.length && view === 'list' ? (
+      <>
+      <Card>
+        {!filtered.length ? (
           <EmptyState
             title="Nenhuma venda encontrada"
             message="Revise a busca ou o status selecionado."
           />
         ) : null}
-        {data?.length ? (
+        {filtered.length ? (
           <>
             <div className="divide-y md:hidden">
-              {filtered.map((order) => (
+              {visible.map((order) => (
                 <article key={order.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -157,7 +214,7 @@ export default function SalesPage(): React.ReactNode {
                         {order.customerName ?? 'Cliente não informado'}
                       </p>
                     </div>
-                    <Badge tone={statusTone(order.status)}>{humanizeStatus(order.status)}</Badge>
+                        <Badge tone={statusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
                   </div>
                   <div className="mt-4 flex items-end justify-between gap-3">
                     <div>
@@ -166,7 +223,7 @@ export default function SalesPage(): React.ReactNode {
                     </div>
                     <Button variant="ghost" asChild className="min-h-9 px-3">
                       <Link href={`/vendas/${order.id}`}>
-                        <Eye className="size-4" />
+                        <IconEye className="size-4" />
                         Detalhes
                       </Link>
                     </Button>
@@ -187,7 +244,7 @@ export default function SalesPage(): React.ReactNode {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filtered.map((order) => {
+                  {visible.map((order) => {
                     const confirmable = ['DRAFT', 'PENDING'].includes(order.status.toUpperCase());
                     return (
                       <tr key={order.id} className="hover:bg-surface-subtle">
@@ -214,7 +271,7 @@ export default function SalesPage(): React.ReactNode {
                         <td className="px-3 py-2 font-semibold">{formatCurrency(order.total)}</td>
                         <td className="px-3 py-2">
                           <Badge tone={statusTone(order.status)}>
-                            {humanizeStatus(order.status)}
+                            {orderStatusLabel(order.status)}
                           </Badge>
                         </td>
                         <td className="px-3 py-2 text-right">
@@ -224,7 +281,7 @@ export default function SalesPage(): React.ReactNode {
                                 href={`/vendas/${order.id}`}
                                 aria-label={`Detalhes da venda ${order.number}`}
                               >
-                                <Eye className="size-4" />
+                                <IconEye className="size-4" />
                               </Link>
                             </Button>
                             {confirmable ? (
@@ -233,7 +290,7 @@ export default function SalesPage(): React.ReactNode {
                                 className="min-h-9 px-3 py-1.5"
                                 onClick={() => setConfirmation(order)}
                               >
-                                <CheckCircle2 className="size-4" />
+                                <IconCircleCheck className="size-4" />
                                 Confirmar
                               </Button>
                             ) : null}
@@ -248,6 +305,9 @@ export default function SalesPage(): React.ReactNode {
           </>
         ) : null}
       </Card>
+      {sentinel}
+      </>
+      ) : null}
 
       <ConfirmOrder
         order={confirmation}
@@ -257,31 +317,75 @@ export default function SalesPage(): React.ReactNode {
           reload();
         }}
       />
-    </StickyPageLayout>
+    </div>
   );
 }
 
-function SaleMetric({
-  label,
-  value,
-  icon: Icon,
-  attention,
+const stages = [
+  { key: 'draft', label: 'Pedido' },
+  { key: 'pick', label: 'Separar estoque' },
+  { key: 'confirmed', label: 'Confirmado' },
+  { key: 'shipped', label: 'Entrega' },
+  { key: 'canceled', label: 'Cancelada' },
+] as const;
+
+function boardStages(showCanceled: boolean) {
+  return showCanceled ? stages : stages.filter((stage) => stage.key !== 'canceled');
+}
+
+function stageKey(status: string): (typeof stages)[number]['key'] {
+  const normalized = status.toUpperCase();
+  if (normalized === 'RESERVED' || normalized === 'PICKING') return 'pick';
+  if (normalized === 'CONFIRMED') return 'confirmed';
+  if (normalized === 'SHIPPED') return 'shipped';
+  if (isCanceled(normalized)) return 'canceled';
+  return 'draft';
+}
+
+function isCanceled(status: string): boolean {
+  const normalized = status.toUpperCase();
+  return normalized === 'CANCELED' || normalized === 'CANCELLED';
+}
+
+function sumTotals(orders: OrderView[]): number {
+  return orders.reduce((sum, order) => sum + (order.total ?? 0), 0);
+}
+
+function OrderCard({
+  order,
+  onConfirm,
 }: {
-  label: string;
-  value: string;
-  icon: typeof ShoppingCart;
-  attention?: boolean;
+  order: OrderView;
+  onConfirm: () => void;
 }): React.ReactNode {
+  const confirmable = ['DRAFT', 'PENDING'].includes(order.status.toUpperCase());
   return (
-    <Card className="p-3">
-      <div className="flex items-center gap-2">
-        <span className={attention ? 'rounded-md p-1.5 text-warning' : 'rounded-md p-1.5 text-muted'}>
-          <Icon className="size-4" />
-        </span>
-        <p className="text-xs font-medium text-muted">{label}</p>
+    <article className="rounded-2xl border border-border bg-surface p-3 shadow-card">
+      <div className="flex items-start justify-between gap-2">
+        <Link href={`/vendas/${order.id}`} className="font-semibold hover:text-primary">
+          Pedido {order.number}
+        </Link>
+                        <Badge tone={statusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
       </div>
-      <p className="mt-2 text-xl font-semibold tracking-tight">{value}</p>
-    </Card>
+      <p className="mt-2 text-sm text-foreground">{order.customerName ?? 'Cliente não informado'}</p>
+      <p className="mt-1 text-xs text-muted">
+        {formatDate(order.createdAt)}
+        {order.warehouseName ? ` · ${order.warehouseName}` : ''}
+      </p>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <p className="font-semibold">{formatCurrency(order.total)}</p>
+        {confirmable ? (
+          <Button variant="secondary" className="min-h-9 px-3 py-1.5" onClick={onConfirm}>
+            <IconCircleCheck className="size-4" />
+            Confirmar
+          </Button>
+        ) : (
+          <Button variant="ghost" asChild className="min-h-9 px-3 py-1.5">
+            <Link href={`/vendas/${order.id}`}>Abrir</Link>
+          </Button>
+        )}
+      </div>
+    </article>
   );
 }
 
@@ -319,11 +423,21 @@ function ConfirmOrder({
       title="Confirmar venda"
       description="A confirmação pode baixar o estoque e não deve ocorrer no cadastro inicial."
       onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+            Voltar
+          </Button>
+          <Button onClick={confirm} disabled={submitting}>
+            {submitting ? 'Confirmando...' : 'Confirmar venda'}
+          </Button>
+        </>
+      }
     >
       {error ? <InlineAlert>{error}</InlineAlert> : null}
       <div className="rounded-lg border bg-surface-subtle p-4">
         <div className="flex items-start gap-3">
-          <ShoppingCart className="mt-0.5 size-5 text-primary" />
+          <IconShoppingCart className="mt-0.5 size-5 text-primary" />
           <div>
             <p className="font-semibold">Venda #{order?.number}</p>
             <p className="mt-1 text-sm text-muted">
@@ -333,16 +447,12 @@ function ConfirmOrder({
           </div>
         </div>
       </div>
-      <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button variant="secondary" onClick={onClose} disabled={submitting}>
-          Voltar
-        </Button>
-        <Button onClick={confirm} disabled={submitting}>
-          {submitting ? 'Confirmando...' : 'Confirmar venda'}
-        </Button>
-      </div>
     </Modal>
   );
+}
+
+function orderStatusLabel(status: string): string {
+  return status.toUpperCase() === 'PICKING' ? 'Separando' : humanizeStatus(status);
 }
 
 function statusTone(status: string): 'neutral' | 'success' | 'warning' | 'danger' {

@@ -1,17 +1,37 @@
-import { Body, Controller, Get, HttpStatus, Injectable, Module, Post } from '@nestjs/common';
 import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Injectable,
+  Module,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import {
+  CreateWarehouseRequest,
   CreateInventoryMovementRequest,
+  UpdateWarehouseRequest,
+  createWarehouseRequestSchema,
   createInventoryMovementRequestSchema,
+  updateWarehouseRequestSchema,
+  uuidSchema,
 } from '@kommex/contracts';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { AuditModule, AuditService } from '../audit/audit.module';
 import { DomainError, ZodValidationPipe } from '../common/http';
 import { DatabaseService } from '../database/database.service';
 import {
   auditEvents,
   branches,
+  cashRegisters,
+  cashSessions,
   inventoryMovements,
+  inventoryTransfers,
   products,
+  purchaseOrders,
+  salesOrders,
   stockBalances,
   warehouseLocations,
   warehouses,
@@ -60,6 +80,10 @@ export class InventoryService {
         locationId: stockBalances.locationId,
         locationCode: warehouseLocations.code,
         locationName: warehouseLocations.name,
+        locationAisle: warehouseLocations.aisle,
+        locationRack: warehouseLocations.rack,
+        locationShelf: warehouseLocations.shelf,
+        locationBin: warehouseLocations.bin,
         storageType: warehouseLocations.storageType,
         quantity: stockBalances.quantity,
         reservedQuantity: stockBalances.reservedQuantity,
@@ -122,6 +146,10 @@ export class InventoryService {
         locationId: row.locationId,
         locationCode: row.locationCode,
         locationName: row.locationName,
+        locationAisle: row.locationAisle,
+        locationRack: row.locationRack,
+        locationShelf: row.locationShelf,
+        locationBin: row.locationBin,
         storageType: row.storageType,
         minimumQuantity: effective,
         suggestedMinimumQuantity: suggestedMinimum,
@@ -158,6 +186,169 @@ export class InventoryService {
       createdAt: warehouse.createdAt.toISOString(),
       updatedAt: warehouse.updatedAt.toISOString(),
     }));
+  }
+
+  async createWarehouse(principal: AuthenticatedUser, input: CreateWarehouseRequest) {
+    assertPermission(principal, 'organization.write');
+    const branch = await this.database.db.query.branches.findFirst({
+      where: and(
+        eq(branches.organizationId, principal.organizationId),
+        eq(branches.id, input.branchId),
+        eq(branches.active, true),
+      ),
+    });
+    if (!branch) throw new DomainError('Branch not found', HttpStatus.NOT_FOUND);
+    const duplicate = await this.database.db.query.warehouses.findFirst({
+      where: and(
+        eq(warehouses.organizationId, principal.organizationId),
+        sql`lower(${warehouses.name}) = lower(${input.name})`,
+      ),
+    });
+    if (duplicate) throw new DomainError('Warehouse name already exists', HttpStatus.CONFLICT);
+
+    const [created] = await this.database.db
+      .insert(warehouses)
+      .values({
+        organizationId: principal.organizationId,
+        branchId: input.branchId,
+        name: input.name,
+      })
+      .returning();
+    await this.database.db.insert(auditEvents).values(
+      this.audit.event({
+        organizationId: principal.organizationId,
+        actorUserId: principal.userId,
+        action: 'warehouse.created',
+        entityType: 'warehouse',
+        entityId: created!.id,
+        payload: { branchId: input.branchId, name: input.name },
+      }),
+    );
+    return { ...created, branchName: branch.name };
+  }
+
+  async updateWarehouse(
+    principal: AuthenticatedUser,
+    warehouseId: string,
+    input: UpdateWarehouseRequest,
+  ) {
+    assertPermission(principal, 'organization.write');
+    const warehouse = await this.database.db.query.warehouses.findFirst({
+      where: and(
+        eq(warehouses.organizationId, principal.organizationId),
+        eq(warehouses.id, warehouseId),
+      ),
+    });
+    if (!warehouse) throw new DomainError('Warehouse not found', HttpStatus.NOT_FOUND);
+
+    if (input.name && input.name.toLocaleLowerCase() !== warehouse.name.toLocaleLowerCase()) {
+      const duplicate = await this.database.db.query.warehouses.findFirst({
+        where: and(
+          eq(warehouses.organizationId, principal.organizationId),
+          ne(warehouses.id, warehouseId),
+          sql`lower(${warehouses.name}) = lower(${input.name})`,
+        ),
+      });
+      if (duplicate) throw new DomainError('Warehouse name already exists', HttpStatus.CONFLICT);
+    }
+    if (input.active === false && warehouse.active) {
+      await this.assertWarehouseCanDeactivate(principal.organizationId, warehouseId);
+    }
+
+    const [updated] = await this.database.db
+      .update(warehouses)
+      .set({
+        ...(input.name ? { name: input.name } : {}),
+        ...(input.active === undefined ? {} : { active: input.active }),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(warehouses.organizationId, principal.organizationId),
+          eq(warehouses.id, warehouseId),
+        ),
+      )
+      .returning();
+    await this.database.db.insert(auditEvents).values(
+      this.audit.event({
+        organizationId: principal.organizationId,
+        actorUserId: principal.userId,
+        action: 'warehouse.updated',
+        entityType: 'warehouse',
+        entityId: warehouseId,
+        payload: input,
+      }),
+    );
+    return updated;
+  }
+
+  private async assertWarehouseCanDeactivate(organizationId: string, warehouseId: string) {
+    const balance = await this.database.db.query.stockBalances.findFirst({
+      where: and(
+        eq(stockBalances.organizationId, organizationId),
+        eq(stockBalances.warehouseId, warehouseId),
+        or(ne(stockBalances.quantity, '0'), ne(stockBalances.reservedQuantity, '0')),
+      ),
+    });
+    if (balance) {
+      throw new DomainError(
+        'Warehouse with stock or reservations cannot be deactivated',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const [openCash] = await this.database.db
+      .select({ id: cashSessions.id })
+      .from(cashSessions)
+      .innerJoin(
+        cashRegisters,
+        and(
+          eq(cashRegisters.organizationId, cashSessions.organizationId),
+          eq(cashRegisters.id, cashSessions.registerId),
+        ),
+      )
+      .where(
+        and(
+          eq(cashSessions.organizationId, organizationId),
+          eq(cashRegisters.warehouseId, warehouseId),
+          eq(cashSessions.status, 'OPEN'),
+        ),
+      )
+      .limit(1);
+    if (openCash) {
+      throw new DomainError('Warehouse with an open cash session cannot be deactivated', HttpStatus.CONFLICT);
+    }
+    const [sale, purchase, transfer] = await Promise.all([
+      this.database.db.query.salesOrders.findFirst({
+        where: and(
+          eq(salesOrders.organizationId, organizationId),
+          eq(salesOrders.warehouseId, warehouseId),
+          inArray(salesOrders.status, ['DRAFT', 'RESERVED', 'PICKING']),
+        ),
+      }),
+      this.database.db.query.purchaseOrders.findFirst({
+        where: and(
+          eq(purchaseOrders.organizationId, organizationId),
+          eq(purchaseOrders.warehouseId, warehouseId),
+          inArray(purchaseOrders.status, ['DRAFT', 'APPROVED']),
+        ),
+      }),
+      this.database.db.query.inventoryTransfers.findFirst({
+        where: and(
+          eq(inventoryTransfers.organizationId, organizationId),
+          or(
+            eq(inventoryTransfers.fromWarehouseId, warehouseId),
+            eq(inventoryTransfers.toWarehouseId, warehouseId),
+          ),
+          eq(inventoryTransfers.status, 'DRAFT'),
+        ),
+      }),
+    ]);
+    if (sale || purchase || transfer) {
+      throw new DomainError(
+        'Warehouse with pending operations cannot be deactivated',
+        HttpStatus.CONFLICT,
+      );
+    }
   }
 
   async move(principal: AuthenticatedUser, input: CreateInventoryMovementRequest) {
@@ -307,6 +498,23 @@ export class InventoryController {
   @Get('warehouses')
   warehouses(@CurrentTenant() principal: AuthenticatedUser) {
     return this.inventory.listWarehouses(principal.organizationId);
+  }
+
+  @Post('warehouses')
+  createWarehouse(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createWarehouseRequestSchema)) input: CreateWarehouseRequest,
+  ) {
+    return this.inventory.createWarehouse(principal, input);
+  }
+
+  @Patch('warehouses/:id')
+  updateWarehouse(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(uuidSchema)) warehouseId: string,
+    @Body(new ZodValidationPipe(updateWarehouseRequestSchema)) input: UpdateWarehouseRequest,
+  ) {
+    return this.inventory.updateWarehouse(principal, warehouseId, input);
   }
 
   @Post('movements')

@@ -56,7 +56,7 @@ function parseCollection<T, Input>(
   if (envelope.success) {
     return envelope.data.items;
   }
-  throw new ApiError('A lista retornada pela API é inválida.', {
+  throw new ApiError('A lista veio em um formato inesperado.', {
     code: 'invalid_response',
   });
 }
@@ -86,7 +86,7 @@ export const resources = {
     const payload = await apiRequest<unknown>('/dashboard');
     const parsed = dashboardSchema.safeParse(payload);
     if (!parsed.success) {
-      throw new ApiError('O resumo retornado pela API é inválido.', {
+      throw new ApiError('O resumo veio incompleto.', {
         code: 'invalid_response',
       });
     }
@@ -134,7 +134,7 @@ export async function submitCustomer(input: CreateCustomerRequest): Promise<'cre
     return 'created';
   }
   throw new ApiError(
-    'O cadastro de clientes exige conexão porque a API ainda não oferece idempotência para esse comando.',
+    'O cadastro de clientes precisa de conexão.',
     { code: 'network' },
   );
 }
@@ -148,7 +148,7 @@ async function createAndConfirmSale(payload: CreateSalesOrderRequest): Promise<v
   });
   const created = createdSaleSchema.safeParse(createdPayload);
   if (!created.success) {
-    throw new ApiError('A API não identificou a venda criada.', {
+    throw new ApiError('Não foi possível identificar a venda criada.', {
       code: 'invalid_response',
     });
   }

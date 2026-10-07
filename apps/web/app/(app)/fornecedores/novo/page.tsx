@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { IconArrowLeft } from '@tabler/icons-react';
 import Link from 'next/link';
 
 import { SupplierForm } from '@/components/forms/supplier-form';
@@ -14,7 +14,7 @@ export default function NewSupplierPage(): React.ReactNode {
         actions={
           <Button variant="secondary" asChild>
             <Link href="/fornecedores">
-              <ArrowLeft className="size-4" />
+              <IconArrowLeft className="size-4" />
               Voltar
             </Link>
           </Button>

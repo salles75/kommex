@@ -1,0 +1,90 @@
+import { HttpStatus } from '@nestjs/common';
+
+import { domainProblem } from '../common/http';
+
+export const FISCAL_DATA_MISSING = 'FISCAL_DATA_MISSING';
+export const FISCAL_PROVIDER_NOT_CONFIGURED = 'FISCAL_PROVIDER_NOT_CONFIGURED';
+export const FISCAL_CANCEL_WINDOW = 'FISCAL_CANCEL_WINDOW';
+
+export type FiscalStatus =
+  | 'DRAFT'
+  | 'VALIDATED'
+  | 'QUEUED'
+  | 'SUBMITTED'
+  | 'AUTHORIZED'
+  | 'REJECTED'
+  | 'CANCELED';
+
+const NEXT: Record<FiscalStatus, readonly FiscalStatus[]> = {
+  DRAFT: ['VALIDATED'],
+  VALIDATED: ['QUEUED'],
+  QUEUED: ['SUBMITTED', 'REJECTED'],
+  SUBMITTED: ['AUTHORIZED', 'REJECTED'],
+  AUTHORIZED: ['CANCELED'],
+  REJECTED: ['QUEUED'],
+  CANCELED: [],
+};
+
+export function assertFiscalTransition(from: FiscalStatus, to: FiscalStatus): void {
+  if (!NEXT[from].includes(to)) {
+    throw domainProblem(
+      'FISCAL_TRANSITION',
+      `Fiscal document cannot move from ${from} to ${to}`,
+      HttpStatus.CONFLICT,
+    );
+  }
+}
+
+export function missingFiscalFields(input: {
+  kind: 'NFCE' | 'NFE';
+  organizationDocument: string | null;
+  branchState: string | null;
+  branchCity: string | null;
+  customerDocument?: string | null;
+  lines: Array<{ ncm: string | null; cfop: string | null; name: string }>;
+}): string[] {
+  const missing: string[] = [];
+  if (!input.organizationDocument) missing.push('organization.document');
+  if (!input.branchState) missing.push('branch.state');
+  if (!input.branchCity) missing.push('branch.city');
+  if (input.kind === 'NFE' && !input.customerDocument) missing.push('customer.document');
+  input.lines.forEach((line, index) => {
+    if (!line.ncm) missing.push(`items.${index}.ncm`);
+    if (!line.cfop) missing.push(`items.${index}.cfop`);
+  });
+  return missing;
+}
+
+export function assertFiscalData(input: Parameters<typeof missingFiscalFields>[0]): void {
+  const missing = missingFiscalFields(input);
+  if (missing.length) {
+    throw domainProblem(
+      FISCAL_DATA_MISSING,
+      `Fiscal data missing: ${missing.join(', ')}`,
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+  }
+}
+
+export function withinCancelWindow(authorizedAt: Date, minutes: number, now: Date): boolean {
+  return now.getTime() - authorizedAt.getTime() <= minutes * 60_000;
+}
+
+export function orderFiscalStatus(
+  authorizedQuantities: Map<string, number>,
+  orderQuantities: Map<string, number>,
+): 'NONE' | 'PARTIAL' | 'AUTHORIZED' {
+  let any = false;
+  let complete = orderQuantities.size > 0;
+  for (const [productId, quantity] of orderQuantities) {
+    const authorized = authorizedQuantities.get(productId) ?? 0;
+    if (authorized > 0) any = true;
+    if (authorized + 0.00001 < quantity) complete = false;
+  }
+  if (!any) return 'NONE';
+  return complete ? 'AUTHORIZED' : 'PARTIAL';
+}
+
+export function sandboxProtocol(documentId: string): string {
+  return `SANDBOX-${documentId}`;
+}

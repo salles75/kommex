@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpStatus,
   Injectable,
   Module,
   NotFoundException,
@@ -18,7 +19,7 @@ import {
 } from '@kommex/contracts';
 import { and, desc, eq } from 'drizzle-orm';
 import { AuditModule, AuditService } from '../audit/audit.module';
-import { ZodValidationPipe } from '../common/http';
+import { DomainError, ZodValidationPipe } from '../common/http';
 import { DatabaseService } from '../database/database.service';
 import { auditEvents, suppliers } from '../database/schema';
 import { assertPrivilegedFieldChanges, AuthenticatedUser } from '../identity/identity.module';
@@ -82,6 +83,18 @@ export class SuppliersService {
       'suppliers.privileged_fields',
     );
     return this.database.db.transaction(async (tx) => {
+      if (input.document) {
+        const duplicate = await tx.query.suppliers.findFirst({
+          columns: { id: true },
+          where: and(
+            eq(suppliers.organizationId, principal.organizationId),
+            eq(suppliers.document, input.document),
+          ),
+        });
+        if (duplicate) {
+          throw new DomainError('CPF/CNPJ is already registered', HttpStatus.CONFLICT);
+        }
+      }
       const supplier = (
         await tx
           .insert(suppliers)
@@ -112,6 +125,18 @@ export class SuppliersService {
       'suppliers.privileged_fields',
     );
     return this.database.db.transaction(async (tx) => {
+      if (input.document) {
+        const duplicate = await tx.query.suppliers.findFirst({
+          columns: { id: true },
+          where: and(
+            eq(suppliers.organizationId, principal.organizationId),
+            eq(suppliers.document, input.document),
+          ),
+        });
+        if (duplicate && duplicate.id !== supplierId) {
+          throw new DomainError('CPF/CNPJ is already registered', HttpStatus.CONFLICT);
+        }
+      }
       const supplier = (
         await tx
           .update(suppliers)
@@ -129,6 +154,12 @@ export class SuppliersService {
       )[0];
       if (!supplier) {
         throw new NotFoundException('Supplier not found');
+      }
+      if (
+        supplier.document &&
+        supplier.kind !== (supplier.document.length === 11 ? 'PERSON' : 'COMPANY')
+      ) {
+        throw new DomainError('Supplier kind does not match the CPF/CNPJ', HttpStatus.BAD_REQUEST);
       }
       await tx.insert(auditEvents).values(
         this.audit.event({

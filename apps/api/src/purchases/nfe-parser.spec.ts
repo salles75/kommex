@@ -10,7 +10,7 @@ const SAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
         <dhEmi>2026-09-08T10:00:00-03:00</dhEmi>
       </ide>
       <emit>
-        <CNPJ>12.345.678/0001-99</CNPJ>
+        <CNPJ>11.222.333/0001-81</CNPJ>
         <xNome>Fornecedor XML Ltda</xNome>
         <IE>123456789</IE>
       </emit>
@@ -36,7 +36,7 @@ describe('NF-e XML parser', () => {
     const parsed = parseNfeXml(SAMPLE_XML);
     expect(parsed.accessKey).toBe('35200112345678000199550010000000011234567890');
     expect(parsed.number).toBe('1');
-    expect(parsed.supplierDocument).toBe('12345678000199');
+    expect(parsed.supplierDocument).toBe('11222333000181');
     expect(parsed.supplierName).toBe('Fornecedor XML Ltda');
     expect(parsed.items).toEqual([
       expect.objectContaining({

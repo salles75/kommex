@@ -88,6 +88,23 @@ export const warehouseSchema = z.object({
 });
 export type Warehouse = z.infer<typeof warehouseSchema>;
 
+export const createWarehouseRequestSchema = z
+  .object({
+    branchId: uuidSchema,
+    name: z.string().trim().min(2).max(160),
+  })
+  .strict();
+export type CreateWarehouseRequest = z.infer<typeof createWarehouseRequestSchema>;
+
+export const updateWarehouseRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160).optional(),
+    active: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');
+export type UpdateWarehouseRequest = z.infer<typeof updateWarehouseRequestSchema>;
+
 export const inventoryTransferStatusSchema = z.enum(['DRAFT', 'COMPLETED', 'CANCELED']);
 export type InventoryTransferStatus = z.infer<typeof inventoryTransferStatusSchema>;
 

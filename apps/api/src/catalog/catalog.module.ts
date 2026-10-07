@@ -4,6 +4,7 @@ import {
   Get,
   Injectable,
   Module,
+  HttpStatus,
   NotFoundException,
   Param,
   Patch,
@@ -16,12 +17,13 @@ import {
   updateProductRequestSchema,
   uuidSchema,
 } from '@kommex/contracts';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, or } from 'drizzle-orm';
 import { AuditModule, AuditService } from '../audit/audit.module';
 import { DomainError, ZodValidationPipe } from '../common/http';
+import { toDecimal } from '../common/numeric';
 import { DatabaseService } from '../database/database.service';
 import { auditEvents, products } from '../database/schema';
-import { assertPrivilegedFieldChanges, AuthenticatedUser } from '../identity/identity.module';
+import { assertPermission, assertPrivilegedFieldChanges, AuthenticatedUser } from '../identity/identity.module';
 import {
   computeSuggestedMinimum,
   loadSalesVelocity,
@@ -29,13 +31,17 @@ import {
   resolveMinimumStockMode,
   SALES_LOOKBACK_DAYS,
 } from '../inventory/replenishment';
+import { priceFromMarkup } from '../pricing/markup';
 import { CurrentTenant } from '../tenants/tenants.module';
+import { ProductPackagesController } from './packages.controller';
 
 const protectedProductFields = [
   'costPrice',
   'minimumPrice',
   'wholesalePrice',
   'maxDiscountPercent',
+  'markupPercent',
+  'wholesaleMarkupPercent',
   'trackStock',
   'minimumStockMode',
   'coverageDays',
@@ -47,6 +53,15 @@ const protectedProductFields = [
   'cest',
   'originCode',
   'taxRate',
+  'cfopInternal',
+  'cfopInterstate',
+  'icmsCst',
+  'icmsCsosn',
+  'pisCst',
+  'cofinsCst',
+  'icmsRate',
+  'pisRate',
+  'cofinsRate',
   'status',
   'active',
 ] as const;
@@ -81,6 +96,9 @@ function serializeProduct(row: ProductRow, quantitySold = 0) {
     wholesalePrice: product.wholesalePrice === null ? null : Number(product.wholesalePrice),
     maxDiscountPercent:
       product.maxDiscountPercent === null ? null : Number(product.maxDiscountPercent),
+    markupPercent: product.markupPercent === null ? null : Number(product.markupPercent),
+    wholesaleMarkupPercent:
+      product.wholesaleMarkupPercent === null ? null : Number(product.wholesaleMarkupPercent),
     minimumStock: product.minimumStock === null ? null : Number(product.minimumStock),
     maximumStock: product.maximumStock === null ? null : Number(product.maximumStock),
     coverageDays: product.coverageDays,
@@ -91,6 +109,9 @@ function serializeProduct(row: ProductRow, quantitySold = 0) {
     salesLookbackDays: SALES_LOOKBACK_DAYS,
     minimumStockSource: source,
     taxRate: product.taxRate === null ? null : Number(product.taxRate),
+    icmsRate: product.icmsRate === null ? null : Number(product.icmsRate),
+    pisRate: product.pisRate === null ? null : Number(product.pisRate),
+    cofinsRate: product.cofinsRate === null ? null : Number(product.cofinsRate),
     grossWeight: product.grossWeight === null ? null : Number(product.grossWeight),
     netWeight: product.netWeight === null ? null : Number(product.netWeight),
     dimensionsLength: product.dimensionsLength === null ? null : Number(product.dimensionsLength),
@@ -103,6 +124,36 @@ function serializeProduct(row: ProductRow, quantitySold = 0) {
 
 function toDatabaseDecimal(value: number | null | undefined): string | null | undefined {
   return value == null ? value : value.toFixed(4);
+}
+
+function percentColumn(value: number | null | undefined): string | null | undefined {
+  return value == null ? value : value.toFixed(2);
+}
+
+function storedNumber(value: string | null | undefined): number | null {
+  return value == null ? null : Number(value);
+}
+
+function retailPrice(
+  cost: number | null | undefined,
+  markup: number | null | undefined,
+  fallback: string | undefined,
+  minimum: number | null | undefined,
+): string | undefined {
+  const price = markup != null && cost != null ? priceFromMarkup(cost, markup) : fallback;
+  if (price != null && minimum != null && toDecimal(price).lessThan(minimum)) {
+    throw new DomainError('Markup price is below the minimum price', HttpStatus.CONFLICT);
+  }
+  return price;
+}
+
+function wholesalePrice(
+  cost: number | null | undefined,
+  markup: number | null | undefined,
+  fallback: string | null | undefined,
+): string | null | undefined {
+  if (markup != null && cost != null) return priceFromMarkup(cost, markup);
+  return fallback;
 }
 
 function validateProductState(existing: ProductRow, input: UpdateProductRequest): void {
@@ -208,13 +259,24 @@ export class CatalogService {
             preferredStorageType: storageType,
             minimumStockMode,
             costPrice: toDatabaseDecimal(input.costPrice),
-            price: input.price.toFixed(4),
+            price:
+              retailPrice(input.costPrice, input.markupPercent, input.price.toFixed(4), input.minimumPrice) ??
+              input.price.toFixed(4),
             minimumPrice: toDatabaseDecimal(input.minimumPrice),
-            wholesalePrice: toDatabaseDecimal(input.wholesalePrice),
+            wholesalePrice: wholesalePrice(
+              input.costPrice,
+              input.wholesaleMarkupPercent,
+              toDatabaseDecimal(input.wholesalePrice),
+            ),
             maxDiscountPercent: toDatabaseDecimal(input.maxDiscountPercent),
+            markupPercent: percentColumn(input.markupPercent),
+            wholesaleMarkupPercent: percentColumn(input.wholesaleMarkupPercent),
             minimumStock: toDatabaseDecimal(input.minimumStock),
             maximumStock: toDatabaseDecimal(input.maximumStock),
             taxRate: toDatabaseDecimal(input.taxRate),
+            icmsRate: toDatabaseDecimal(input.icmsRate),
+            pisRate: toDatabaseDecimal(input.pisRate),
+            cofinsRate: toDatabaseDecimal(input.cofinsRate),
             grossWeight: toDatabaseDecimal(input.grossWeight),
             netWeight: toDatabaseDecimal(input.netWeight),
             dimensionsLength: toDatabaseDecimal(input.dimensionsLength),
@@ -267,6 +329,16 @@ export class CatalogService {
         input.active ?? (input.status === undefined ? undefined : input.status === 'ACTIVE');
       const sku = resolveProductSku(input);
       const { code: _code, sku: _inputSku, storageType, ...rest } = input;
+      const nextCost = input.costPrice !== undefined ? input.costPrice : storedNumber(existing.costPrice);
+      const nextMarkup = input.markupPercent !== undefined ? input.markupPercent : storedNumber(existing.markupPercent);
+      const nextWholesaleMarkup =
+        input.wholesaleMarkupPercent !== undefined
+          ? input.wholesaleMarkupPercent
+          : storedNumber(existing.wholesaleMarkupPercent);
+      const nextMinimum =
+        input.minimumPrice !== undefined ? input.minimumPrice : storedNumber(existing.minimumPrice);
+      const repriceRetail = input.markupPercent !== undefined || input.costPrice !== undefined;
+      const repriceWholesale = input.wholesaleMarkupPercent !== undefined || input.costPrice !== undefined;
       const product = (
         await tx
           .update(products)
@@ -279,13 +351,33 @@ export class CatalogService {
               existingMode: existing.minimumStockMode,
             }),
             costPrice: toDatabaseDecimal(input.costPrice),
-            price: input.price === undefined ? undefined : input.price.toFixed(4),
+            price: repriceRetail
+              ? retailPrice(
+                  nextCost,
+                  nextMarkup,
+                  input.price === undefined ? undefined : input.price.toFixed(4),
+                  nextMinimum,
+                )
+              : input.price === undefined
+                ? undefined
+                : input.price.toFixed(4),
             minimumPrice: toDatabaseDecimal(input.minimumPrice),
-            wholesalePrice: toDatabaseDecimal(input.wholesalePrice),
+            wholesalePrice: repriceWholesale
+              ? wholesalePrice(
+                  nextCost,
+                  nextWholesaleMarkup,
+                  toDatabaseDecimal(input.wholesalePrice),
+                )
+              : toDatabaseDecimal(input.wholesalePrice),
             maxDiscountPercent: toDatabaseDecimal(input.maxDiscountPercent),
+            markupPercent: percentColumn(input.markupPercent),
+            wholesaleMarkupPercent: percentColumn(input.wholesaleMarkupPercent),
             minimumStock: toDatabaseDecimal(input.minimumStock),
             maximumStock: toDatabaseDecimal(input.maximumStock),
             taxRate: toDatabaseDecimal(input.taxRate),
+            icmsRate: toDatabaseDecimal(input.icmsRate),
+            pisRate: toDatabaseDecimal(input.pisRate),
+            cofinsRate: toDatabaseDecimal(input.cofinsRate),
             grossWeight: toDatabaseDecimal(input.grossWeight),
             netWeight: toDatabaseDecimal(input.netWeight),
             dimensionsLength: toDatabaseDecimal(input.dimensionsLength),
@@ -314,6 +406,55 @@ export class CatalogService {
       return serializeProduct(product, velocity.get(product.id) ?? 0);
     });
   }
+
+  async reprice(principal: AuthenticatedUser) {
+    assertPermission(principal, 'catalog.privileged_fields');
+    return this.database.db.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(products)
+        .where(
+          and(
+            eq(products.organizationId, principal.organizationId),
+            isNotNull(products.costPrice),
+            or(isNotNull(products.markupPercent), isNotNull(products.wholesaleMarkupPercent)),
+          ),
+        );
+      let updated = 0;
+      let skipped = 0;
+      for (const row of rows) {
+        const cost = storedNumber(row.costPrice);
+        if (cost == null) continue;
+        const price = row.markupPercent == null ? null : priceFromMarkup(cost, row.markupPercent);
+        if (price != null && storedNumber(row.minimumPrice) != null && toDecimal(price).lessThan(storedNumber(row.minimumPrice)!)) {
+          skipped += 1;
+          continue;
+        }
+        await tx
+          .update(products)
+          .set({
+            ...(price ? { price } : {}),
+            ...(row.wholesaleMarkupPercent == null
+              ? {}
+              : { wholesalePrice: priceFromMarkup(cost, row.wholesaleMarkupPercent) }),
+            updatedAt: new Date(),
+          })
+          .where(and(eq(products.organizationId, principal.organizationId), eq(products.id, row.id)));
+        updated += 1;
+      }
+      await tx.insert(auditEvents).values(
+        this.audit.event({
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'product.repriced',
+          entityType: 'product',
+          entityId: principal.organizationId,
+          payload: { updated, skipped },
+        }),
+      );
+      return { updated, skipped };
+    });
+  }
 }
 
 @Controller('products')
@@ -331,6 +472,11 @@ export class CatalogController {
     @Param('id', new ZodValidationPipe(uuidSchema)) productId: string,
   ) {
     return this.catalog.detail(principal.organizationId, productId);
+  }
+
+  @Post('reprice')
+  reprice(@CurrentTenant() principal: AuthenticatedUser) {
+    return this.catalog.reprice(principal);
   }
 
   @Post()
@@ -353,7 +499,7 @@ export class CatalogController {
 
 @Module({
   imports: [AuditModule],
-  controllers: [CatalogController],
+  controllers: [CatalogController, ProductPackagesController],
   providers: [CatalogService],
 })
 export class CatalogModule {}

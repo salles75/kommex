@@ -7,6 +7,14 @@ export const createSalesOrderRequestSchema = z
     warehouseId: uuidSchema,
     customerId: uuidSchema.optional(),
     priceListId: uuidSchema.optional(),
+    channel: z.enum(['COUNTER', 'ORDER', 'FIELD']).optional(),
+    paymentMode: z.enum(['CASH', 'CREDIT']).optional(),
+    notes: z.string().trim().max(500).optional(),
+    sellerUserId: uuidSchema.optional(),
+    carrierName: z.string().trim().max(160).optional(),
+    freightAmount: decimalInputSchema.nonnegative().optional(),
+    installmentCount: z.number().int().min(1).max(48).optional(),
+    discountPercent: decimalInputSchema.min(0).max(100).optional(),
     idempotencyKey: idempotencyKeySchema,
     items: z
       .array(
@@ -15,6 +23,8 @@ export const createSalesOrderRequestSchema = z
             productId: uuidSchema,
             quantity: decimalInputSchema.positive(),
             unitPrice: decimalInputSchema.nonnegative().optional(),
+            discountPercent: decimalInputSchema.min(0).max(100).optional(),
+            packageId: uuidSchema.optional(),
           })
           .strict(),
       )
@@ -23,6 +33,33 @@ export const createSalesOrderRequestSchema = z
   })
   .strict();
 export type CreateSalesOrderRequest = z.infer<typeof createSalesOrderRequestSchema>;
+
+export const updateSalesOrderRequestSchema = createSalesOrderRequestSchema
+  .omit({ idempotencyKey: true })
+  .strict();
+export type UpdateSalesOrderRequest = z.infer<typeof updateSalesOrderRequestSchema>;
+
+export const confirmSalesOrderRequestSchema = z.preprocess(
+  (value) => value ?? {},
+  z
+    .object({
+      sessionId: uuidSchema.optional(),
+      tenders: z
+        .array(
+          z
+            .object({
+              method: z.enum(['CASH', 'PIX', 'CARD', 'STORE_CREDIT']),
+              amount: decimalInputSchema.positive(),
+              voucherId: uuidSchema.optional(),
+            })
+            .strict(),
+        )
+        .max(10)
+        .optional(),
+    })
+    .strict(),
+);
+export type ConfirmSalesOrderRequest = z.infer<typeof confirmSalesOrderRequestSchema>;
 
 export const salesOrderStatusSchema = z.enum([
   'DRAFT',

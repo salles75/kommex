@@ -190,7 +190,7 @@ export class WmsService {
         throw new DomainError('Sales order not found', HttpStatus.NOT_FOUND);
       }
 
-      if (order.status !== 'CONFIRMED') {
+      if (order.status !== 'CONFIRMED' && order.status !== 'PICKING') {
         throw new DomainError(
           'Only confirmed sales orders can have picking tasks',
           HttpStatus.CONFLICT,
@@ -206,10 +206,7 @@ export class WmsService {
       });
 
       if (existingTask) {
-        throw new DomainError(
-          'Sales order already has an active picking task',
-          HttpStatus.CONFLICT,
-        );
+        return existingTask;
       }
 
       await lockActiveWarehouse(tx, principal.organizationId, input.warehouseId);
@@ -872,6 +869,26 @@ export class WmsService {
       }
 
       if (task.status !== 'CHECKED') {
+        const pickedRows = await tx
+          .select({ pickedQuantity: pickingTaskItems.pickedQuantity })
+          .from(pickingTaskItems)
+          .where(
+            and(
+              eq(pickingTaskItems.organizationId, principal.organizationId),
+              eq(pickingTaskItems.pickingTaskId, input.pickingTaskId),
+            ),
+          );
+        const hasAnyPicked = pickedRows.some((item) =>
+          toDecimal(item.pickedQuantity).greaterThan(0),
+        );
+        if (!hasAnyPicked) {
+          throw new DomainError(
+            'Cannot ship without scanning any items',
+            HttpStatus.CONFLICT,
+            'https://kommex.local/problems/nothing-picked',
+            'NOTHING_PICKED',
+          );
+        }
         throw new DomainError(
           'Only checked picking tasks can be shipped',
           HttpStatus.CONFLICT,

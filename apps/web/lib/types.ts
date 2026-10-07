@@ -127,6 +127,8 @@ export interface ProductView {
   minimumPrice: number | null;
   wholesalePrice: number | null;
   maxDiscountPercent: number | null;
+  markupPercent: number | null;
+  wholesaleMarkupPercent: number | null;
   trackStock: boolean;
   minimumStockMode: 'AUTOMATIC' | 'MANUAL';
   coverageDays: number | null;
@@ -143,6 +145,15 @@ export interface ProductView {
   cest: string | null;
   originCode: string | null;
   taxRate: number | null;
+  cfopInternal?: string | null;
+  cfopInterstate?: string | null;
+  icmsCst?: string | null;
+  icmsCsosn?: string | null;
+  pisCst?: string | null;
+  cofinsCst?: string | null;
+  icmsRate?: number | null;
+  pisRate?: number | null;
+  cofinsRate?: number | null;
   grossWeight: number | null;
   netWeight: number | null;
   dimensionsLength: number | null;
@@ -172,6 +183,10 @@ export interface StockView {
   locationId: string | null;
   locationCode: string | null;
   locationName: string | null;
+  locationAisle: string | null;
+  locationRack: string | null;
+  locationShelf: string | null;
+  locationBin: string | null;
   storageType: string | null;
 }
 
@@ -264,6 +279,8 @@ export interface OrderView {
   priceListId: string | null;
   priceListName: string | null;
   status: string;
+  channel?: string;
+  fiscalStatus?: string;
   reserved: boolean;
   total: number | null;
   createdAt: string | null;
@@ -329,6 +346,7 @@ export interface PriceListView {
   validTo: string | null;
   isDefault: boolean;
   maxDiscountPercent: number | null;
+  markupPercent: number | null;
   status: PriceListStatus;
   createdAt: string | null;
   updatedAt: string | null;

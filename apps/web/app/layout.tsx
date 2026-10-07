@@ -1,6 +1,17 @@
 import type { Metadata } from 'next';
+import { Public_Sans, Source_Serif_4 } from 'next/font/google';
 
 import '@/app/globals.css';
+
+const sans = Public_Sans({
+  subsets: ['latin'],
+  variable: '--font-public',
+});
+
+const display = Source_Serif_4({
+  subsets: ['latin'],
+  variable: '--font-source-serif',
+});
 
 export const metadata: Metadata = {
   title: {
@@ -20,7 +31,7 @@ const themeScript = `
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
+    <html lang="pt-BR" className={`${sans.variable} ${display.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

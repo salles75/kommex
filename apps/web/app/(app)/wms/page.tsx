@@ -1,32 +1,18 @@
 'use client';
 
-import { Clock, Eye, Package } from 'lucide-react';
+import { IconClock, IconEye, IconPackage } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback } from 'react';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { apiFetch } from '@/lib/api';
+import { loadPickingTasks, wmsResource, type PickingTask } from '@/lib/screen-data';
 import { formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
 
-type PickingTask = {
-  id: string;
-  number: string;
-  salesOrderId: string;
-  warehouseName: string;
-  status: string;
-  assignedToName: string | null;
-  createdAt: string;
-};
-
 export default function WmsPage(): React.ReactNode {
-  const loader = useCallback(async () => {
-    const response = await apiFetch('wms/picking-tasks');
-    return response as PickingTask[];
-  }, []);
-
-  const { data, error, loading } = useResource(loader);
+  const loader = useCallback(() => loadPickingTasks(), []);
+  const { data, error, loading } = useResource(loader, wmsResource);
 
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} />;
@@ -46,14 +32,14 @@ export default function WmsPage(): React.ReactNode {
       <>
         {tasks.length > 0 && (
           <div className="mb-3 grid gap-3 sm:grid-cols-3">
-            <MetricCard label="Total de tarefas" value={String(tasks.length)} icon={Package} />
+            <MetricCard label="Total de tarefas" value={String(tasks.length)} icon={IconPackage} />
             <MetricCard
               label="Pendentes"
               value={String(pending)}
-              icon={Clock}
+              icon={IconClock}
               attention={pending > 0}
             />
-            <MetricCard label="Em andamento" value={String(inProgress)} icon={Package} />
+            <MetricCard label="Em andamento" value={String(inProgress)} icon={IconPackage} />
           </div>
         )}
         <Card>
@@ -92,7 +78,7 @@ export default function WmsPage(): React.ReactNode {
                         href={`/wms/${task.id}`}
                         className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
                       >
-                        <Eye className="size-4" />
+                        <IconEye className="size-4" />
                         Ver
                       </Link>
                     </td>

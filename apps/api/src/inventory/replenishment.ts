@@ -91,7 +91,7 @@ export async function loadSalesVelocity(
       and(
         eq(salesOrderItems.organizationId, organizationId),
         inArray(salesOrderItems.productId, productIds),
-        eq(salesOrders.status, 'CONFIRMED'),
+        inArray(salesOrders.status, ['CONFIRMED', 'RESERVED', 'PICKING', 'SHIPPED']),
         gte(salesOrders.confirmedAt, since),
       ),
     )

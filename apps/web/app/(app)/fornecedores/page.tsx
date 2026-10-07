@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, ChevronRight, Plus } from 'lucide-react';
+import { IconBuilding, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
-import { apiFetch, normalizeSuppliers } from '@/lib/api';
+import { useRenderWindow } from '@/components/ui/render-window';
+import { loadSuppliers, supplierResource } from '@/lib/screen-data';
 import type { SupplierView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 
@@ -16,8 +17,8 @@ export default function SuppliersPage(): React.ReactNode {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
   const [kind, setKind] = useState('ALL');
-  const loader = useCallback(async () => normalizeSuppliers(await apiFetch('suppliers')), []);
-  const { data, error, loading, reload } = useResource(loader);
+  const loader = useCallback(() => loadSuppliers(), []);
+  const { data, error, loading, reload } = useResource(loader, supplierResource);
   const filtered = useMemo(
     () =>
       (data ?? []).filter((supplier) => {
@@ -35,6 +36,7 @@ export default function SuppliersPage(): React.ReactNode {
       }),
     [data, kind, search, status],
   );
+  const { visible, sentinel } = useRenderWindow(filtered);
 
   return (
     <StickyPageLayout
@@ -45,7 +47,7 @@ export default function SuppliersPage(): React.ReactNode {
           actions={
             <Button asChild>
               <Link href="/fornecedores/novo">
-                <Plus className="size-4" />
+                <IconPlus className="size-4" />
                 Novo fornecedor
               </Link>
             </Button>
@@ -99,7 +101,7 @@ export default function SuppliersPage(): React.ReactNode {
             action={
               <Button asChild>
                 <Link href="/fornecedores/novo">
-                  <Plus className="size-4" />
+                  <IconPlus className="size-4" />
                   Cadastrar fornecedor
                 </Link>
               </Button>
@@ -112,14 +114,14 @@ export default function SuppliersPage(): React.ReactNode {
         {filtered.length ? (
           <>
             <div className="divide-y md:hidden">
-              {filtered.map((supplier) => (
+              {visible.map((supplier) => (
                 <Link
                   key={supplier.id}
                   href={`/fornecedores/${encodeURIComponent(supplier.id)}`}
                   className="flex items-start gap-3 p-4 hover:bg-surface-subtle"
                 >
                   <span className="rounded-lg bg-primary-soft p-2 text-primary">
-                    <Building2 className="size-4" aria-hidden="true" />
+                    <IconBuilding className="size-4" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-start justify-between gap-2">
@@ -136,7 +138,7 @@ export default function SuppliersPage(): React.ReactNode {
                         'Contato não informado'}
                     </span>
                   </span>
-                  <ChevronRight className="mt-1 size-4 shrink-0 text-muted" aria-hidden="true" />
+                  <IconChevronRight className="mt-1 size-4 shrink-0 text-muted" aria-hidden="true" />
                 </Link>
               ))}
             </div>
@@ -153,7 +155,7 @@ export default function SuppliersPage(): React.ReactNode {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filtered.map((supplier) => (
+                  {visible.map((supplier) => (
                     <tr key={supplier.id} className="hover:bg-surface-subtle">
                       <td className="px-3 py-2">
                         <Link
@@ -190,7 +192,7 @@ export default function SuppliersPage(): React.ReactNode {
                             aria-label={`Abrir fornecedor ${supplier.name}`}
                           >
                             Detalhes
-                            <ChevronRight className="size-4" aria-hidden="true" />
+                            <IconChevronRight className="size-4" aria-hidden="true" />
                           </Link>
                         </Button>
                       </td>
@@ -202,6 +204,7 @@ export default function SuppliersPage(): React.ReactNode {
           </>
         ) : null}
       </Card>
+      {sentinel}
     </StickyPageLayout>
   );
 }

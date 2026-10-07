@@ -1,6 +1,6 @@
 'use client';
 
-import { MapPin, Plus } from 'lucide-react';
+import { IconMapPin, IconPencil, IconPlus } from '@tabler/icons-react';
 import { useCallback, useMemo, useState } from 'react';
 
 import { InventoryNav } from '@/components/layout/inventory-nav';
@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/
 import { Field, Input, Select } from '@/components/ui/fields';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
+import { usePermission } from '@/lib/access';
 import { apiFetch, normalizeLocations, normalizeWarehouses } from '@/lib/api';
 import { composeLocationCode } from '@/lib/form-utils';
 import { formatLocationOccupancy, humanizeStatus } from '@/lib/format';
@@ -21,7 +22,9 @@ interface LocationResource {
 }
 
 export default function LocationsPage(): React.ReactNode {
+  const locationWrite = usePermission('inventory.locations.write');
   const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<WarehouseLocationView | null>(null);
   const [warehouseFilter, setWarehouseFilter] = useState('ALL');
   const loader = useCallback(async (): Promise<LocationResource> => {
     const [locationsPayload, warehousesPayload] = await Promise.all([
@@ -33,7 +36,7 @@ export default function LocationsPage(): React.ReactNode {
       warehouses: normalizeWarehouses(warehousesPayload).filter((warehouse) => warehouse.active),
     };
   }, []);
-  const { data, error, loading, reload } = useResource(loader);
+  const { data, error, loading, reload } = useResource(loader, { key: 'screen:locations', tags: ['inventory'] });
   const filtered = useMemo(
     () =>
       (data?.locations ?? []).filter(
@@ -48,10 +51,12 @@ export default function LocationsPage(): React.ReactNode {
         title="Localizações"
         description="Endereço no depósito. Vários produtos podem ocupar a mesma prateleira se ela for compartilhada e ainda tiver espaço."
         actions={
+          locationWrite.allowed ? (
           <Button onClick={() => setModalOpen(true)}>
-            <Plus className="size-4" />
+            <IconPlus className="size-4" />
             Nova localização
           </Button>
+          ) : null
         }
       />
       <InventoryNav />
@@ -85,10 +90,12 @@ export default function LocationsPage(): React.ReactNode {
             title="Nenhuma localização cadastrada"
             message="Cadastre corredor, estante e prateleira. A ocupação é opcional: exclusiva (um produto) ou compartilhada com capacidade."
             action={
+              locationWrite.allowed ? (
               <Button onClick={() => setModalOpen(true)}>
-                <MapPin className="size-4" />
+                <IconMapPin className="size-4" />
                 Cadastrar localização
               </Button>
+              ) : undefined
             }
           />
         ) : null}
@@ -104,6 +111,7 @@ export default function LocationsPage(): React.ReactNode {
                   <th className="px-5 py-3 font-semibold">Ocupação</th>
                   <th className="px-5 py-3 font-semibold">Endereço</th>
                   <th className="px-5 py-3 font-semibold">Status</th>
+                  <th className="px-5 py-3 text-right font-semibold">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -124,6 +132,18 @@ export default function LocationsPage(): React.ReactNode {
                         {location.isDefault ? 'Padrão' : location.active ? 'Ativa' : 'Inativa'}
                       </Badge>
                     </td>
+                    <td className="px-5 py-4 text-right">
+                      {locationWrite.allowed ? (
+                      <Button
+                        variant="ghost"
+                        className="min-h-9 px-3"
+                        onClick={() => setEditing(location)}
+                      >
+                        <IconPencil className="size-4" />
+                        Editar
+                      </Button>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -133,25 +153,42 @@ export default function LocationsPage(): React.ReactNode {
         {filtered.length ? (
           <div className="divide-y md:hidden">
             {filtered.map((location) => (
-              <article key={location.id} className="p-4">
-                <p className="font-semibold">{location.name}</p>
-                <p className="text-sm text-muted">
-                  {location.code} · {location.warehouseName} ·{' '}
-                  {humanizeStatus(location.storageType)}
-                </p>
-                <p className="mt-1 text-xs text-muted">{formatLocationOccupancy(location)}</p>
+              <article key={location.id} className="flex items-start justify-between gap-3 p-4">
+                <div>
+                  <p className="font-semibold">{location.name}</p>
+                  <p className="text-sm text-muted">
+                    {location.code} · {location.warehouseName} ·{' '}
+                    {humanizeStatus(location.storageType)}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">{formatLocationOccupancy(location)}</p>
+                </div>
+                {locationWrite.allowed ? (
+                <Button
+                  variant="ghost"
+                  className="size-10 px-0"
+                  aria-label={`Editar ${location.name}`}
+                  onClick={() => setEditing(location)}
+                >
+                  <IconPencil className="size-4" />
+                </Button>
+                ) : null}
               </article>
             ))}
           </div>
         ) : null}
       </Card>
       <LocationForm
-        key={modalOpen ? 'open' : 'closed'}
-        open={modalOpen}
+        key={editing?.id ?? (modalOpen ? 'new' : 'closed')}
+        open={modalOpen || editing !== null}
+        location={editing}
         warehouses={data?.warehouses ?? []}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setEditing(null);
+        }}
         onCreated={() => {
           setModalOpen(false);
+          setEditing(null);
           reload();
         }}
       />
@@ -161,24 +198,28 @@ export default function LocationsPage(): React.ReactNode {
 
 function LocationForm({
   open,
+  location,
   warehouses,
   onClose,
   onCreated,
 }: {
   open: boolean;
+  location: WarehouseLocationView | null;
   warehouses: WarehouseView[];
   onClose: () => void;
   onCreated: () => void;
 }): React.ReactNode {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [occupancyMode, setOccupancyMode] = useState<'SHARED' | 'EXCLUSIVE'>('SHARED');
-  const [codeTouched, setCodeTouched] = useState(false);
-  const [code, setCode] = useState('');
-  const [aisle, setAisle] = useState('');
-  const [rack, setRack] = useState('');
-  const [shelf, setShelf] = useState('');
-  const [bin, setBin] = useState('');
+  const [occupancyMode, setOccupancyMode] = useState<'SHARED' | 'EXCLUSIVE'>(
+    location?.occupancyMode ?? 'SHARED',
+  );
+  const [codeTouched, setCodeTouched] = useState(Boolean(location));
+  const [code, setCode] = useState(location?.code ?? '');
+  const [aisle, setAisle] = useState(location?.aisle ?? '');
+  const [rack, setRack] = useState(location?.rack ?? '');
+  const [shelf, setShelf] = useState(location?.shelf ?? '');
+  const [bin, setBin] = useState(location?.bin ?? '');
 
   function updateAddress(
     next: Partial<{ aisle: string; rack: string; shelf: string; bin: string }>,
@@ -200,10 +241,10 @@ function LocationForm({
     const form = new FormData(event.currentTarget);
     const capacity = String(form.get('capacityQuantity') ?? '').trim();
     try {
-      await apiFetch('inventory/locations', {
-        method: 'POST',
+      await apiFetch(location ? `inventory/locations/${encodeURIComponent(location.id)}` : 'inventory/locations', {
+        method: location ? 'PATCH' : 'POST',
         body: JSON.stringify({
-          warehouseId: String(form.get('warehouseId') ?? ''),
+          ...(location ? {} : { warehouseId: String(form.get('warehouseId') ?? '') }),
           code: code.trim(),
           name: String(form.get('name') ?? '').trim(),
           storageType: String(form.get('storageType') ?? 'GENERAL'),
@@ -214,12 +255,13 @@ function LocationForm({
           shelf: shelf.trim() || null,
           bin: bin.trim() || null,
           isDefault: form.get('isDefault') === 'on',
+          active: form.get('active') === 'on',
         }),
       });
       onCreated();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : 'Não foi possível cadastrar a localização.',
+        caught instanceof Error ? caught.message : 'Não foi possível salvar a localização.',
       );
     } finally {
       setSubmitting(false);
@@ -229,14 +271,30 @@ function LocationForm({
   return (
     <Modal
       open={open}
-      title="Nova localização"
+      title={location ? 'Editar localização' : 'Nova localização'}
       description="O código segue corredor-estante-prateleira, por exemplo A-01-01. Picking é o tipo de uso, não o endereço."
       onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="location-form" disabled={submitting || !warehouses.length}>
+            {submitting ? 'Salvando...' : location ? 'Salvar alterações' : 'Cadastrar'}
+          </Button>
+        </>
+      }
     >
-      <form className="space-y-5" onSubmit={submit}>
+      <form id="location-form" className="space-y-5" onSubmit={submit}>
         {error ? <InlineAlert>{error}</InlineAlert> : null}
         <Field id="location-warehouse-field" label="Depósito" required>
-          <Select id="location-warehouse-field" name="warehouseId" required>
+          <Select
+            id="location-warehouse-field"
+            name="warehouseId"
+            required
+            defaultValue={location?.warehouseId ?? ''}
+            disabled={Boolean(location)}
+          >
             <option value="">Selecione</option>
             {warehouses.map((warehouse) => (
               <option key={warehouse.id} value={warehouse.id}>
@@ -265,11 +323,21 @@ function LocationForm({
             />
           </Field>
           <Field id="location-name" label="Nome" required>
-            <Input id="location-name" name="name" required placeholder="Picking frente de caixa" />
+            <Input
+              id="location-name"
+              name="name"
+              required
+              placeholder="Picking frente de caixa"
+              defaultValue={location?.name ?? ''}
+            />
           </Field>
         </div>
         <Field id="location-type" label="Tipo de estocagem" required>
-          <Select id="location-type" name="storageType" defaultValue="GENERAL">
+          <Select
+            id="location-type"
+            name="storageType"
+            defaultValue={location?.storageType ?? 'GENERAL'}
+          >
             <option value="GENERAL">Geral</option>
             <option value="PICKING">Picking</option>
             <option value="BULK">Armazenagem</option>
@@ -313,6 +381,7 @@ function LocationForm({
               min="0.001"
               step="0.001"
               placeholder="Ex.: 50"
+              defaultValue={location?.capacityQuantity ?? ''}
             />
           </Field>
         ) : null}
@@ -355,17 +424,23 @@ function LocationForm({
           </Field>
         </div>
         <label className="flex min-h-11 items-center gap-3 rounded-lg border px-3 text-sm font-medium">
-          <input name="isDefault" type="checkbox" className="size-4 accent-primary" />
+          <input
+            name="isDefault"
+            type="checkbox"
+            defaultChecked={location?.isDefault ?? false}
+            className="size-4 accent-primary"
+          />
           Local padrão do depósito
         </label>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={submitting || !warehouses.length}>
-            {submitting ? 'Salvando...' : 'Cadastrar'}
-          </Button>
-        </div>
+        <label className="flex min-h-11 items-center gap-3 rounded-lg border px-3 text-sm font-medium">
+          <input
+            name="active"
+            type="checkbox"
+            defaultChecked={location?.active ?? true}
+            className="size-4 accent-primary"
+          />
+          Localização ativa
+        </label>
       </form>
     </Modal>
   );
