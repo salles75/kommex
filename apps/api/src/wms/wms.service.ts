@@ -19,6 +19,8 @@ import {
   pickingTaskItems,
   pickingTasks,
   products,
+  stockBalances,
+  stockPositions,
   salesOrderItems,
   salesOrders,
   shipments,
@@ -34,6 +36,64 @@ import {
   lockActiveWarehouse,
   recordMovement,
 } from '../inventory/inventory.ledger';
+import { buildPickingLines, choosePickingLine, orderPickingStops } from './picking-route';
+import { buildWarehouseAlerts, buildWarehouseKpis } from './warehouse-alerts';
+
+async function resolvePickingLine(
+  tx: AppTransaction,
+  organizationId: string,
+  taskId: string,
+  productId: string,
+  scannedCode: string,
+  product: { sku: string; barcode: string | null },
+  mode: 'pick' | 'check',
+) {
+  const rows = await tx
+    .select({
+      id: pickingTaskItems.id,
+      pickedQuantity: pickingTaskItems.pickedQuantity,
+      requestedQuantity: pickingTaskItems.requestedQuantity,
+      checkedQuantity: pickingTaskItems.checkedQuantity,
+      locationCode: warehouseLocations.code,
+      expiresOn: pickingTaskItems.expiresOn,
+    })
+    .from(pickingTaskItems)
+    .leftJoin(
+      warehouseLocations,
+      and(
+        eq(warehouseLocations.organizationId, pickingTaskItems.organizationId),
+        eq(warehouseLocations.id, pickingTaskItems.locationId),
+      ),
+    )
+    .where(
+      and(
+        eq(pickingTaskItems.organizationId, organizationId),
+        eq(pickingTaskItems.pickingTaskId, taskId),
+        eq(pickingTaskItems.productId, productId),
+      ),
+    );
+  if (rows.length === 0) {
+    throw new DomainError('Product is not part of this picking task', HttpStatus.NOT_FOUND);
+  }
+  const locationMatch = rows.some((row) => row.locationCode === scannedCode);
+  if (product.sku !== scannedCode && product.barcode !== scannedCode && !locationMatch) {
+    throw new DomainError(
+      'Scanned code does not match product SKU or barcode',
+      HttpStatus.CONFLICT,
+      undefined,
+      'SCAN_MISMATCH',
+    );
+  }
+  const line = choosePickingLine(
+    rows.map((row) => ({ ...row, locationCode: row.locationCode ?? null })),
+    scannedCode,
+    mode,
+  );
+  if (!line) {
+    throw new DomainError('Product is not part of this picking task', HttpStatus.NOT_FOUND);
+  }
+  return line;
+}
 
 @Injectable()
 export class WmsService {
@@ -41,6 +101,97 @@ export class WmsService {
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
   ) {}
+
+  async warehouseOverview(organizationId: string) {
+    const [balances, positions, tasks] = await Promise.all([
+      this.database.db
+        .select({
+          productId: stockBalances.productId,
+          productName: products.name,
+          sku: products.sku,
+          warehouseId: stockBalances.warehouseId,
+          warehouseName: warehouses.name,
+          quantity: stockBalances.quantity,
+          minimumStock: products.minimumStock,
+          maximumStock: products.maximumStock,
+          locationId: stockBalances.locationId,
+        })
+        .from(stockBalances)
+        .innerJoin(
+          products,
+          and(
+            eq(products.organizationId, stockBalances.organizationId),
+            eq(products.id, stockBalances.productId),
+          ),
+        )
+        .innerJoin(
+          warehouses,
+          and(
+            eq(warehouses.organizationId, stockBalances.organizationId),
+            eq(warehouses.id, stockBalances.warehouseId),
+          ),
+        )
+        .where(eq(stockBalances.organizationId, organizationId)),
+      this.database.db
+        .select({
+          productId: stockPositions.productId,
+          productName: products.name,
+          sku: products.sku,
+          warehouseId: stockPositions.warehouseId,
+          warehouseName: warehouses.name,
+          locationCode: warehouseLocations.code,
+          lotCode: stockPositions.lotCode,
+          expiresOn: stockPositions.expiresOn,
+          quantity: stockPositions.quantity,
+        })
+        .from(stockPositions)
+        .innerJoin(
+          products,
+          and(
+            eq(products.organizationId, stockPositions.organizationId),
+            eq(products.id, stockPositions.productId),
+          ),
+        )
+        .innerJoin(
+          warehouses,
+          and(
+            eq(warehouses.organizationId, stockPositions.organizationId),
+            eq(warehouses.id, stockPositions.warehouseId),
+          ),
+        )
+        .innerJoin(
+          warehouseLocations,
+          and(
+            eq(warehouseLocations.organizationId, stockPositions.organizationId),
+            eq(warehouseLocations.id, stockPositions.locationId),
+          ),
+        )
+        .where(eq(stockPositions.organizationId, organizationId)),
+      this.database.db
+        .select({
+          status: pickingTasks.status,
+          warehouseName: warehouses.name,
+          assignedToName: users.name,
+        })
+        .from(pickingTasks)
+        .innerJoin(
+          warehouses,
+          and(
+            eq(warehouses.organizationId, pickingTasks.organizationId),
+            eq(warehouses.id, pickingTasks.warehouseId),
+          ),
+        )
+        .leftJoin(users, eq(users.id, pickingTasks.assignedTo))
+        .where(eq(pickingTasks.organizationId, organizationId)),
+    ]);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(
+      new Date(),
+    );
+    return {
+      alerts: buildWarehouseAlerts({ balances, positions, today }).slice(0, 50),
+      kpis: buildWarehouseKpis(tasks),
+    };
+  }
 
   async listPickingTasks(organizationId: string, status?: string) {
     const conditions = [eq(pickingTasks.organizationId, organizationId)];
@@ -110,8 +261,12 @@ export class WmsService {
           ean: pickingTaskItems.ean,
           locationId: pickingTaskItems.locationId,
           locationCode: warehouseLocations.code,
+          lotCode: pickingTaskItems.lotCode,
+          expiresOn: pickingTaskItems.expiresOn,
+          grossWeight: products.grossWeight,
           requestedQuantity: pickingTaskItems.requestedQuantity,
           pickedQuantity: pickingTaskItems.pickedQuantity,
+          checkedQuantity: pickingTaskItems.checkedQuantity,
         })
         .from(pickingTaskItems)
         .innerJoin(
@@ -164,14 +319,22 @@ export class WmsService {
       canceledAt: task.canceledAt?.toISOString() ?? null,
       createdAt: task.createdAt.toISOString(),
       updatedAt: task.updatedAt.toISOString(),
-      items: items.map((item) => ({
-        ...item,
-        sku: item.sku ?? null,
-        ean: item.ean ?? null,
-        locationCode: item.locationCode ?? null,
-        requestedQuantity: Number(item.requestedQuantity),
-        pickedQuantity: Number(item.pickedQuantity),
-      })),
+      items: orderPickingStops(
+        items.map((item) => ({
+          ...item,
+          sku: item.sku ?? null,
+          ean: item.ean ?? null,
+          locationCode: item.locationCode ?? null,
+          lotCode: item.lotCode || null,
+          expiresOn: item.expiresOn ?? null,
+          grossWeight: item.grossWeight == null ? null : Number(item.grossWeight),
+          sortWeight:
+            (item.grossWeight == null ? 0 : Number(item.grossWeight)) * Number(item.requestedQuantity),
+          requestedQuantity: Number(item.requestedQuantity),
+          pickedQuantity: Number(item.pickedQuantity),
+          checkedQuantity: Number(item.checkedQuantity),
+        })),
+      ).map(({ sortWeight: _sortWeight, ...item }) => item),
     };
   }
 
@@ -248,16 +411,32 @@ export class WmsService {
           ),
         );
 
-      await tx.insert(pickingTaskItems).values(
+      const lines = await buildPickingLines(
+        tx,
+        principal.organizationId,
+        input.warehouseId,
         orderItems.map((item) => ({
-          organizationId: principal.organizationId,
-          pickingTaskId: task.id,
           productId: item.productId,
-          requestedQuantity: item.quantity,
+          quantity: item.quantity,
           sku: item.sku,
           ean: item.barcode,
         })),
       );
+      if (lines.length > 0) {
+        await tx.insert(pickingTaskItems).values(
+          lines.map((line) => ({
+            organizationId: principal.organizationId,
+            pickingTaskId: task.id,
+            productId: line.productId,
+            locationId: line.locationId,
+            lotCode: line.lotCode,
+            expiresOn: line.expiresOn,
+            requestedQuantity: line.quantity,
+            sku: line.sku,
+            ean: line.ean,
+          })),
+        );
+      }
 
       await tx
         .update(salesOrders)
@@ -379,32 +558,15 @@ export class WmsService {
         throw new DomainError('Product not found', HttpStatus.NOT_FOUND);
       }
 
-      if (
-        product.sku !== input.scannedCode &&
-        product.barcode !== input.scannedCode
-      ) {
-        throw new DomainError(
-          'Scanned code does not match product SKU or barcode',
-          HttpStatus.CONFLICT,
-          undefined,
-          'SCAN_MISMATCH',
-        );
-      }
-
-      const item = await tx.query.pickingTaskItems.findFirst({
-        where: and(
-          eq(pickingTaskItems.organizationId, principal.organizationId),
-          eq(pickingTaskItems.pickingTaskId, taskId),
-          eq(pickingTaskItems.productId, input.productId),
-        ),
-      });
-
-      if (!item) {
-        throw new DomainError(
-          'Product is not part of this picking task',
-          HttpStatus.NOT_FOUND,
-        );
-      }
+      const item = await resolvePickingLine(
+        tx,
+        principal.organizationId,
+        taskId,
+        input.productId,
+        input.scannedCode,
+        product,
+        'pick',
+      );
 
       const newPickedQuantity = toDecimal(item.pickedQuantity).plus(input.quantity);
       const requestedQuantity = toDecimal(item.requestedQuantity);
@@ -573,32 +735,15 @@ export class WmsService {
         throw new DomainError('Product not found', HttpStatus.NOT_FOUND);
       }
 
-      if (
-        product.sku !== input.scannedCode &&
-        product.barcode !== input.scannedCode
-      ) {
-        throw new DomainError(
-          'Scanned code does not match product SKU or barcode',
-          HttpStatus.CONFLICT,
-          undefined,
-          'SCAN_MISMATCH',
-        );
-      }
-
-      const item = await tx.query.pickingTaskItems.findFirst({
-        where: and(
-          eq(pickingTaskItems.organizationId, principal.organizationId),
-          eq(pickingTaskItems.pickingTaskId, taskId),
-          eq(pickingTaskItems.productId, input.productId),
-        ),
-      });
-
-      if (!item) {
-        throw new DomainError(
-          'Product is not part of this picking task',
-          HttpStatus.NOT_FOUND,
-        );
-      }
+      const item = await resolvePickingLine(
+        tx,
+        principal.organizationId,
+        taskId,
+        input.productId,
+        input.scannedCode,
+        product,
+        'check',
+      );
 
       const newCheckedQuantity = toDecimal(item.checkedQuantity).plus(input.quantity);
       const pickedQuantity = toDecimal(item.pickedQuantity);
@@ -910,8 +1055,12 @@ export class WmsService {
 
       const items = await tx
         .select({
+          id: pickingTaskItems.id,
           productId: pickingTaskItems.productId,
           productName: products.name,
+          locationId: pickingTaskItems.locationId,
+          lotCode: pickingTaskItems.lotCode,
+          expiresOn: pickingTaskItems.expiresOn,
           pickedQuantity: pickingTaskItems.pickedQuantity,
           checkedQuantity: pickingTaskItems.checkedQuantity,
           trackStock: products.trackStock,
@@ -954,15 +1103,21 @@ export class WmsService {
           warehouseId: task.warehouseId,
           productId: item.productId,
           quantity: item.checkedQuantity,
+          locationId: item.locationId,
+          lotCode: item.lotCode,
+          expiresOn: item.expiresOn,
         });
 
         await recordMovement(tx, {
           organizationId: principal.organizationId,
           warehouseId: task.warehouseId,
           productId: item.productId,
+          locationId: item.locationId,
+          lotCode: item.lotCode,
+          expiresOn: item.expiresOn,
           type: 'SALE',
           quantity: new Decimal(item.checkedQuantity).negated(),
-          idempotencyKey: `shipment:${input.pickingTaskId}:${item.productId}`,
+          idempotencyKey: `shipment:${input.pickingTaskId}:${item.id}`,
           reason: `Shipment for picking task ${task.number}`,
           referenceId: task.id,
           createdBy: principal.userId,

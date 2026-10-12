@@ -649,6 +649,8 @@ export const inventoryMovements = pgTable(
     warehouseId: uuid('warehouse_id').notNull(),
     productId: uuid('product_id').notNull(),
     locationId: uuid('location_id'),
+    lotCode: varchar('lot_code', { length: 80 }),
+    expiresOn: date('expires_on', { mode: 'string' }),
     type: movementType('type').notNull(),
     quantity: numeric('quantity', { precision: 19, scale: 4 }).notNull(),
     idempotencyKey: varchar('idempotency_key', { length: 120 }).notNull(),
@@ -686,6 +688,63 @@ export const inventoryMovements = pgTable(
       ],
     }),
     check('inventory_movements_quantity_ck', sql`${table.quantity} <> 0`),
+    check(
+      'inventory_movements_lot_code_ck',
+      sql`${table.lotCode} is null or length(btrim(${table.lotCode})) > 0`,
+    ),
+  ],
+);
+
+export const stockPositions = pgTable(
+  'stock_positions',
+  {
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    warehouseId: uuid('warehouse_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    locationId: uuid('location_id').notNull(),
+    lotCode: varchar('lot_code', { length: 80 }).notNull().default(''),
+    expiresOn: date('expires_on', { mode: 'string' }),
+    quantity: numeric('quantity', { precision: 19, scale: 4 }).notNull().default('0'),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'stock_positions_pk',
+      columns: [
+        table.organizationId,
+        table.warehouseId,
+        table.productId,
+        table.locationId,
+        table.lotCode,
+      ],
+    }),
+    index('stock_positions_org_wh_product_idx').on(
+      table.organizationId,
+      table.warehouseId,
+      table.productId,
+    ),
+    foreignKey({
+      name: 'stock_positions_balance_fk',
+      columns: [table.organizationId, table.warehouseId, table.productId],
+      foreignColumns: [stockBalances.organizationId, stockBalances.warehouseId, stockBalances.productId],
+    }),
+    foreignKey({
+      name: 'stock_positions_location_fk',
+      columns: [table.organizationId, table.warehouseId, table.locationId],
+      foreignColumns: [
+        warehouseLocations.organizationId,
+        warehouseLocations.warehouseId,
+        warehouseLocations.id,
+      ],
+    }),
+    check('stock_positions_quantity_ck', sql`${table.quantity} >= 0`),
+    check(
+      'stock_positions_lot_code_ck',
+      sql`${table.lotCode} = '' or length(btrim(${table.lotCode})) > 0`,
+    ),
   ],
 );
 
@@ -857,6 +916,8 @@ export const purchaseOrderItems = pgTable(
     quantity: numeric('quantity', { precision: 19, scale: 4 }).notNull(),
     unitCost: numeric('unit_cost', { precision: 19, scale: 4 }).notNull(),
     lineTotal: numeric('line_total', { precision: 19, scale: 4 }).notNull(),
+    lotCode: varchar('lot_code', { length: 80 }),
+    expiresOn: date('expires_on', { mode: 'string' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -878,6 +939,10 @@ export const purchaseOrderItems = pgTable(
     }),
     check('purchase_order_items_quantity_ck', sql`${table.quantity} > 0`),
     check('purchase_order_items_cost_ck', sql`${table.unitCost} >= 0 and ${table.lineTotal} >= 0`),
+    check(
+      'purchase_order_items_lot_code_ck',
+      sql`${table.lotCode} is null or length(btrim(${table.lotCode})) > 0`,
+    ),
   ],
 );
 
@@ -1178,6 +1243,8 @@ export const pickingTaskItems = pgTable(
     pickingTaskId: uuid('picking_task_id').notNull(),
     productId: uuid('product_id').notNull(),
     locationId: uuid('location_id'),
+    lotCode: varchar('lot_code', { length: 80 }).notNull().default(''),
+    expiresOn: date('expires_on', { mode: 'string' }),
     requestedQuantity: numeric('requested_quantity', { precision: 19, scale: 4 }).notNull(),
     pickedQuantity: numeric('picked_quantity', { precision: 19, scale: 4 }).notNull().default('0'),
     checkedQuantity: numeric('checked_quantity', { precision: 19, scale: 4 })
@@ -1188,10 +1255,16 @@ export const pickingTaskItems = pgTable(
     ...timestamps,
   },
   (table) => [
-    uniqueIndex('picking_task_items_org_task_product_uq').on(
+    uniqueIndex('picking_task_items_org_task_place_uq').on(
       table.organizationId,
       table.pickingTaskId,
       table.productId,
+      table.locationId,
+      table.lotCode,
+    ),
+    check(
+      'picking_task_items_lot_code_ck',
+      sql`${table.lotCode} = '' or length(btrim(${table.lotCode})) > 0`,
     ),
     index('picking_task_items_task_idx').on(table.organizationId, table.pickingTaskId),
     foreignKey({
@@ -1559,6 +1632,7 @@ export const printers = pgTable(
     copies: integer('copies').notNull().default(1),
     active: boolean('active').notNull().default(true),
     isDefault: boolean('is_default').notNull().default(false),
+    systemName: varchar('system_name', { length: 120 }),
     ...timestamps,
   },
   (table) => [
@@ -1570,6 +1644,10 @@ export const printers = pgTable(
     check('printers_role_ck', sql`${table.role} in ('RECEIPT', 'QUOTE', 'INVOICE')`),
     check('printers_paper_ck', sql`${table.paper} in ('THERMAL_58', 'THERMAL_80', 'A4')`),
     check('printers_copies_ck', sql`${table.copies} between 1 and 5`),
+    check(
+      'printers_system_name_ck',
+      sql`${table.systemName} is null or length(btrim(${table.systemName})) > 0`,
+    ),
     check(
       'printers_role_paper_ck',
       sql`(${table.role} in ('RECEIPT', 'QUOTE') and ${table.paper} in ('THERMAL_58', 'THERMAL_80')) or (${table.role} = 'INVOICE' and ${table.paper} = 'A4')`,

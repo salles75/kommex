@@ -4,6 +4,7 @@ import { IconChevronRight, IconPackage, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
+import { ProductImportPanel } from '@/components/catalog/product-import-panel';
 import { Button } from '@/components/ui/button';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
@@ -68,6 +69,13 @@ export default function ProductsPage(): React.ReactNode {
           title="Produtos"
           actions={
             <>
+              <ProductImportPanel
+                onImported={async (message) => {
+                  setRepriceError(null);
+                  setRepriceMessage(message);
+                  await reload();
+                }}
+              />
               <Button variant="secondary" disabled={repricing} onClick={() => setRepriceOpen(true)}>
                 {repricing ? 'Atualizando...' : 'Atualizar pelo markup'}
               </Button>

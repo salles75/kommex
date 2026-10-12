@@ -3,6 +3,7 @@
 import { IconEye, IconPlus } from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
 
+import { CodeCapture } from '@/components/catalog/code-capture';
 import { LineEditor } from '@/components/forms/line-editor';
 import { InventoryNav } from '@/components/layout/inventory-nav';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,7 @@ import {
   normalizeWarehouses,
 } from '@/lib/api';
 import { formatDate, formatNumber } from '@/lib/format';
+import { findProductByCode } from '@/lib/product-code';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
 import type { ProductView, WarehouseView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
@@ -82,6 +84,25 @@ export default function CountsPage(): React.ReactNode {
   const [detail, setDetail] = useState<CountDetail | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  function countCode(code: string) {
+    const product = findProductByCode(data?.products ?? [], code);
+    if (!product) {
+      setFailure('Nenhum produto com esse código.');
+      return;
+    }
+    setFailure(null);
+    setItems((current) => {
+      if (current.some((item) => item.productId === product.id)) return current;
+      const empty = current.find((item) => !item.productId);
+      if (empty) {
+        return current.map((item) => (item.key === empty.key ? { ...item, productId: product.id } : item));
+      }
+      const key = current.reduce((max, item) => Math.max(max, item.key), 0) + 1;
+      setNextKey(key + 1);
+      return [...current, { key, productId: product.id, countedQuantity: '0' }];
+    });
+  }
 
   async function save(postNow: boolean) {
     setFailure(null);
@@ -243,6 +264,7 @@ export default function CountsPage(): React.ReactNode {
           {duplicate ? (
             <InlineAlert>O mesmo produto não pode aparecer duas vezes.</InlineAlert>
           ) : null}
+          <CodeCapture label="Ler código" onCode={countCode} />
           <Field id="count-warehouse" label="Depósito" required>
             <Select
               id="count-warehouse"

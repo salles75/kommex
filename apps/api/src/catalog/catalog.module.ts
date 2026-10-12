@@ -13,6 +13,8 @@ import {
 import {
   CreateProductRequest,
   createProductRequestSchema,
+  ImportProductsRequest,
+  importProductsRequestSchema,
   UpdateProductRequest,
   updateProductRequestSchema,
   uuidSchema,
@@ -34,6 +36,7 @@ import {
 import { priceFromMarkup } from '../pricing/markup';
 import { CurrentTenant } from '../tenants/tenants.module';
 import { ProductPackagesController } from './packages.controller';
+import { buildProductTemplate, readProductImport } from './product-import';
 
 const protectedProductFields = [
   'costPrice',
@@ -455,6 +458,42 @@ export class CatalogService {
       return { updated, skipped };
     });
   }
+
+  async importProducts(principal: AuthenticatedUser, input: ImportProductsRequest) {
+    const content = Buffer.from(input.contentBase64, 'base64');
+    if (content.length === 0) {
+      throw new DomainError('A planilha está vazia.', HttpStatus.BAD_REQUEST);
+    }
+    const rows = await readProductImport(content);
+    return this.database.db.transaction(async (tx) => {
+      for (const row of rows) {
+        await tx.insert(products).values({
+          organizationId: principal.organizationId,
+          name: row.name,
+          kind: row.kind,
+          status: row.status,
+          active: row.status === 'ACTIVE',
+          category: row.category,
+          unit: row.unit,
+          price: row.price,
+          costPrice: row.costPrice,
+          barcode: row.barcode,
+          trackStock: row.kind === 'PRODUCT',
+        });
+      }
+      await tx.insert(auditEvents).values(
+        this.audit.event({
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'product.imported',
+          entityType: 'product',
+          entityId: principal.organizationId,
+          payload: { created: rows.length },
+        }),
+      );
+      return { created: rows.length };
+    });
+  }
 }
 
 @Controller('products')
@@ -464,6 +503,19 @@ export class CatalogController {
   @Get()
   list(@CurrentTenant() principal: AuthenticatedUser) {
     return this.catalog.list(principal.organizationId);
+  }
+
+  @Get('import-template')
+  importTemplate(@CurrentTenant() _principal: AuthenticatedUser) {
+    return buildProductTemplate();
+  }
+
+  @Post('import')
+  importProducts(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(importProductsRequestSchema)) input: ImportProductsRequest,
+  ) {
+    return this.catalog.importProducts(principal, input);
   }
 
   @Get(':id')

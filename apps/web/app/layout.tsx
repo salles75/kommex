@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Public_Sans, Source_Serif_4 } from 'next/font/google';
 
 import '@/app/globals.css';
+import { ThemeSync } from '@/components/layout/theme-sync';
 
 const sans = Public_Sans({
   subsets: ['latin'],
@@ -24,8 +25,7 @@ export const metadata: Metadata = {
 const themeScript = `
   try {
     const saved = localStorage.getItem("kommex-theme");
-    const dark = saved === "dark" || (!saved && matchMedia("(prefers-color-scheme: dark)").matches);
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
   } catch {}
 `;
 
@@ -35,7 +35,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="font-sans antialiased">{children}</body>
+      <body className="font-sans antialiased">
+        <ThemeSync />
+        {children}
+      </body>
     </html>
   );
 }

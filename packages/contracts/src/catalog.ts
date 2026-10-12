@@ -160,6 +160,14 @@ export const createProductRequestSchema = z
   );
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 
+export const importProductsRequestSchema = z
+  .object({
+    fileName: z.string().trim().min(1).max(180),
+    contentBase64: z.string().trim().min(1).max(2_500_000),
+  })
+  .strict();
+export type ImportProductsRequest = z.infer<typeof importProductsRequestSchema>;
+
 export const updateProductRequestSchema = z
   .object(productRequestFields)
   .partial()

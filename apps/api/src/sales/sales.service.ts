@@ -30,6 +30,7 @@ import {
 } from '../database/schema';
 import { AuthenticatedUser } from '../identity/identity.module';
 import { assertPermission } from '../identity/permissions';
+import { buildPickingLines } from '../wms/picking-route';
 import {
   applyOnHandDelta,
   AppTransaction,
@@ -727,16 +728,32 @@ export class SalesService {
         ),
       );
 
-    await tx.insert(pickingTaskItems).values(
+    const lines = await buildPickingLines(
+      tx,
+      principal.organizationId,
+      order.warehouseId,
       orderItems.map((item) => ({
-        organizationId: principal.organizationId,
-        pickingTaskId: task.id,
         productId: item.productId,
-        requestedQuantity: item.quantity,
+        quantity: item.quantity,
         sku: item.sku,
         ean: item.barcode,
       })),
     );
+    if (lines.length > 0) {
+      await tx.insert(pickingTaskItems).values(
+        lines.map((line) => ({
+          organizationId: principal.organizationId,
+          pickingTaskId: task.id,
+          productId: line.productId,
+          locationId: line.locationId,
+          lotCode: line.lotCode,
+          expiresOn: line.expiresOn,
+          requestedQuantity: line.quantity,
+          sku: line.sku,
+          ean: line.ean,
+        })),
+      );
+    }
 
     await tx
       .update(salesOrders)

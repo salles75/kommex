@@ -298,6 +298,8 @@ export interface PurchaseOrderItemView {
   quantity: number;
   unitCost: number;
   lineTotal: number;
+  lotCode?: string | null;
+  expiresOn?: string | null;
 }
 
 export interface PurchaseOrderView {

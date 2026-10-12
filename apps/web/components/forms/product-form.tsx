@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useRef, useState } from 'react';
 
+import { CodeCapture } from '@/components/catalog/code-capture';
 import { FormActions, FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
@@ -352,6 +353,15 @@ export function ProductForm({ product }: { product?: ProductView }): React.React
                 defaultValue={product?.barcode ?? ''}
                 placeholder="Ex.: 7891000000001"
               />
+              <div className="mt-2">
+                <CodeCapture
+                  label="Ler código"
+                  onCode={(code) => {
+                    const input = document.getElementById('product-barcode');
+                    if (input instanceof HTMLInputElement) input.value = code;
+                  }}
+                />
+              </div>
             </Field>
             <Field
               id="product-unit"

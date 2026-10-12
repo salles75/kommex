@@ -27,5 +27,5 @@ function SalePrintPage(): React.ReactNode {
   const { data, error, loading } = useResource(loader, `sales/orders/${id}/print`);
   if (loading) return <LoadingState label="Preparando impressão..." />;
   if (error || !data) return <ErrorState message={error ?? 'Não foi possível montar a impressão.'} />;
-  return <PrintSheet document={data} />;
+  return <PrintSheet document={data} saleId={id} kind={kind} />;
 }

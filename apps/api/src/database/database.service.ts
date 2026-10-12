@@ -27,6 +27,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
       const directory = join(__dirname, 'migrations');
       const files = (await readdir(directory)).filter((file) => file.endsWith('.sql')).sort();
+      this.logger.log(`Scanning ${files.length} migrations`);
       for (const file of files) {
         const sql = await readFile(join(directory, file), 'utf8');
         const checksum = createHash('sha256').update(sql).digest('hex');

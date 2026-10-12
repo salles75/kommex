@@ -64,6 +64,8 @@ export async function buildPurchaseDraft(
       quantity,
       unitCost,
       lineTotal: lineTotal.toFixed(2),
+      lotCode: item.lotCode?.trim() || null,
+      expiresOn: item.expiresOn ?? null,
     };
   });
   const total = money(lines.reduce((sum, line) => sum.plus(line.lineTotal), new Decimal(0)));

@@ -26,6 +26,11 @@ import { WmsService } from './wms.service';
 export class WmsController {
   constructor(private readonly wms: WmsService) {}
 
+  @Get('overview')
+  async overview(@CurrentTenant() user: AuthenticatedUser) {
+    return this.wms.warehouseOverview(user.organizationId);
+  }
+
   @Get('picking-tasks')
   async listPickingTasks(@CurrentTenant() user: AuthenticatedUser, @Query('status') status?: string) {
     return this.wms.listPickingTasks(user.organizationId, status);

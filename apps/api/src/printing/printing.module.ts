@@ -21,6 +21,11 @@ const saleKindSchema = z.enum(['RECEIPT', 'INVOICE']);
 export class PrintingController {
   constructor(private readonly printing: PrintingService) {}
 
+  @Get('devices')
+  devices(@CurrentTenant() _principal: AuthenticatedUser) {
+    return this.printing.listDevices();
+  }
+
   @Get('printers')
   list(@CurrentTenant() principal: AuthenticatedUser) {
     return this.printing.list(principal.organizationId);
@@ -51,6 +56,15 @@ export class PrintingController {
     @Body(new ZodValidationPipe(printQuoteRequestSchema)) input: PrintQuoteRequest,
   ) {
     return this.printing.quote(principal, input);
+  }
+
+  @Post('sales/:id/print')
+  printSale(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('kind', new ZodValidationPipe(saleKindSchema)) kind: 'RECEIPT' | 'INVOICE',
+  ) {
+    return this.printing.spoolSale(principal, id, kind);
   }
 
   @Get('sales/:id')

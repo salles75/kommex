@@ -202,11 +202,11 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
             onClick={() => setMoreOpen(false)}
           />
           <aside
-            className="modules-panel absolute bottom-4 left-4 top-4 flex w-[min(20rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl bg-white shadow-card lg:left-[96px]"
+            className="modules-panel absolute bottom-4 left-4 top-4 flex w-[min(20rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-border bg-surface text-foreground shadow-card lg:left-[96px]"
             data-state={modulesPanel.active ? 'open' : 'closed'}
           >
             <div className="flex items-center justify-between px-5 py-4">
-              <p className="text-sm font-semibold">Módulos</p>
+              <p className="text-sm font-semibold text-foreground">Módulos</p>
               <button
                 type="button"
                 className="grid size-9 place-items-center rounded-full text-muted hover:bg-surface-subtle"
@@ -229,7 +229,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
             aria-label="Fechar menu"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative flex h-full w-[min(20rem,88vw)] flex-col bg-surface">
+          <aside className="mobile-modules relative flex h-full w-[min(20rem,88vw)] flex-col">
             <div className="flex items-center justify-between px-5 py-4">
               <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="flex items-center gap-2">
                 <LogoMark />
@@ -458,18 +458,39 @@ function NavLink({
   );
 }
 
+function systemPrefersDark(): boolean {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+function themeIsDark(): boolean {
+  const theme = document.documentElement.dataset.theme;
+  if (theme === 'dark') return true;
+  if (theme === 'light') return false;
+  return systemPrefersDark();
+}
+
 function ThemeToggle(): React.ReactNode {
   const dark = useSyncExternalStore(
     (notify) => {
+      const media = window.matchMedia('(prefers-color-scheme: dark)');
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === 'kommex-theme') notify();
+      };
       window.addEventListener('kommex-theme-change', notify);
-      return () => window.removeEventListener('kommex-theme-change', notify);
+      window.addEventListener('storage', onStorage);
+      media.addEventListener('change', notify);
+      return () => {
+        window.removeEventListener('kommex-theme-change', notify);
+        window.removeEventListener('storage', onStorage);
+        media.removeEventListener('change', notify);
+      };
     },
-    () => document.documentElement.dataset.theme === 'dark',
+    themeIsDark,
     () => false,
   );
 
   function toggle() {
-    const nextDark = !dark;
+    const nextDark = !themeIsDark();
     document.documentElement.dataset.theme = nextDark ? 'dark' : 'light';
     localStorage.setItem('kommex-theme', nextDark ? 'dark' : 'light');
     window.dispatchEvent(new Event('kommex-theme-change'));

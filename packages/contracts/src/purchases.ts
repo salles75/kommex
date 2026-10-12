@@ -23,6 +23,8 @@ const purchaseOrderRequestBaseSchema = z
             productId: uuidSchema,
             quantity: decimalInputSchema.positive(),
             unitCost: decimalInputSchema.nonnegative(),
+            lotCode: z.string().trim().min(1).max(80).optional(),
+            expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
           })
           .strict(),
       )
@@ -66,6 +68,8 @@ export const purchaseOrderItemSchema = z.object({
   quantity: z.number().positive(),
   unitCost: z.number().nonnegative(),
   lineTotal: z.number().nonnegative(),
+  lotCode: z.string().nullable().optional(),
+  expiresOn: z.string().nullable().optional(),
   createdAt: timestampSchema,
 });
 export type PurchaseOrderItem = z.infer<typeof purchaseOrderItemSchema>;

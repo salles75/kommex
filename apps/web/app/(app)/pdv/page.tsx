@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { CodeCapture } from '@/components/catalog/code-capture';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/fields';
@@ -11,6 +12,7 @@ import { useAccess, usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatCurrency, formatNumber } from '@/lib/format';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
+import { findProductByCode } from '@/lib/product-code';
 import { searchProducts } from '@/lib/product-search';
 import { loadPdv, pdvResource } from '@/lib/screen-data';
 import { cn } from '@/lib/styles';
@@ -328,6 +330,15 @@ export default function PdvPage(): React.ReactNode {
                   if (exact) addProduct(exact);
                 }}
               />
+              <div className="mt-2">
+                <CodeCapture
+                  onCode={(code) => {
+                    setQuery(code);
+                    const exact = findProductByCode(data?.products ?? [], code);
+                    if (exact) addProduct(exact);
+                  }}
+                />
+              </div>
             </Field>
             {query.trim() && matches.length === 0 ? (
               <p className="text-sm text-muted">Nenhum produto com essas palavras.</p>

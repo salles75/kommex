@@ -2,10 +2,14 @@
 
 import { useCallback, useState } from 'react';
 
-import { ErrorState, LoadingState } from '@/components/ui/feedback';
+import { BarChart, PieChart } from '@/components/reports/report-charts';
+import { Button } from '@/components/ui/button';
+import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/fields';
 import { Card, PageHeader } from '@/components/ui/page';
-import { formatCurrency } from '@/lib/format';
+import { ApiError, apiFetch } from '@/lib/api';
+import { downloadBase64 } from '@/lib/download';
+import { formatCurrency, formatNumber } from '@/lib/format';
 import { loadReports } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 
@@ -16,13 +20,38 @@ export default function ReportsPage(): React.ReactNode {
     key: `screen:reports:${date}`,
     tags: ['reports'],
   });
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  async function exportExcel() {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const file = await apiFetch<{ fileName: string; contentBase64: string }>(
+        `reports/export?date=${date}`,
+      );
+      downloadBase64(file.fileName, file.contentBase64);
+    } catch (caught) {
+      setExportError(caught instanceof ApiError ? caught.message : 'Não foi possível exportar o Excel.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const dayLabel = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Relatórios"
-        description="Vendas do dia, comissão dos vendedores e lista do que está abaixo do mínimo."
+        description="Vendas, comissões e estoque abaixo do mínimo. Os gráficos usam os mesmos números, nos 14 dias até o dia escolhido."
+        actions={
+          <Button variant="secondary" disabled={exporting} onClick={() => void exportExcel()}>
+            {exporting ? 'Exportando...' : 'Exportar Excel'}
+          </Button>
+        }
       />
+      {exportError ? <InlineAlert>{exportError}</InlineAlert> : null}
       <Field id="report-date" label="Dia">
         <Input
           id="report-date"
@@ -35,6 +64,51 @@ export default function ReportsPage(): React.ReactNode {
       {error ? <ErrorState message={error} /> : null}
       {data ? (
         <>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Card className="p-4">
+              <h2 className="text-sm font-semibold">Vendas por dia</h2>
+              <div className="mt-3">
+                <BarChart
+                  rows={data.charts.salesByDay.map((row) => ({ label: dayLabel(row.day), value: row.total }))}
+                  formatValue={formatCurrency}
+                  empty="Nenhuma venda nestes 14 dias."
+                />
+              </div>
+            </Card>
+            <Card className="p-4">
+              <h2 className="text-sm font-semibold">Vendas por vendedor</h2>
+              <div className="mt-3">
+                <BarChart
+                  rows={data.charts.salesBySeller.map((row) => ({ label: row.sellerName, value: row.sales }))}
+                  formatValue={formatCurrency}
+                  empty="Nenhuma venda de vendedor nestes 14 dias."
+                />
+              </div>
+            </Card>
+            <Card className="p-4">
+              <h2 className="text-sm font-semibold">Vendas por categoria</h2>
+              <div className="mt-3">
+                <PieChart
+                  rows={data.charts.salesByCategory.map((row) => ({ label: row.category, value: row.total }))}
+                  formatValue={formatCurrency}
+                  empty="Nenhuma venda por categoria nestes 14 dias."
+                />
+              </div>
+            </Card>
+            <Card className="p-4">
+              <h2 className="text-sm font-semibold">Abaixo do mínimo</h2>
+              <div className="mt-3">
+                <BarChart
+                  rows={data.replenishment.slice(0, 8).map((row) => ({
+                    label: `${row.name} · mín. ${formatNumber(row.minimumStock)}`,
+                    value: row.quantity,
+                  }))}
+                  formatValue={formatNumber}
+                  empty="Nenhum produto abaixo do mínimo."
+                />
+              </div>
+            </Card>
+          </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Card className="p-5">
               <p className="text-sm text-muted">Vendas confirmadas</p>

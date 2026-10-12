@@ -4,7 +4,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import { DomainError } from '../common/http';
 import { toDecimal } from '../common/numeric';
 import { DatabaseService } from '../database/database.service';
-import { inventoryMovements, movementType, stockBalances } from '../database/schema';
+import { inventoryMovements, movementType, stockBalances, stockPositions } from '../database/schema';
+import { compareExpiry } from './fefo';
 
 export type AppTransaction = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 export const INSUFFICIENT_STOCK = 'https://kommex.local/problems/insufficient-stock';
@@ -100,6 +101,9 @@ export async function applyOnHandDelta(
     warehouseId: string;
     productId: string;
     delta: Decimal.Value;
+    locationId?: string | null;
+    lotCode?: string | null;
+    expiresOn?: string | null;
   },
 ): Promise<void> {
   const delta = toDecimal(input.delta);
@@ -116,6 +120,7 @@ export async function applyOnHandDelta(
     nextQuantity,
     state.reservedQuantity,
   );
+  await reflectStockPositions(tx, { ...input, delta });
 }
 
 export async function reserveStock(
@@ -178,6 +183,9 @@ export async function consumeReservation(
     warehouseId: string;
     productId: string;
     quantity: Decimal.Value;
+    locationId?: string | null;
+    lotCode?: string | null;
+    expiresOn?: string | null;
   },
 ): Promise<void> {
   const quantity = toDecimal(input.quantity);
@@ -195,6 +203,7 @@ export async function consumeReservation(
     nextQuantity,
     nextReserved,
   );
+  await reflectStockPositions(tx, { ...input, delta: quantity.negated() });
 }
 
 export async function recordMovement(
@@ -204,6 +213,8 @@ export async function recordMovement(
     warehouseId: string;
     productId: string;
     locationId?: string | null;
+    lotCode?: string | null;
+    expiresOn?: string | null;
     type: MovementType;
     quantity: Decimal.Value;
     idempotencyKey: string;
@@ -217,6 +228,8 @@ export async function recordMovement(
     warehouseId: input.warehouseId,
     productId: input.productId,
     locationId: input.locationId,
+    lotCode: normalizeLot(input.lotCode) || null,
+    expiresOn: input.expiresOn ?? null,
     type: input.type,
     quantity: toDecimal(input.quantity).toFixed(4),
     idempotencyKey: input.idempotencyKey,
@@ -251,4 +264,142 @@ export async function assignStockLocation(
         eq(stockBalances.productId, input.productId),
       ),
     );
+}
+
+function normalizeLot(lotCode?: string | null): string {
+  return lotCode?.trim() ?? '';
+}
+
+async function reflectStockPositions(
+  tx: AppTransaction,
+  input: {
+    organizationId: string;
+    warehouseId: string;
+    productId: string;
+    delta: Decimal;
+    locationId?: string | null;
+    lotCode?: string | null;
+    expiresOn?: string | null;
+  },
+): Promise<void> {
+  if (input.delta.isZero()) return;
+  if (input.locationId) {
+    await applyPositionDelta(tx, { ...input, locationId: input.locationId });
+    return;
+  }
+  if (input.delta.isNegative()) {
+    await consumePositionsFefo(tx, {
+      organizationId: input.organizationId,
+      warehouseId: input.warehouseId,
+      productId: input.productId,
+      quantity: input.delta.abs(),
+    });
+  }
+}
+
+export async function applyPositionDelta(
+  tx: AppTransaction,
+  input: {
+    organizationId: string;
+    warehouseId: string;
+    productId: string;
+    locationId: string;
+    lotCode?: string | null;
+    expiresOn?: string | null;
+    delta: Decimal.Value;
+  },
+): Promise<void> {
+  const lotCode = normalizeLot(input.lotCode);
+  const delta = toDecimal(input.delta);
+  const where = and(
+    eq(stockPositions.organizationId, input.organizationId),
+    eq(stockPositions.warehouseId, input.warehouseId),
+    eq(stockPositions.productId, input.productId),
+    eq(stockPositions.locationId, input.locationId),
+    eq(stockPositions.lotCode, lotCode),
+  );
+  const [current] = await tx
+    .select({ quantity: stockPositions.quantity })
+    .from(stockPositions)
+    .where(where)
+    .for('update');
+  const next = toDecimal(current?.quantity ?? 0).plus(delta);
+  if (next.isNegative()) insufficientStock(input.productId);
+  if (next.isZero()) {
+    if (current) await tx.delete(stockPositions).where(where);
+    return;
+  }
+  await tx
+    .insert(stockPositions)
+    .values({
+      organizationId: input.organizationId,
+      warehouseId: input.warehouseId,
+      productId: input.productId,
+      locationId: input.locationId,
+      lotCode,
+      expiresOn: input.expiresOn ?? null,
+      quantity: next.toFixed(4),
+    })
+    .onConflictDoUpdate({
+      target: [
+        stockPositions.organizationId,
+        stockPositions.warehouseId,
+        stockPositions.productId,
+        stockPositions.locationId,
+        stockPositions.lotCode,
+      ],
+      set: {
+        quantity: next.toFixed(4),
+        expiresOn: input.expiresOn ?? sql`${stockPositions.expiresOn}`,
+        updatedAt: new Date(),
+      },
+    });
+}
+
+async function consumePositionsFefo(
+  tx: AppTransaction,
+  input: {
+    organizationId: string;
+    warehouseId: string;
+    productId: string;
+    quantity: Decimal;
+  },
+): Promise<void> {
+  const rows = await tx
+    .select({
+      locationId: stockPositions.locationId,
+      lotCode: stockPositions.lotCode,
+      expiresOn: stockPositions.expiresOn,
+      quantity: stockPositions.quantity,
+      receivedAt: stockPositions.receivedAt,
+    })
+    .from(stockPositions)
+    .where(
+      and(
+        eq(stockPositions.organizationId, input.organizationId),
+        eq(stockPositions.warehouseId, input.warehouseId),
+        eq(stockPositions.productId, input.productId),
+      ),
+    )
+    .for('update');
+  const ordered = [...rows].sort((left, right) => {
+    const expiry = compareExpiry(left.expiresOn, right.expiresOn);
+    if (expiry !== 0) return expiry;
+    return left.receivedAt.getTime() - right.receivedAt.getTime();
+  });
+  let remaining = input.quantity;
+  for (const row of ordered) {
+    if (remaining.lessThanOrEqualTo(0)) break;
+    const take = Decimal.min(toDecimal(row.quantity), remaining);
+    if (take.lessThanOrEqualTo(0)) continue;
+    await applyPositionDelta(tx, {
+      organizationId: input.organizationId,
+      warehouseId: input.warehouseId,
+      productId: input.productId,
+      locationId: row.locationId,
+      lotCode: row.lotCode,
+      delta: take.negated(),
+    });
+    remaining = remaining.minus(take);
+  }
 }

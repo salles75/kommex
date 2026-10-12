@@ -1,6 +1,10 @@
 'use client';
 
+import { useState } from 'react';
+
 import { Button } from '@/components/ui/button';
+import { InlineAlert } from '@/components/ui/feedback';
+import { ApiError, apiFetch } from '@/lib/api';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
 
 export interface PrintSheetData {
@@ -9,6 +13,7 @@ export interface PrintSheetData {
   paper: string;
   copies: number;
   printerName: string | null;
+  systemName?: string | null;
   issuerName: string;
   issuerDocument: string | null;
   issuerAddress: string | null;
@@ -41,7 +46,18 @@ const METHODS: Record<string, string> = {
   STORE_CREDIT: 'Crédito da loja',
 };
 
-export function PrintSheet({ document }: { document: PrintSheetData }): React.ReactNode {
+export function PrintSheet({
+  document,
+  saleId,
+  kind,
+}: {
+  document: PrintSheetData;
+  saleId?: string;
+  kind?: 'RECEIPT' | 'INVOICE';
+}): React.ReactNode {
+  const [printing, setPrinting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
   const thermal = document.paper !== 'A4';
   const width = document.paper === 'THERMAL_58' ? '58mm' : document.paper === 'A4' ? '190mm' : '80mm';
   const pageSize = document.paper === 'A4' ? 'A4' : `${width} auto`;
@@ -60,12 +76,41 @@ export function PrintSheet({ document }: { document: PrintSheetData }): React.Re
         }
       `}</style>
       <div className="print-toolbar mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">
-          {document.printerName ? `Perfil ${document.printerName}. ` : 'Nenhuma impressora padrão. '}
-          O navegador pede o equipamento na hora de imprimir.
-        </p>
-        <Button type="button" onClick={() => window.print()}>
-          Imprimir
+        <div className="min-w-0">
+          <p className="text-sm text-muted">
+            {document.systemName
+              ? `Vinculada a ${document.systemName}.`
+              : document.printerName
+                ? `Perfil ${document.printerName}. Vincule a impressora USB para imprimir direto.`
+                : 'Nenhuma impressora vinculada. O navegador pede o equipamento.'}
+          </p>
+          {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
+          {printError ? <InlineAlert tone="danger">{printError}</InlineAlert> : null}
+        </div>
+        <Button
+          type="button"
+          disabled={printing}
+          onClick={() => {
+            if (document.systemName && saleId && kind) {
+              setPrinting(true);
+              setNotice(null);
+              setPrintError(null);
+              void apiFetch(`printing/sales/${encodeURIComponent(saleId)}/print?kind=${kind}`, {
+                method: 'POST',
+              })
+                .then(() => setNotice(`Nota enviada para ${document.systemName}.`))
+                .catch((caught: unknown) =>
+                  setPrintError(
+                    caught instanceof ApiError ? caught.message : 'Não foi possível imprimir.',
+                  ),
+                )
+                .finally(() => setPrinting(false));
+              return;
+            }
+            window.print();
+          }}
+        >
+          {printing ? 'Enviando...' : document.systemName ? 'Imprimir na impressora' : 'Imprimir'}
         </Button>
       </div>
       {Array.from({ length: copies }, (_, copy) => (

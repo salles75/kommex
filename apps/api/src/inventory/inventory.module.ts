@@ -39,7 +39,13 @@ import {
 import { AuthenticatedUser } from '../identity/identity.module';
 import { assertPermission } from '../identity/permissions';
 import { CurrentTenant } from '../tenants/tenants.module';
-import { applyOnHandDelta, assignStockLocation, lockActiveWarehouse } from './inventory.ledger';
+import {
+  applyOnHandDelta,
+  applyPositionDelta,
+  assignStockLocation,
+  lockActiveWarehouse,
+} from './inventory.ledger';
+import { toDecimal } from '../common/numeric';
 import {
   InventoryLocationsController,
   InventoryLocationsService,
@@ -377,11 +383,13 @@ export class InventoryService {
       });
       if (!product) throw new DomainError('Product not found', HttpStatus.NOT_FOUND);
 
+      const delta = toDecimal(input.quantity);
       await applyOnHandDelta(tx, {
         organizationId: principal.organizationId,
         warehouseId: input.warehouseId,
         productId: input.productId,
-        delta: input.quantity,
+        delta,
+        ...(delta.isNegative() && input.locationId ? { locationId: input.locationId } : {}),
       });
 
       const balance = await tx.query.stockBalances.findFirst({
@@ -453,6 +461,15 @@ export class InventoryService {
           locationId,
           overwrite: Boolean(input.locationId),
         });
+        if (delta.isPositive()) {
+          await applyPositionDelta(tx, {
+            organizationId: principal.organizationId,
+            warehouseId: input.warehouseId,
+            productId: input.productId,
+            locationId,
+            delta,
+          });
+        }
       }
 
       const movement = (

@@ -97,7 +97,7 @@ export async function apiFetch<T = unknown>(path: string, init?: RequestInit): P
       return payload;
     });
     retainGetFlight(normalized, request);
-    void request.finally(() => releaseGetFlight(normalized, request));
+    void request.finally(() => releaseGetFlight(normalized, request)).catch(() => undefined);
     return request;
   }
 
@@ -612,6 +612,8 @@ function normalizePurchaseOrderItem(item: unknown): PurchaseOrderItemView {
     quantity,
     unitCost,
     lineTotal: pickNumber(root, ['lineTotal', 'total', 'valorTotal']) ?? quantity * unitCost,
+    lotCode: pickString(root, ['lotCode', 'lote']),
+    expiresOn: pickString(root, ['expiresOn', 'validade']),
   };
 }
 

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 
+import { CodeCapture } from '@/components/catalog/code-capture';
 import { LineEditor, LineValue } from '@/components/forms/line-editor';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
@@ -13,6 +14,7 @@ import { Card, PageHeader } from '@/components/ui/page';
 import { apiFetch, normalizeProducts, normalizeSuppliers, normalizeWarehouses } from '@/lib/api';
 import { formatCurrency } from '@/lib/format';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
+import { findProductByCode } from '@/lib/product-code';
 import { searchProducts } from '@/lib/product-search';
 import {
   buildPurchaseOrderPayload,
@@ -48,6 +50,8 @@ export function PurchaseOrderForm({ order }: { order?: PurchaseOrderView }): Rea
           productId: item.productId,
           quantity: String(item.quantity),
           unitCost: String(item.unitCost),
+          lotCode: item.lotCode ?? '',
+          expiresOn: item.expiresOn ?? '',
           search: '',
         }))
       : [{ key: 1, productId: '', quantity: '1', unitCost: '', search: '' }],
@@ -106,10 +110,35 @@ export function PurchaseOrderForm({ order }: { order?: PurchaseOrderView }): Rea
     });
   }
 
+  function receiveCode(code: string) {
+    const product = findProductByCode(data?.products ?? [], code);
+    if (!product) {
+      setSubmitError('Nenhum produto com esse código.');
+      return;
+    }
+    setSubmitError(null);
+    setItems((current) => {
+      if (current.some((item) => item.productId === product.id)) return current;
+      const patch = {
+        productId: product.id,
+        unitCost: product.costPrice == null ? '' : String(product.costPrice),
+        search: '',
+      };
+      const empty = current.find((item) => !item.productId);
+      if (empty) return current.map((item) => (item.key === empty.key ? { ...item, ...patch } : item));
+      const key = current.reduce((max, item) => Math.max(max, item.key), 0) + 1;
+      setNextKey(key + 1);
+      return [
+        ...current,
+        { key, quantity: '1', lotCode: '', expiresOn: '', ...patch },
+      ];
+    });
+  }
+
   function addItem() {
     setItems((current) => [
       ...current,
-      { key: nextKey, productId: '', quantity: '1', unitCost: '', search: '' },
+      { key: nextKey, productId: '', quantity: '1', unitCost: '', lotCode: '', expiresOn: '', search: '' },
     ]);
     setNextKey((value) => value + 1);
   }
@@ -246,10 +275,13 @@ export function PurchaseOrderForm({ order }: { order?: PurchaseOrderView }): Rea
                       Informe produto, quantidade e custo unitário.
                     </p>
                   </div>
-                  <Button type="button" variant="secondary" onClick={addItem}>
-                    <IconPlus className="size-4" />
-                    <span className="hidden sm:inline">Adicionar item</span>
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <CodeCapture label="Ler código" onCode={receiveCode} />
+                    <Button type="button" variant="secondary" onClick={addItem}>
+                      <IconPlus className="size-4" />
+                      <span className="hidden sm:inline">Adicionar item</span>
+                    </Button>
+                  </div>
                 </div>
                 {duplicateProducts ? (
                   <div className="p-4 pb-0 sm:px-6">
@@ -273,6 +305,30 @@ export function PurchaseOrderForm({ order }: { order?: PurchaseOrderView }): Rea
                           setItems((current) =>
                             current.filter((candidate) => candidate.key !== item.key),
                           )
+                        }
+                        note={
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <Field id={`purchase-lot-${item.key}`} label="Lote">
+                              <Input
+                                id={`purchase-lot-${item.key}`}
+                                value={item.lotCode ?? ''}
+                                maxLength={80}
+                                onChange={(event) =>
+                                  updateItem(item.key, { lotCode: event.target.value })
+                                }
+                              />
+                            </Field>
+                            <Field id={`purchase-expiry-${item.key}`} label="Validade">
+                              <Input
+                                id={`purchase-expiry-${item.key}`}
+                                type="date"
+                                value={item.expiresOn ?? ''}
+                                onChange={(event) =>
+                                  updateItem(item.key, { expiresOn: event.target.value })
+                                }
+                              />
+                            </Field>
+                          </div>
                         }
                         filter={
                           <Field

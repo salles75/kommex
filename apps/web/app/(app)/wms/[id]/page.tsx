@@ -4,6 +4,7 @@ import { IconArrowLeft, IconBarcode, IconCircleCheck, IconClipboardCheck, IconPa
 import Link from 'next/link';
 import { use, useCallback, useState } from 'react';
 
+import { CodeCapture } from '@/components/catalog/code-capture';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/fields';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
@@ -40,10 +41,36 @@ type PickingTaskItem = {
   productName: string;
   sku: string | null;
   ean: string | null;
+  locationCode: string | null;
+  lotCode?: string | null;
+  expiresOn?: string | null;
   requestedQuantity: number;
   pickedQuantity: number;
   checkedQuantity: number;
 };
+
+function matchTaskItem(
+  items: PickingTaskItem[],
+  code: string,
+  mode: 'pick' | 'check',
+): { item: PickingTaskItem; scannedCode: string } | { error: string } | null {
+  const trimmed = code.trim();
+  const open = items.filter((item) =>
+    mode === 'pick'
+      ? item.pickedQuantity < item.requestedQuantity
+      : item.checkedQuantity < item.pickedQuantity,
+  );
+  const pool = open.length > 0 ? open : items;
+  const byCode = pool.find((item) => item.sku === trimmed || item.ean === trimmed);
+  if (byCode) return { item: byCode, scannedCode: trimmed };
+  const atLocation = pool.filter((item) => item.locationCode === trimmed);
+  if (atLocation.length > 1) {
+    return { error: 'Esse endereço tem mais de um item. Bipe o SKU.' };
+  }
+  const located = atLocation[0];
+  if (located?.sku) return { item: located, scannedCode: located.sku };
+  return null;
+}
 
 type PickingTask = {
   id: string;
@@ -142,8 +169,9 @@ export default function WmsTaskDetailPage({
     [resolvedParams.id, reload],
   );
 
-  const handleManualScan = useCallback(async () => {
-    if (!data || !scanCode.trim()) {
+  const handleManualScan = useCallback(async (code?: string) => {
+    const value = (typeof code === 'string' ? code : scanCode).trim();
+    if (!data || !value) {
       setActionError('Digite um código para bipar');
       return;
     }
@@ -154,20 +182,18 @@ export default function WmsTaskDetailPage({
       return;
     }
 
-    const matchedItem = data.task.items.find(
-      (item) => item.sku === scanCode.trim() || item.ean === scanCode.trim(),
-    );
-
-    if (!matchedItem) {
-      setActionError('Código não encontrado nos itens da tarefa');
+    const matched = matchTaskItem(data.task.items, value, 'pick');
+    if (!matched || 'error' in matched) {
+      setActionError(matched && 'error' in matched ? matched.error : 'Código não encontrado nos itens da tarefa');
       return;
     }
 
-    await handleScan(matchedItem.productId, scanCode.trim(), qty);
+    await handleScan(matched.item.productId, matched.scannedCode, qty);
   }, [data, scanCode, scanQuantity, handleScan]);
 
-  const handleManualCheck = useCallback(async () => {
-    if (!data || !checkCode.trim()) {
+  const handleManualCheck = useCallback(async (code?: string) => {
+    const value = (typeof code === 'string' ? code : checkCode).trim();
+    if (!data || !value) {
       setActionError('Digite um código para conferir');
       return;
     }
@@ -178,16 +204,13 @@ export default function WmsTaskDetailPage({
       return;
     }
 
-    const matchedItem = data.task.items.find(
-      (item) => item.sku === checkCode.trim() || item.ean === checkCode.trim(),
-    );
-
-    if (!matchedItem) {
-      setActionError('Código não encontrado nos itens da tarefa');
+    const matched = matchTaskItem(data.task.items, value, 'check');
+    if (!matched || 'error' in matched) {
+      setActionError(matched && 'error' in matched ? matched.error : 'Código não encontrado nos itens da tarefa');
       return;
     }
 
-    await handleCheck(matchedItem.productId, checkCode.trim(), qty);
+    await handleCheck(matched.item.productId, matched.scannedCode, qty);
   }, [data, checkCode, checkQuantity, handleCheck]);
 
   const handlePickRemaining = useCallback(async () => {
@@ -374,6 +397,9 @@ export default function WmsTaskDetailPage({
           <table className="w-full">
             <thead className="border-b bg-muted/40">
               <tr className="text-left text-sm font-medium text-muted">
+                <th className="px-4 py-3 sm:px-5">Endereço</th>
+                <th className="px-4 py-3 sm:px-5">Lote</th>
+                <th className="px-4 py-3 sm:px-5">Validade</th>
                 <th className="px-4 py-3 sm:px-5">Produto</th>
                 <th className="px-4 py-3 sm:px-5">SKU</th>
                 <th className="px-4 py-3 sm:px-5">Solicitada</th>
@@ -387,6 +413,9 @@ export default function WmsTaskDetailPage({
             <tbody className="divide-y">
               {task.items.map((item) => (
                 <tr key={item.id}>
+                  <td className="px-4 py-3 font-medium sm:px-5">{item.locationCode ?? 'Sem endereço'}</td>
+                  <td className="px-4 py-3 sm:px-5">{item.lotCode || '—'}</td>
+                  <td className="px-4 py-3 sm:px-5">{item.expiresOn ?? '—'}</td>
                   <td className="px-4 py-3 sm:px-5">
                     <div className="font-medium">{item.productName}</div>
                     {item.ean && (
@@ -426,7 +455,7 @@ export default function WmsTaskDetailPage({
           </div>
           <div className="space-y-4 p-4 sm:p-5">
             <div className="grid items-end gap-4 sm:grid-cols-2">
-              <Field id="scanCode" label="Código (SKU ou EAN)">
+              <Field id="scanCode" label="Código (SKU, EAN ou endereço)">
                 <Input
                   id="scanCode"
                   type="text"
@@ -441,6 +470,14 @@ export default function WmsTaskDetailPage({
                   placeholder="Digite ou escaneie o código"
                   disabled={actionLoading}
                 />
+                <div className="mt-2">
+                  <CodeCapture
+                    onCode={(code) => {
+                      setScanCode(code);
+                      void handleManualScan(code);
+                    }}
+                  />
+                </div>
               </Field>
               <Field id="scanQuantity" label="Quantidade">
                 <Input
@@ -456,7 +493,7 @@ export default function WmsTaskDetailPage({
               </Field>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Button onClick={handleManualScan} disabled={actionLoading || !scanCode.trim()}>
+              <Button onClick={() => void handleManualScan()} disabled={actionLoading || !scanCode.trim()}>
                 <IconBarcode className="size-4" />
                 Bipar Item
               </Button>
@@ -486,7 +523,7 @@ export default function WmsTaskDetailPage({
           </div>
           <div className="space-y-4 p-4 sm:p-5">
             <div className="grid items-end gap-4 sm:grid-cols-2">
-              <Field id="checkCode" label="Código (SKU ou EAN)">
+              <Field id="checkCode" label="Código (SKU, EAN ou endereço)">
                 <Input
                   id="checkCode"
                   type="text"
@@ -501,6 +538,14 @@ export default function WmsTaskDetailPage({
                   placeholder="Digite ou escaneie para conferir"
                   disabled={actionLoading}
                 />
+                <div className="mt-2">
+                  <CodeCapture
+                    onCode={(code) => {
+                      setCheckCode(code);
+                      void handleManualCheck(code);
+                    }}
+                  />
+                </div>
               </Field>
               <Field id="checkQuantity" label="Quantidade">
                 <Input
@@ -516,7 +561,7 @@ export default function WmsTaskDetailPage({
               </Field>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Button onClick={handleManualCheck} disabled={actionLoading || !checkCode.trim()}>
+              <Button onClick={() => void handleManualCheck()} disabled={actionLoading || !checkCode.trim()}>
                 <IconClipboardCheck className="size-4" />
                 Conferir Item
               </Button>

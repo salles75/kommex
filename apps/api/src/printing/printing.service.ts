@@ -26,6 +26,8 @@ import { AuthenticatedUser } from '../identity/identity.module';
 import { can } from '../identity/permissions';
 import { resolveUnitPrice } from '../pricing/price-resolve';
 import { decideSaleUnitPrice, quoteSaleUnitPrice } from '../pricing/sale-price';
+import { assertSystemPrinterName, listHostPrinters, printOnHostPrinter } from './host-printers';
+import { renderPrintText } from './render-print-text';
 
 @Injectable()
 export class PrintingService {
@@ -52,6 +54,7 @@ export class PrintingService {
             paper: input.paper,
             copies: input.copies ?? 1,
             isDefault: false,
+            systemName: cleanSystemName(input.systemName),
           })
           .returning()
       )[0]!;
@@ -77,6 +80,8 @@ export class PrintingService {
           copies: input.copies ?? current.copies,
           active,
           isDefault: active ? current.isDefault : false,
+          systemName:
+            input.systemName === undefined ? current.systemName : cleanSystemName(input.systemName),
           updatedAt: new Date(),
         })
         .where(and(eq(printers.organizationId, principal.organizationId), eq(printers.id, printerId)));
@@ -91,6 +96,39 @@ export class PrintingService {
       }
       return serializePrinter(await this.findOne(tx, principal.organizationId, printerId));
     });
+  }
+
+  async listDevices() {
+    try {
+      return { printers: await listHostPrinters(), notice: null };
+    } catch (error) {
+      const text = error instanceof Error ? error.message : '';
+      const spoolerDown = /spooler|800706ba/i.test(text);
+      return {
+        printers: [],
+        notice: spoolerDown
+          ? 'O serviço de impressão do Windows está parado. USB e sem fio, se já estiverem instaladas, aparecem depois que o Spooler de Impressão estiver em execução.'
+          : 'Não foi possível ler as impressoras instaladas neste computador.',
+      };
+    }
+  }
+
+  async spoolSale(principal: AuthenticatedUser, orderId: string, kind: 'RECEIPT' | 'INVOICE') {
+    const document = await this.sale(principal, orderId, kind);
+    if (!document.systemName) {
+      throw new DomainError(
+        'Nenhuma impressora vinculada para esta nota.',
+        HttpStatus.CONFLICT,
+        'https://kommex.local/problems/printer-not-linked',
+        'PRINTER_NOT_LINKED',
+      );
+    }
+    try {
+      await printOnHostPrinter(document.systemName, renderPrintText(document));
+    } catch (error) {
+      throw printerUnavailable(error);
+    }
+    return { printed: true, systemName: document.systemName, copies: document.copies };
   }
 
   async quote(principal: AuthenticatedUser, input: PrintQuoteRequest): Promise<PrintDocument> {
@@ -297,6 +335,7 @@ export class PrintingService {
       paper: (chosen?.paper ?? (role === 'INVOICE' ? 'A4' : 'THERMAL_80')) as PrinterPaper,
       copies: chosen?.copies ?? 1,
       printerName: chosen?.name ?? null,
+      systemName: chosen?.systemName ?? null,
       issuerName: organization.name,
       issuerDocument: organization.document,
       issuerAddress: address || null,
@@ -343,9 +382,32 @@ function serializePrinter(row: typeof printers.$inferSelect) {
     copies: row.copies,
     active: row.active,
     isDefault: row.isDefault,
+    systemName: row.systemName,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function printerUnavailable(error: unknown): DomainError {
+  const text = error instanceof Error ? error.message : '';
+  const spoolerDown = /spooler|800706ba/i.test(text);
+  return new DomainError(
+    spoolerDown
+      ? 'O Windows não respondeu ao serviço de impressão. Inicie o Spooler de Impressão e procure de novo.'
+      : 'Não foi possível falar com a impressora deste computador.',
+    HttpStatus.CONFLICT,
+    'https://kommex.local/problems/printer-unavailable',
+    'PRINTER_UNAVAILABLE',
+  );
+}
+
+function cleanSystemName(value: string | null | undefined): string | null {
+  if (value == null || value.trim() === '') return null;
+  try {
+    return assertSystemPrinterName(value);
+  } catch {
+    throw new DomainError('Nome da impressora do Windows inválido', HttpStatus.BAD_REQUEST);
+  }
 }
 
 function assertPaper(role: PrinterRole, paper: PrinterPaper) {

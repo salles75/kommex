@@ -23,6 +23,23 @@ const PAPERS: Record<PrinterView['paper'], string> = {
   A4: 'Folha A4',
 };
 
+type PrinterConnection = 'USB' | 'WIRELESS' | 'NETWORK' | 'LOCAL';
+
+interface HostDevice {
+  name: string;
+  portName: string;
+  connection: PrinterConnection;
+  usb: boolean;
+  online: boolean;
+}
+
+const CONNECTIONS: Record<PrinterConnection, string> = {
+  USB: 'USB',
+  WIRELESS: 'Sem fio',
+  NETWORK: 'Rede',
+  LOCAL: 'Instalada',
+};
+
 export default function PrintersPage(): React.ReactNode {
   const loader = useCallback(() => loadPrinters(), []);
   const printerWrite = usePermission('organization.write');
@@ -31,6 +48,9 @@ export default function PrintersPage(): React.ReactNode {
   const [failure, setFailure] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [devices, setDevices] = useState<HostDevice[]>([]);
+  const [searched, setSearched] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const paper = role === 'INVOICE' ? 'A4' : 'THERMAL_80';
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
@@ -61,6 +81,55 @@ export default function PrintersPage(): React.ReactNode {
     }
   }
 
+  async function scanDevices() {
+    setScanning(true);
+    setFailure(null);
+    setSaved(null);
+    try {
+      const found = await apiFetch<{ printers: HostDevice[]; notice: string | null }>('printing/devices');
+      setDevices(found.printers);
+      setSearched(true);
+      if (found.notice) setFailure(found.notice);
+      else if (found.printers.length === 0) setSaved('Nenhuma impressora instalada neste computador.');
+    } catch (caught) {
+      setSearched(true);
+      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível procurar impressoras.');
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  async function linkDevice(deviceName: string, deviceRole: PrinterView['role']) {
+    if (!printerWrite.allowed) return;
+    setFailure(null);
+    setSaved(null);
+    const existing = (data ?? []).find((printer) => printer.role === deviceRole && printer.isDefault);
+    try {
+      if (existing) {
+        await apiFetch(`printing/printers/${existing.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ systemName: deviceName, isDefault: true, active: true }),
+        });
+      } else {
+        await apiFetch('printing/printers', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: deviceName.slice(0, 80),
+            role: deviceRole,
+            paper: deviceRole === 'INVOICE' ? 'A4' : 'THERMAL_80',
+            copies: 1,
+            isDefault: true,
+            systemName: deviceName,
+          }),
+        });
+      }
+      setSaved(`${deviceName} vinculada para ${ROLES[deviceRole].toLowerCase()}.`);
+      await reload();
+    } catch (caught) {
+      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível vincular a impressora.');
+    }
+  }
+
   async function update(printer: PrinterView, patch: Record<string, unknown>) {
     if (!printerWrite.allowed) return;
     setFailure(null);
@@ -79,12 +148,53 @@ export default function PrintersPage(): React.ReactNode {
     <div className="space-y-4">
       <PageHeader
         title="Impressoras"
-        description="Cupom e orçamento saem na térmica. A nota do distribuidor sai em folha A4. O navegador escolhe o equipamento na impressão."
+        description="A nota sai na impressora vinculada. USB ou sem fio, se já estiver instalada neste computador, aparece na busca."
       />
       {loading ? <LoadingState label="Carregando impressoras..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
       {saved ? <InlineAlert tone="success">{saved}</InlineAlert> : null}
+      {printerWrite.allowed ? (
+        <section className="surface-enter rounded-xl border border-border bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">Impressoras deste computador</h2>
+            <Button type="button" variant="secondary" disabled={scanning} onClick={() => void scanDevices()}>
+              {scanning ? 'Procurando...' : 'Procurar impressoras'}
+            </Button>
+          </div>
+          {devices.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">
+              {searched
+                ? 'Nenhuma impressora instalada apareceu.'
+                : 'Nenhuma busca ainda. Instale a impressora no Windows e procure de novo.'}
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y">
+              {devices.map((device) => (
+                <li key={device.name} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                  <div>
+                    <p className="font-medium">
+                      {device.name}
+                      {' · '}
+                      {CONNECTIONS[device.connection] ?? 'Instalada'}
+                      {!device.online ? ' · offline' : ''}
+                    </p>
+                    <p className="text-muted">{device.portName || 'Porta não informada'}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="secondary" onClick={() => void linkDevice(device.name, 'RECEIPT')}>
+                      Vincular cupom
+                    </Button>
+                    <Button type="button" variant="secondary" onClick={() => void linkDevice(device.name, 'INVOICE')}>
+                      Vincular nota
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
       {data ? (
         <>
       {printerWrite.allowed ? (
@@ -139,6 +249,7 @@ export default function PrintersPage(): React.ReactNode {
               </p>
               <p className="text-muted">
                 {ROLES[printer.role]} · {PAPERS[printer.paper]} · {printer.copies} via(s)
+                {printer.systemName ? ` · ${printer.systemName}` : ' · sem impressora vinculada'}
               </p>
             </div>
             {printerWrite.allowed ? (

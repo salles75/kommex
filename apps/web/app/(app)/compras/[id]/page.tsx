@@ -159,6 +159,12 @@ export default function PurchaseDetailPage(): React.ReactNode {
                         {item.productName && item.productSku ? (
                           <p className="text-xs text-muted">SKU {item.productSku}</p>
                         ) : null}
+                        {item.lotCode || item.expiresOn ? (
+                          <p className="text-xs text-muted">
+                            {item.lotCode ? `Lote ${item.lotCode}` : 'Sem lote'}
+                            {item.expiresOn ? ` · validade ${item.expiresOn}` : ''}
+                          </p>
+                        ) : null}
                       </div>
                       <div>
                         <p className="text-xs text-muted sm:hidden">Quantidade</p>

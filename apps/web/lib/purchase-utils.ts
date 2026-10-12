@@ -5,6 +5,8 @@ export interface PurchaseDraftItem {
   productId: string;
   quantity: string;
   unitCost: string;
+  lotCode?: string;
+  expiresOn?: string;
 }
 
 export function hasDuplicateProducts(items: PurchaseDraftItem[]): boolean {
@@ -46,7 +48,15 @@ export function buildPurchaseOrderPayload(input: {
     if (quantity === null || quantity <= 0)
       throw new Error('Informe quantidades maiores que zero.');
     if (unitCost === null || unitCost < 0) throw new Error('Informe custos unitários válidos.');
-    return { productId, quantity, unitCost };
+    const lotCode = item.lotCode?.trim();
+    const expiresOn = item.expiresOn?.trim();
+    return {
+      productId,
+      quantity,
+      unitCost,
+      ...(lotCode ? { lotCode } : {}),
+      ...(expiresOn ? { expiresOn } : {}),
+    };
   });
 
   return {

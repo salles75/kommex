@@ -24,7 +24,7 @@ export default async function LoginPage({
       <section className="relative hidden overflow-hidden bg-primary-soft px-12 py-14 text-foreground lg:flex lg:flex-col lg:justify-between">
         <div className="flex items-center gap-3">
           <LogoMark className="size-11" />
-          <span className="text-2xl font-semibold tracking-[-0.04em] text-[#0c3f48]">kommex</span>
+          <span className="text-2xl font-semibold tracking-[-0.04em] text-foreground">kommex</span>
         </div>
         <div className="max-w-xl">
           <p className="text-sm font-semibold text-primary">Vendas, estoque e finanças no mesmo lugar</p>
@@ -42,7 +42,7 @@ export default async function LoginPage({
         <div className="w-full max-w-md">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <LogoMark className="size-11" />
-            <span className="text-2xl font-semibold tracking-[-0.04em] text-[#0c3f48]">kommex</span>
+            <span className="text-2xl font-semibold tracking-[-0.04em] text-foreground">kommex</span>
           </div>
           <div className="rounded-3xl border border-border bg-surface px-6 py-8 shadow-card sm:px-8">
             <h2 className="text-3xl font-semibold tracking-tight">Entrar</h2>

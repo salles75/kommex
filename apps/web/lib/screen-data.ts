@@ -303,6 +303,33 @@ export async function loadPickingTasks() {
   return response as PickingTask[];
 }
 
+export interface WarehouseAlert {
+  kind: string;
+  productName: string;
+  sku: string;
+  warehouseName: string;
+  locationCode: string | null;
+  lotCode: string | null;
+  quantity: number;
+  expiresOn: string | null;
+}
+
+export interface WarehouseOverview {
+  alerts: WarehouseAlert[];
+  kpis: {
+    pending: number;
+    inProgress: number;
+    toCheck: number;
+    toShip: number;
+    byWarehouse: Array<{ warehouseName: string; openTasks: number }>;
+    byAssignee: Array<{ name: string; openTasks: number }>;
+  };
+}
+
+export async function loadWarehouseOverview() {
+  return (await apiFetch('wms/overview')) as WarehouseOverview;
+}
+
 export interface FiscalDocument {
   id: string;
   kind: string;
@@ -357,6 +384,7 @@ export interface PrinterView {
   copies: number;
   active: boolean;
   isDefault: boolean;
+  systemName?: string | null;
 }
 
 export function loadPrinters() {
@@ -427,11 +455,20 @@ export interface ReplenishmentRow {
   minimumStock: number;
 }
 
+export interface SalesCharts {
+  from: string;
+  to: string;
+  salesByDay: Array<{ day: string; total: number }>;
+  salesBySeller: Array<{ sellerUserId: string; sellerName: string; sales: number }>;
+  salesByCategory: Array<{ category: string; total: number }>;
+}
+
 export async function loadReports(date: string) {
-  const [sales, commissions, replenishment] = await Promise.all([
+  const [sales, commissions, replenishment, charts] = await Promise.all([
     apiFetch<SalesDay>(`reports/sales-day?date=${date}`),
     apiFetch<CommissionRow[]>(`reports/commissions?date=${date}`),
     apiFetch<ReplenishmentRow[]>('reports/replenishment'),
+    apiFetch<SalesCharts>(`reports/charts?date=${date}`),
   ]);
-  return { sales, commissions, replenishment };
+  return { sales, commissions, replenishment, charts };
 }

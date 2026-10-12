@@ -23,6 +23,7 @@ import {
   loadWarehouseOccupants,
   withOccupancy,
 } from '../inventory/inventory.locations';
+import { applyPositionDelta } from '../inventory/inventory.ledger';
 import { suggestPutawayLocation } from '../inventory/putaway';
 import { loadSalesVelocity, SALES_LOOKBACK_DAYS } from '../inventory/replenishment';
 import { buildPurchaseDraft } from './build-purchase-draft';
@@ -503,11 +504,24 @@ export class PurchasesService {
           reservedQuantity: current?.reservedQuantity ?? '0',
           updatedAt: new Date(),
         });
+        if (locationId) {
+          await applyPositionDelta(tx, {
+            organizationId: principal.organizationId,
+            warehouseId: order.warehouseId,
+            productId: item.productId,
+            locationId,
+            lotCode: item.lotCode,
+            expiresOn: item.expiresOn,
+            delta: item.quantity,
+          });
+        }
         await tx.insert(inventoryMovements).values({
           organizationId: principal.organizationId,
           warehouseId: order.warehouseId,
           productId: item.productId,
           locationId,
+          lotCode: item.lotCode,
+          expiresOn: item.expiresOn,
           type: 'RECEIPT',
           quantity: item.quantity,
           idempotencyKey: `purchase-order:${order.id}:${item.productId}`,

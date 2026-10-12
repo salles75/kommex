@@ -19,6 +19,7 @@ export const createPrinterRequestSchema = z
     paper: printerPaperSchema,
     copies: z.number().int().min(1).max(5).optional(),
     isDefault: z.boolean().optional(),
+    systemName: z.string().trim().min(1).max(120).nullable().optional(),
   })
   .strict()
   .superRefine((input, context) => {
@@ -39,6 +40,7 @@ export const updatePrinterRequestSchema = z
     copies: z.number().int().min(1).max(5).optional(),
     active: z.boolean().optional(),
     isDefault: z.boolean().optional(),
+    systemName: z.string().trim().min(1).max(120).nullable().optional(),
   })
   .strict();
 export type UpdatePrinterRequest = z.infer<typeof updatePrinterRequestSchema>;
@@ -79,6 +81,7 @@ export const printDocumentSchema = z.object({
   paper: printerPaperSchema,
   copies: z.number().int().min(1).max(5),
   printerName: z.string().nullable(),
+  systemName: z.string().nullable(),
   issuerName: z.string(),
   issuerDocument: z.string().nullable(),
   issuerAddress: z.string().nullable(),
