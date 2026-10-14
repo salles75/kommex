@@ -13,3 +13,4 @@ export * from './audit';
 export * from './wms';
 export * from './store';
 export * from './printing';
+export * from './marketplace';

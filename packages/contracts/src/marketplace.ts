@@ -1,0 +1,248 @@
+import { z } from 'zod';
+
+import { uuidSchema } from './common';
+
+export const marketplaceChannelSchema = z.enum(['MERCADO_LIVRE', 'SHOPEE']);
+export type MarketplaceChannel = z.infer<typeof marketplaceChannelSchema>;
+
+export const marketplaceListingStatusSchema = z.enum(['ACTIVE', 'PAUSED']);
+export type MarketplaceListingStatus = z.infer<typeof marketplaceListingStatusSchema>;
+
+export const startMarketplaceConnectRequestSchema = z
+  .object({
+    channel: marketplaceChannelSchema,
+  })
+  .strict();
+export type StartMarketplaceConnectRequest = z.infer<typeof startMarketplaceConnectRequestSchema>;
+
+export const connectMarketplaceRequestSchema = z
+  .object({
+    code: z.string().trim().min(1).max(2048),
+    state: z.string().trim().min(1).max(4096),
+    shopId: z
+      .string()
+      .trim()
+      .regex(/^\d+$/)
+      .optional(),
+  })
+  .strict();
+export type ConnectMarketplaceRequest = z.infer<typeof connectMarketplaceRequestSchema>;
+
+const optionalText = (max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).max(max).optional(),
+  );
+
+const httpsUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(2000)
+  .refine((value) => value.startsWith('https://'), 'A imagem precisa ser um endereço https.');
+
+export const marketplaceRedirectSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(300)
+  .refine((value) => {
+    try {
+      return new URL(value).pathname === '/marketplace/callback';
+    } catch {
+      return false;
+    }
+  }, 'O endereço de retorno precisa ser a página /marketplace/callback.');
+
+export const listingAttributeSchema = z
+  .object({
+    id: z.string().trim().min(1).max(80),
+    value: z.string().trim().max(500),
+  })
+  .strict();
+export type ListingAttribute = z.infer<typeof listingAttributeSchema>;
+
+export const listingConditionSchema = z.enum(['NEW', 'USED']);
+export const listingTypeSchema = z.enum(['gold_special', 'gold_pro', 'free']);
+export const warrantyTypeSchema = z.enum(['NONE', 'SELLER', 'FACTORY']);
+
+const listingFields = {
+  categoryId: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(20).max(120),
+  description: z.string().trim().min(20).max(5000),
+  price: z.number().finite().positive().max(999_999_999),
+  condition: listingConditionSchema,
+  brand: optionalText(120),
+  gtin: optionalText(20),
+  imageUrls: z.array(httpsUrlSchema).min(1).max(9),
+  weightKg: z.number().finite().positive().max(999).optional(),
+  packageLengthCm: z.number().finite().positive().max(999).optional(),
+  packageWidthCm: z.number().finite().positive().max(999).optional(),
+  packageHeightCm: z.number().finite().positive().max(999).optional(),
+  listingType: listingTypeSchema.optional(),
+  warrantyType: warrantyTypeSchema.optional(),
+  warrantyDays: z.number().int().min(0).max(3650).optional(),
+  logisticId: z.number().int().positive().optional(),
+  attributes: z.array(listingAttributeSchema).max(40).optional(),
+};
+
+export const publishListingRequestSchema = z
+  .object({
+    productId: uuidSchema,
+    channel: marketplaceChannelSchema,
+    ...listingFields,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.channel === 'MERCADO_LIVRE' && value.title.length > 60) {
+      context.addIssue({
+        code: 'custom',
+        path: ['title'],
+        message: 'O título do Mercado Livre tem no máximo 60 caracteres.',
+      });
+    }
+    if (value.channel === 'SHOPEE') {
+      if (!/^\d+$/.test(value.categoryId)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['categoryId'],
+          message: 'A categoria da Shopee é o número da categoria.',
+        });
+      }
+      if (value.weightKg == null) {
+        context.addIssue({
+          code: 'custom',
+          path: ['weightKg'],
+          message: 'A Shopee exige o peso bruto em quilos.',
+        });
+      }
+      if (value.packageLengthCm == null || value.packageWidthCm == null || value.packageHeightCm == null) {
+        context.addIssue({
+          code: 'custom',
+          path: ['packageLengthCm'],
+          message: 'A Shopee exige comprimento, largura e altura da embalagem, em centímetros.',
+        });
+      }
+    }
+  });
+export type PublishListingRequest = z.infer<typeof publishListingRequestSchema>;
+
+export const updateListingRequestSchema = z.object(listingFields).strict();
+export type UpdateListingRequest = z.infer<typeof updateListingRequestSchema>;
+
+export const saveMarketplaceAppRequestSchema = z
+  .object({
+    channel: marketplaceChannelSchema,
+    clientId: z.string().trim().min(1).max(200),
+    clientSecret: z.string().trim().min(1).max(500).optional(),
+    redirectUri: marketplaceRedirectSchema,
+    apiHost: z.string().trim().url().max(200).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.channel === 'SHOPEE' && !/^\d+$/.test(value.clientId)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['clientId'],
+        message: 'O Partner ID da Shopee é numérico.',
+      });
+    }
+  });
+export type SaveMarketplaceAppRequest = z.infer<typeof saveMarketplaceAppRequestSchema>;
+
+export const marketplaceAttributeQuerySchema = z
+  .object({
+    channel: marketplaceChannelSchema,
+    categoryId: z.string().trim().min(1).max(40),
+  })
+  .strict();
+export type MarketplaceAttributeQuery = z.infer<typeof marketplaceAttributeQuerySchema>;
+
+export interface MarketplaceAccountView {
+  id: string;
+  channel: MarketplaceChannel;
+  sellerName: string | null;
+  externalSellerId: string;
+  active: boolean;
+  expiresAt: string;
+}
+
+export interface MarketplaceChannelView {
+  channel: MarketplaceChannel;
+  configured: boolean;
+  account: MarketplaceAccountView | null;
+}
+
+export interface MarketplaceAppView {
+  channel: MarketplaceChannel;
+  clientId: string | null;
+  secretSet: boolean;
+  redirectUri: string | null;
+  apiHost: string | null;
+}
+
+export interface MarketplaceAttributeField {
+  id: string;
+  name: string;
+  required: boolean;
+  hint: string | null;
+  valueType: 'text' | 'number' | 'list';
+  options: Array<{ id: string; name: string }>;
+}
+
+export interface MarketplaceAttributeResult {
+  fields: MarketplaceAttributeField[];
+  notice: string | null;
+}
+
+export interface MarketplaceLogisticOption {
+  id: number;
+  name: string;
+}
+
+export interface MarketplaceListingView {
+  id: string;
+  channel: MarketplaceChannel;
+  externalId: string;
+  status: MarketplaceListingStatus;
+  categoryId: string;
+  title: string;
+  description: string;
+  price: string;
+  condition: 'NEW' | 'USED';
+  listingType: 'gold_special' | 'gold_pro' | 'free' | null;
+  brand: string | null;
+  gtin: string | null;
+  imageUrls: string[];
+  weightKg: string | null;
+  packageLengthCm: string | null;
+  packageWidthCm: string | null;
+  packageHeightCm: string | null;
+  warrantyType: 'NONE' | 'SELLER' | 'FACTORY' | null;
+  warrantyDays: number | null;
+  logisticId: number | null;
+  attributes: ListingAttribute[];
+  lastError: string | null;
+  syncedAt: string | null;
+}
+
+export interface MarketplaceProductView {
+  id: string;
+  sku: string;
+  name: string;
+  description: string | null;
+  price: string;
+  grossWeight: string | null;
+  brand: string | null;
+  barcode: string | null;
+  dimensionsLength: string | null;
+  dimensionsWidth: string | null;
+  dimensionsHeight: string | null;
+  availableQuantity: number;
+  listings: MarketplaceListingView[];
+}
+
+export interface MarketplaceOverview {
+  channels: MarketplaceChannelView[];
+  products: MarketplaceProductView[];
+}

@@ -1,5 +1,15 @@
 import { z } from 'zod';
 
+const optionalEnv = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().min(1).optional(),
+);
+
+const optionalUrl = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().url().optional(),
+);
+
 const environmentSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().max(65535).default(8080),
@@ -24,6 +34,16 @@ const environmentSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.enum(['sandbox']).optional(),
   ),
+  MERCADO_LIVRE_CLIENT_ID: optionalEnv,
+  MERCADO_LIVRE_CLIENT_SECRET: optionalEnv,
+  MERCADO_LIVRE_REDIRECT_URI: optionalUrl,
+  SHOPEE_PARTNER_ID: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().regex(/^\d+$/).optional(),
+  ),
+  SHOPEE_PARTNER_KEY: optionalEnv,
+  SHOPEE_REDIRECT_URI: optionalUrl,
+  SHOPEE_HOST: optionalUrl,
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

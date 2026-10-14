@@ -16,16 +16,16 @@ type GetEntry = {
 };
 
 const RELATED_TAGS: Record<string, readonly string[]> = {
-  sales: ['inventory', 'finance', 'dashboard', 'fiscal', 'cash', 'wms'],
-  purchases: ['inventory', 'finance', 'dashboard'],
-  inventory: ['dashboard'],
+  sales: ['inventory', 'finance', 'dashboard', 'fiscal', 'cash', 'wms', 'marketplace'],
+  purchases: ['inventory', 'finance', 'dashboard', 'marketplace'],
+  inventory: ['dashboard', 'marketplace'],
   customers: ['dashboard'],
-  products: ['dashboard'],
+  products: ['dashboard', 'marketplace'],
   suppliers: ['dashboard'],
   finance: ['dashboard', 'cash'],
   cash: ['dashboard'],
   fiscal: ['sales'],
-  wms: ['sales', 'inventory'],
+  wms: ['sales', 'inventory', 'marketplace'],
   branches: ['organization'],
   'product-packages': ['products'],
 };

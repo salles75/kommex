@@ -5,6 +5,7 @@ import { DomainError } from '../common/http';
 import { toDecimal } from '../common/numeric';
 import { DatabaseService } from '../database/database.service';
 import { inventoryMovements, movementType, stockBalances, stockPositions } from '../database/schema';
+import { queueMarketplaceStock } from '../marketplace/stock-outbox';
 import { compareExpiry } from './fefo';
 
 export type AppTransaction = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -92,6 +93,7 @@ async function writeBalance(
         updatedAt: new Date(),
       },
     });
+  await queueMarketplaceStock(tx, organizationId, productId);
 }
 
 export async function applyOnHandDelta(

@@ -28,5 +28,6 @@ export const permissionSchema = z.enum([
   'finance.settle',
   'inventory.count',
   'reports.read',
+  'marketplace.manage',
 ]);
 export type Permission = z.infer<typeof permissionSchema>;

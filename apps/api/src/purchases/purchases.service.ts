@@ -24,6 +24,7 @@ import {
   withOccupancy,
 } from '../inventory/inventory.locations';
 import { applyPositionDelta } from '../inventory/inventory.ledger';
+import { queueMarketplaceStock } from '../marketplace/stock-outbox';
 import { suggestPutawayLocation } from '../inventory/putaway';
 import { loadSalesVelocity, SALES_LOOKBACK_DAYS } from '../inventory/replenishment';
 import { buildPurchaseDraft } from './build-purchase-draft';
@@ -483,6 +484,7 @@ export class PurchasesService {
               updatedAt: new Date(),
             },
           });
+        await queueMarketplaceStock(tx, principal.organizationId, item.productId);
         if (locationId) {
           const occupants = occupancy.get(locationId) ?? [];
           const existingOccupant = occupants.find(

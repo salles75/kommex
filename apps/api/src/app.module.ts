@@ -20,6 +20,7 @@ import { InventoryCountsModule } from './inventory/counts.module';
 import { PrintingModule } from './printing/printing.module';
 import { ReportsModule } from './reports/reports.module';
 import { UsersModule } from './users/users.module';
+import { MarketplaceModule } from './marketplace/marketplace.module';
 import { WmsModule } from './wms/wms.module';
 
 @Controller('actuator')
@@ -50,6 +51,7 @@ export class HealthController {
     ReturnsModule,
     DashboardModule,
     WmsModule,
+    MarketplaceModule,
     CashModule,
     FinanceModule,
     FiscalModule,

@@ -21,6 +21,8 @@ import {
   IconUsers,
   IconWallet,
   IconBuildingWarehouse,
+  IconKey,
+  IconWorld,
   IconX,
 } from '@tabler/icons-react';
 import Link from 'next/link';
@@ -51,6 +53,13 @@ const railNavigation: Array<NavItem & { tone: string }> = [
   { href: '/estoque', label: 'Estoque', icon: IconBoxMultiple, tone: 'bg-[#ff6b6b] text-white' },
   { href: '/financeiro', label: 'Finanças', icon: IconWallet, tone: 'bg-[#57c46d] text-white' },
   { href: '/clientes', label: 'Clientes', icon: IconUsers, tone: 'bg-[#3d9be9] text-white' },
+  {
+    href: '/marketplace',
+    label: 'Marketplace',
+    icon: IconWorld,
+    tone: 'bg-[#7c5cbf] text-white',
+    permission: 'marketplace.manage',
+  },
 ];
 
 const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
@@ -69,6 +78,13 @@ const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
       { href: '/compras', label: 'Compras', icon: IconBasket },
       { href: '/devolucoes', label: 'Devoluções', icon: IconArrowBackUp },
       { href: '/wms', label: 'WMS', icon: IconBuildingWarehouse },
+    ],
+  },
+  {
+    label: 'Marketplace',
+    items: [
+      { href: '/marketplace', label: 'Anúncios', icon: IconWorld, permission: 'marketplace.manage' },
+      { href: '/marketplace/apis', label: 'APIs', icon: IconKey, permission: 'marketplace.manage' },
     ],
   },
   {
@@ -101,9 +117,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
   const [loggingOut, setLoggingOut] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const modulesPanel = usePresence(moreOpen, 280);
-  const currentSection =
-    navigation.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
-      ?.label ?? 'Kommex';
+  const currentSection = matchingNav(pathname)?.label ?? 'Kommex';
 
   useEffect(() => {
     let active = true;
@@ -171,7 +185,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
           <LogoMark />
         </Link>
         <nav className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto" aria-label="Módulos">
-          {railNavigation.map((item) => (
+          {visibleItems(railNavigation, user).map((item) => (
             <RailLink key={item.href} item={item} pathname={pathname} />
           ))}
           <button
@@ -245,7 +259,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
               </button>
             </div>
             <nav className="space-y-1 px-3" aria-label="Módulos">
-              {railNavigation.map((item) => (
+              {visibleItems(railNavigation, user).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
@@ -388,12 +402,18 @@ function usePresence(open: boolean, duration: number): { present: boolean; activ
   return { present, active };
 }
 
-function visibleItems(items: NavItem[], user: SessionUserView | null): NavItem[] {
+function visibleItems<T extends NavItem>(items: T[], user: SessionUserView | null): T[] {
   return items.filter((item) => !item.permission || canSession(user, item.permission));
 }
 
+function matchingNav(pathname: string): NavItem | undefined {
+  return [...navigation]
+    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+    .sort((left, right) => right.href.length - left.href.length)[0];
+}
+
 function isCurrent(pathname: string, href: string): boolean {
-  return pathname === href || pathname.startsWith(`${href}/`);
+  return matchingNav(pathname)?.href === href;
 }
 
 function Navigation({

@@ -43,6 +43,10 @@ export const permissionGroups: Array<{
     ],
   },
   {
+    label: 'Marketplace',
+    items: [{ id: 'marketplace.manage', label: 'Administrar Mercado Livre e Shopee' }],
+  },
+  {
     label: 'Fiscal, financeiro e gestão',
     items: [
       { id: 'fiscal.issue', label: 'Emitir documento fiscal' },

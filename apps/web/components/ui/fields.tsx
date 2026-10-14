@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useId,
   type InputHTMLAttributes,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -42,6 +43,7 @@ export function Field({
   id,
   label,
   hint,
+  info,
   error,
   required,
   children,
@@ -49,16 +51,20 @@ export function Field({
   id: string;
   label: string;
   hint?: string;
+  info?: React.ReactNode;
   error?: string;
   required?: boolean;
   children: React.ReactNode;
 }): React.ReactNode {
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium">
-        {label}
-        {required ? <span aria-hidden="true"> *</span> : null}
-      </label>
+      <div className="mb-1.5 flex items-center gap-1.5">
+        <label htmlFor={id} className="text-sm font-medium">
+          {label}
+          {required ? <span aria-hidden="true"> *</span> : null}
+        </label>
+        {info ? <FieldHelp label={label}>{info}</FieldHelp> : null}
+      </div>
       {children}
       {error ? (
         <p className="mt-1.5 text-sm text-danger" role="alert">
@@ -68,5 +74,31 @@ export function Field({
         <p className="mt-1.5 text-xs text-muted">{hint}</p>
       ) : null}
     </div>
+  );
+}
+
+export function FieldHelp({ label, children }: { label: string; children: React.ReactNode }): React.ReactNode {
+  const noteId = useId();
+
+  return (
+    <span className="group/help relative inline-flex">
+      <button
+        type="button"
+        className="grid size-4 place-items-center rounded-full border border-border text-[0.65rem] font-semibold leading-none text-muted hover:border-primary hover:text-primary"
+        aria-label={`O que significa ${label}`}
+        aria-describedby={noteId}
+      >
+        ?
+      </button>
+      <span className="pointer-events-none invisible absolute top-full left-0 z-30 pt-1 opacity-0 group-hover/help:pointer-events-auto group-hover/help:visible group-hover/help:opacity-100 group-focus-within/help:pointer-events-auto group-focus-within/help:visible group-focus-within/help:opacity-100">
+        <span
+          id={noteId}
+          role="tooltip"
+          className="block w-[min(18rem,calc(100vw-2.5rem))] rounded-xl border border-border bg-surface p-3 text-left text-xs leading-relaxed font-normal text-muted shadow-card"
+        >
+          {children}
+        </span>
+      </span>
+    </span>
   );
 }

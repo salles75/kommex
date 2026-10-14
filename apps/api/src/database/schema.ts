@@ -1655,6 +1655,145 @@ export const printers = pgTable(
   ],
 );
 
+export const marketplaceAccounts = pgTable(
+  'marketplace_accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    channel: varchar('channel', { length: 20 }).notNull(),
+    externalSellerId: varchar('external_seller_id', { length: 80 }).notNull(),
+    sellerName: varchar('seller_name', { length: 160 }),
+    accessToken: text('access_token').notNull(),
+    refreshToken: text('refresh_token').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    active: boolean('active').notNull().default(true),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('marketplace_accounts_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('marketplace_accounts_org_channel_uq').on(table.organizationId, table.channel),
+    check('marketplace_accounts_channel_ck', sql`${table.channel} in ('MERCADO_LIVRE', 'SHOPEE')`),
+  ],
+);
+
+export const marketplaceApps = pgTable(
+  'marketplace_apps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    channel: varchar('channel', { length: 20 }).notNull(),
+    clientId: varchar('client_id', { length: 200 }).notNull(),
+    clientSecret: text('client_secret').notNull(),
+    redirectUri: varchar('redirect_uri', { length: 300 }).notNull(),
+    apiHost: varchar('api_host', { length: 200 }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('marketplace_apps_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('marketplace_apps_org_channel_uq').on(table.organizationId, table.channel),
+    check('marketplace_apps_channel_ck', sql`${table.channel} in ('MERCADO_LIVRE', 'SHOPEE')`),
+    check(
+      'marketplace_apps_redirect_ck',
+      sql`${table.redirectUri} ~ '^https?://[^ ]+/marketplace/callback$'`,
+    ),
+  ],
+);
+
+export const marketplaceListings = pgTable(
+  'marketplace_listings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    accountId: uuid('account_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    externalId: varchar('external_id', { length: 80 }).notNull(),
+    categoryId: varchar('category_id', { length: 40 }).notNull(),
+    imageUrl: text('image_url').notNull(),
+    imageUrls: jsonb('image_urls').$type<string[]>().notNull().default([]),
+    title: varchar('title', { length: 120 }).notNull().default(''),
+    description: text('description').notNull().default(''),
+    price: numeric('price', { precision: 19, scale: 4 }).notNull().default('0'),
+    condition: varchar('condition', { length: 10 }).notNull().default('NEW'),
+    listingType: varchar('listing_type', { length: 40 }),
+    brand: varchar('brand', { length: 120 }),
+    gtin: varchar('gtin', { length: 20 }),
+    sellerSku: varchar('seller_sku', { length: 80 }),
+    weightKg: numeric('weight_kg', { precision: 19, scale: 4 }),
+    packageLength: numeric('package_length', { precision: 19, scale: 4 }),
+    packageWidth: numeric('package_width', { precision: 19, scale: 4 }),
+    packageHeight: numeric('package_height', { precision: 19, scale: 4 }),
+    warrantyType: varchar('warranty_type', { length: 20 }),
+    warrantyDays: integer('warranty_days'),
+    logisticId: integer('logistic_id'),
+    attributes: jsonb('attributes').$type<Array<{ id: string; value: string }>>().notNull().default([]),
+    status: varchar('status', { length: 20 }).notNull().default('ACTIVE'),
+    lastError: text('last_error'),
+    syncedAt: timestamp('synced_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('marketplace_listings_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('marketplace_listings_org_account_product_uq').on(
+      table.organizationId,
+      table.accountId,
+      table.productId,
+    ),
+    uniqueIndex('marketplace_listings_org_account_external_uq').on(
+      table.organizationId,
+      table.accountId,
+      table.externalId,
+    ),
+    index('marketplace_listings_product_idx').on(table.organizationId, table.productId),
+    foreignKey({
+      name: 'marketplace_listings_account_tenant_fk',
+      columns: [table.organizationId, table.accountId],
+      foreignColumns: [marketplaceAccounts.organizationId, marketplaceAccounts.id],
+    }),
+    foreignKey({
+      name: 'marketplace_listings_product_tenant_fk',
+      columns: [table.organizationId, table.productId],
+      foreignColumns: [products.organizationId, products.id],
+    }),
+    check('marketplace_listings_status_ck', sql`${table.status} in ('ACTIVE', 'PAUSED')`),
+    check('marketplace_listings_image_ck', sql`${table.imageUrl} ~ '^https://'`),
+    check('marketplace_listings_condition_ck', sql`${table.condition} in ('NEW', 'USED')`),
+    check('marketplace_listings_price_ck', sql`${table.price} >= 0`),
+    check(
+      'marketplace_listings_listing_type_ck',
+      sql`${table.listingType} is null or ${table.listingType} in ('gold_special', 'gold_pro', 'free')`,
+    ),
+    check(
+      'marketplace_listings_warranty_ck',
+      sql`${table.warrantyType} is null or ${table.warrantyType} in ('NONE', 'SELLER', 'FACTORY')`,
+    ),
+  ],
+);
+
+export const marketplaceStockOutbox = pgTable(
+  'marketplace_stock_outbox',
+  {
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    productId: uuid('product_id').notNull(),
+    queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.productId] }),
+    foreignKey({
+      name: 'marketplace_stock_outbox_product_tenant_fk',
+      columns: [table.organizationId, table.productId],
+      foreignColumns: [products.organizationId, products.id],
+    }),
+  ],
+);
+
 export const auditEvents = pgTable(
   'audit_events',
   {
