@@ -1,8 +1,10 @@
 import { IconArrowLeft } from '@tabler/icons-react';
 import Link from 'next/link';
+import { Suspense } from 'react';
 
-import { ProductForm } from '@/components/forms/product-form';
+import { NewProductForm } from './new-product-form';
 import { Button } from '@/components/ui/button';
+import { LoadingState } from '@/components/ui/feedback';
 import { PageHeader } from '@/components/ui/page';
 
 export default function NewProductPage(): React.ReactNode {
@@ -20,7 +22,9 @@ export default function NewProductPage(): React.ReactNode {
           </Button>
         }
       />
-      <ProductForm />
+      <Suspense fallback={<LoadingState label="Carregando cadastro..." />}>
+        <NewProductForm />
+      </Suspense>
     </div>
   );
 }

@@ -21,6 +21,7 @@ import {
   IconUsers,
   IconWallet,
   IconBuildingWarehouse,
+  IconBook,
   IconKey,
   IconWorld,
   IconX,
@@ -102,6 +103,7 @@ const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
       { href: '/funcoes', label: 'Funções', icon: IconShield, permission: 'users.manage' },
       { href: '/usuarios', label: 'Usuários', icon: IconUsers, permission: 'users.manage' },
       { href: '/auditoria', label: 'Auditoria', icon: IconNotes, permission: 'audit.read' },
+      { href: '/ajuda', label: 'Manual', icon: IconBook },
     ],
   },
 ];

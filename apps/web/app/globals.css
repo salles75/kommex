@@ -12,6 +12,8 @@
   --color-primary-soft: var(--primary-soft);
   --color-on-primary: var(--on-primary);
   --color-danger: var(--danger);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
   --color-danger-soft: var(--danger-soft);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
@@ -39,6 +41,8 @@
   --primary-soft: #e5f4ef;
   --on-primary: #ffffff;
   --danger: #c2413a;
+  --danger-solid: #c2413a;
+  --danger-solid-hover: #a33630;
   --danger-soft: #fdeceb;
   --success: #1f7a4d;
   --success-soft: #e7f6ee;
@@ -64,6 +68,8 @@ html[data-theme='dark'] {
   --primary-soft: #1d3330;
   --on-primary: #0d2420;
   --danger: #f0a8a3;
+  --danger-solid: #c2413a;
+  --danger-solid-hover: #d4564e;
   --danger-soft: #3a2424;
   --success: #8ed4ae;
   --success-soft: #173328;
@@ -90,6 +96,8 @@ html[data-theme='dark'] {
     --primary-soft: #1d3330;
     --on-primary: #0d2420;
     --danger: #f0a8a3;
+    --danger-solid: #c2413a;
+    --danger-solid-hover: #d4564e;
     --danger-soft: #3a2424;
     --success: #8ed4ae;
     --success-soft: #173328;
@@ -100,6 +108,24 @@ html[data-theme='dark'] {
     --rail-muted: #a9bfb6;
     --rail-line: #2c3d37;
     --elevation: 0 1px 2px rgb(0 0 0 / 0.28), 0 16px 40px rgb(0 0 0 / 0.4);
+  }
+}
+
+@layer utilities {
+  .bg-danger-solid {
+    background-color: var(--danger-solid);
+  }
+
+  .text-danger-solid {
+    color: var(--danger-solid);
+  }
+
+  .hover\:bg-danger-solid-hover:hover {
+    background-color: var(--danger-solid-hover);
+  }
+
+  .hover\:text-danger-solid:hover {
+    color: var(--danger-solid);
   }
 }
 

@@ -43,6 +43,45 @@ export function BarChart({
   );
 }
 
+export function ColumnChart({
+  rows,
+  formatValue,
+  empty,
+  activeLabel,
+}: {
+  rows: Array<{ label: string; value: number }>;
+  formatValue: (value: number) => string;
+  empty: string;
+  activeLabel?: string;
+}): React.ReactNode {
+  if (rows.length === 0) return <p className="text-sm text-muted">{empty}</p>;
+  const max = Math.max(...rows.map((row) => row.value), 1);
+  return (
+    <ul className="grid grid-cols-2 gap-2 min-[520px]:grid-cols-4 xl:grid-cols-7">
+      {rows.map((row) => {
+        const active = row.label === activeLabel;
+        const height = row.value <= 0 ? 0 : Math.max((row.value / max) * 100, 8);
+        return (
+          <li
+            key={row.label}
+            className={`rounded-lg border px-2 py-2 ${active ? 'border-primary bg-primary-soft' : 'border-border'}`}
+          >
+            <p className={`text-xs ${active ? 'font-semibold' : 'text-muted'}`}>{row.label}</p>
+            <div className="mt-2 flex h-16 items-end rounded-md bg-surface-subtle">
+              <div
+                className={`w-full rounded-md ${active ? 'bg-primary' : 'bg-primary/55'}`}
+                style={{ height: `${height}%` }}
+                title={formatValue(row.value)}
+              />
+            </div>
+            <p className={`mt-2 text-xs tabular-nums ${active ? 'font-semibold' : ''}`}>{formatValue(row.value)}</p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function PieChart({
   rows,
   formatValue,

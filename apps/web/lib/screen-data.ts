@@ -258,11 +258,14 @@ interface CashRegister {
 interface CashDrawerSession {
   id: string;
   status: string;
+  registerId: string;
   openingAmount: string;
   expectedCash: string | null;
   countedCash: string | null;
   differenceCash: string | null;
   openedBy: string | null;
+  openedAt: string | null;
+  closedAt: string | null;
 }
 
 export async function loadCash() {

@@ -185,6 +185,44 @@ export const marketplaceAttributeQuerySchema = z
   .strict();
 export type MarketplaceAttributeQuery = z.infer<typeof marketplaceAttributeQuerySchema>;
 
+export const marketplaceFeeQuerySchema = z
+  .object({
+    channel: marketplaceChannelSchema,
+    price: z.string().trim().regex(/^\d+([.,]\d{1,4})?$/),
+    categoryId: z.string().trim().max(40).optional(),
+    listingType: z.enum(['gold_special', 'gold_pro', 'free']).optional(),
+    shippingMode: z.enum(['me2', 'me1', 'custom', 'not_specified']).optional(),
+    logisticType: z
+      .enum(['drop_off', 'cross_docking', 'xd_drop_off', 'self_service', 'fulfillment', 'default', 'not_specified'])
+      .optional(),
+    productId: z.preprocess(
+      (value) => (value === '' || value == null ? undefined : value),
+      uuidSchema.optional(),
+    ),
+  })
+  .strict();
+export type MarketplaceFeeQuery = z.infer<typeof marketplaceFeeQuerySchema>;
+
+export interface MarketplaceFeeQuote {
+  channel: MarketplaceChannel;
+  price: string;
+  percent: string | null;
+  percentMax: string | null;
+  percentAmount: string | null;
+  percentAmountMax: string | null;
+  fixedAmount: string | null;
+  feeAmount: string | null;
+  feeAmountMax: string | null;
+  receives: string | null;
+  receivesMax: string | null;
+  shippingSubsidy: string | null;
+  cost: string | null;
+  profit: string | null;
+  belowCost: boolean;
+  source: string;
+  notice: string | null;
+}
+
 export interface MarketplaceAccountView {
   id: string;
   channel: MarketplaceChannel;

@@ -248,5 +248,12 @@ describe('API adapters', () => {
         detail: 'Missing permission: inventory.adjust',
       }),
     ).toBe('Você não tem permissão para esta operação.');
+    expect(
+      readApiMessage({
+        type: 'https://kommex.local/problems/fiscal-data-missing',
+        code: 'FISCAL_DATA_MISSING',
+        detail: 'Fiscal data missing: organization.document, branch.state, branch.city, items.0.cfop',
+      }),
+    ).toBe('Faltam dados fiscais: CNPJ da empresa, UF da filial, cidade da filial, CFOP do produto.');
   });
 });

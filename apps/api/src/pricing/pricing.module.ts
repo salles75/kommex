@@ -27,6 +27,8 @@ import { AuditModule, AuditService } from '../audit/audit.module';
 import { DomainError, ZodValidationPipe } from '../common/http';
 import { databaseDecimal } from '../common/numeric';
 import { priceFromMarkup } from './markup';
+import { quoteProfit } from './profit';
+import { SalePreviewController } from './sale-preview.controller';
 import { DatabaseService } from '../database/database.service';
 import {
   auditEvents,
@@ -139,12 +141,20 @@ export class PricingService {
         minimumPrice: resolved.minimumPrice,
         canOverrideDiscount: can(principal, 'pricing.discount.override'),
       });
+      const product = await tx.query.products.findFirst({
+        columns: { costPrice: true },
+        where: and(eq(products.organizationId, principal.organizationId), eq(products.id, query.productId)),
+      });
+      const profit = quoteProfit(quoted.unitPrice, product?.costPrice ?? null, quantity);
       return {
         ...resolved,
         listUnitPrice: resolved.unitPrice,
         unitPrice: quoted.unitPrice.toNumber(),
         discountPercent: quoted.discountPercent.toNumber(),
         limited: quoted.limited,
+        unitProfit: profit.unitProfit,
+        lineProfit: profit.lineProfit,
+        belowCost: profit.belowCost,
       };
     });
   }
@@ -484,7 +494,7 @@ export class PricingController {
 
 @Module({
   imports: [AuditModule],
-  controllers: [PricingController, PriceBreaksController],
+  controllers: [PricingController, PriceBreaksController, SalePreviewController],
   providers: [PricingService],
   exports: [PricingService],
 })

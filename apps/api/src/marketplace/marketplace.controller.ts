@@ -3,6 +3,7 @@ import {
   CheckListingImageRequest,
   ConnectMarketplaceRequest,
   MarketplaceAttributeQuery,
+  MarketplaceFeeQuery,
   PublishListingRequest,
   SaveMarketplaceAppRequest,
   StartMarketplaceConnectRequest,
@@ -11,6 +12,7 @@ import {
   checkListingImageRequestSchema,
   connectMarketplaceRequestSchema,
   marketplaceAttributeQuerySchema,
+  marketplaceFeeQuerySchema,
   publishListingRequestSchema,
   saveMarketplaceAppRequestSchema,
   startMarketplaceConnectRequestSchema,
@@ -82,6 +84,15 @@ export class MarketplaceController {
   ) {
     assertPermission(principal, 'marketplace.manage');
     return this.marketplace.attributes(principal.organizationId, query.channel, query.categoryId);
+  }
+
+  @Get('fees')
+  fees(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Query(new ZodValidationPipe(marketplaceFeeQuerySchema)) query: MarketplaceFeeQuery,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.fees(principal.organizationId, query);
   }
 
   @Get('logistics')

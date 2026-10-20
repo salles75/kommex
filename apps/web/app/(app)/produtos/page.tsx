@@ -1,9 +1,10 @@
 'use client';
 
-import { IconChevronRight, IconPackage, IconPlus } from '@tabler/icons-react';
+import { IconChevronRight, IconCopy, IconPackage, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
+import { DeleteProductButton } from '@/components/catalog/delete-product-button';
 import { ProductImportPanel } from '@/components/catalog/product-import-panel';
 import { Button } from '@/components/ui/button';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
@@ -226,15 +227,32 @@ export default function ProductsPage(): React.ReactNode {
                         </Badge>
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <Button variant="ghost" asChild className="min-h-9 px-3">
-                          <Link
-                            href={`/produtos/${product.id}`}
-                            aria-label={`Abrir produto ${product.name}`}
-                          >
-                            Detalhes
-                            <IconChevronRight className="size-4" />
-                          </Link>
-                        </Button>
+                        <div className="flex justify-end gap-1">
+                          <Button variant="ghost" asChild className="min-h-9 px-3">
+                            <Link
+                              href={`/produtos/novo?copiar=${encodeURIComponent(product.id)}`}
+                              aria-label={`Duplicar produto ${product.name}`}
+                            >
+                              <IconCopy className="size-4" />
+                              Duplicar
+                            </Link>
+                          </Button>
+                          <DeleteProductButton
+                            productId={product.id}
+                            productName={product.name}
+                            compact
+                            onDeleted={reload}
+                          />
+                          <Button variant="ghost" asChild className="min-h-9 px-3">
+                            <Link
+                              href={`/produtos/${product.id}`}
+                              aria-label={`Abrir produto ${product.name}`}
+                            >
+                              Detalhes
+                              <IconChevronRight className="size-4" />
+                            </Link>
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}

@@ -1,10 +1,11 @@
 'use client';
 
-import { IconArrowLeft, IconPencil } from '@tabler/icons-react';
+import { IconArrowLeft, IconCopy, IconPencil } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback } from 'react';
 
+import { DeleteProductButton } from '@/components/catalog/delete-product-button';
 import { DetailGrid, DetailItem } from '@/components/forms/form-layout';
 import { Button } from '@/components/ui/button';
 import { ErrorState, LoadingState } from '@/components/ui/feedback';
@@ -36,12 +37,21 @@ export default function ProductDetailPage(): React.ReactNode {
               </Link>
             </Button>
             {data ? (
-              <Button asChild>
-                <Link href={`/produtos/${id}/editar`}>
-                  <IconPencil className="size-4" />
-                  Editar
-                </Link>
-              </Button>
+              <>
+                <Button variant="secondary" asChild>
+                  <Link href={`/produtos/novo?copiar=${encodeURIComponent(id)}`}>
+                    <IconCopy className="size-4" />
+                    Duplicar
+                  </Link>
+                </Button>
+                <Button asChild>
+                  <Link href={`/produtos/${id}/editar`}>
+                    <IconPencil className="size-4" />
+                    Editar
+                  </Link>
+                </Button>
+                <DeleteProductButton productId={id} productName={data.name} />
+              </>
             ) : null}
           </>
         }

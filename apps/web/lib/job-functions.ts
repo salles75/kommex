@@ -6,6 +6,7 @@ export const permissionGroups: Array<{
     label: 'Cadastros e preços',
     items: [
       { id: 'catalog.privileged_fields', label: 'Alterar campos restritos de produtos' },
+      { id: 'catalog.delete', label: 'Excluir produtos' },
       { id: 'customers.privileged_fields', label: 'Alterar campos restritos de clientes' },
       { id: 'suppliers.privileged_fields', label: 'Alterar campos restritos de fornecedores' },
       { id: 'pricing.write', label: 'Criar e alterar tabelas de preço' },

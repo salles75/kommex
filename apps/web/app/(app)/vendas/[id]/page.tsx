@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
+import { IssueSaleNote } from '@/components/fiscal/issue-sale-note';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
@@ -173,6 +174,11 @@ export default function SaleDetailPage(): React.ReactNode {
               <IconCircleCheck className="size-5" />
               Confirmar venda
             </button>
+          ) : null}
+          {data && ['CONFIRMED', 'PICKING', 'SHIPPED'].includes(data.status.toUpperCase()) ? (
+            <div className="px-2 py-2">
+              <IssueSaleNote salesOrderId={data.id} />
+            </div>
           ) : null}
           {data ? (
             <>

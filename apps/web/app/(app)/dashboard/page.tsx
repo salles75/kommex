@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ErrorState, LoadingState } from '@/components/ui/feedback';
 import { usePermission } from '@/lib/access';
 import { Card } from '@/components/ui/page';
+import { describeAuditEvent } from '@/lib/audit-label';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
 import { loadSession } from '@/lib/session';
 import {
@@ -148,20 +149,24 @@ export default function DashboardPage(): React.ReactNode {
                 </Link>
               </div>
               <ul className="mt-5 divide-y">
-                {audit.data.items.map((event) => (
+                {audit.data.items.map((event) => {
+                  const described = describeAuditEvent(event);
+                  return (
                   <li
                     key={event.id}
                     className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div>
-                      <p className="text-sm font-medium">{event.action.replaceAll('.', ' · ')}</p>
+                      <p className="text-sm font-medium">{described.title}</p>
                       <p className="text-xs text-muted">
-                        {event.actorEmail ?? 'Sistema'} · {event.entityType}
+                        {event.actorEmail ?? 'Sistema'}
+                        {described.detail ? ` · ${described.detail}` : ''}
                       </p>
                     </div>
                     <p className="text-xs text-muted">{formatDate(event.createdAt)}</p>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </Card>
           ) : null}

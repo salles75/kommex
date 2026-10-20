@@ -7,7 +7,7 @@ type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 const variants: Record<Variant, string> = {
   primary: 'bg-primary text-on-primary shadow-card hover:bg-primary-hover',
   secondary: 'border border-border bg-surface text-foreground shadow-card hover:bg-surface-subtle',
-  danger: 'bg-danger text-white hover:opacity-95',
+  danger: 'bg-danger-solid text-white hover:bg-danger-solid-hover',
   ghost: 'text-muted hover:bg-primary-soft hover:text-primary',
 };
 

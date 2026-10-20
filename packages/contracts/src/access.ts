@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const permissionSchema = z.enum([
   'catalog.privileged_fields',
+  'catalog.delete',
   'customers.privileged_fields',
   'suppliers.privileged_fields',
   'pricing.write',

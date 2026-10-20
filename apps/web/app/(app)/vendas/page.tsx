@@ -4,6 +4,7 @@ import { IconCircleCheck, IconEye, IconLayoutKanban, IconList, IconPlus, IconSea
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
+import { IssueSaleNote } from '@/components/fiscal/issue-sale-note';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/fields';
@@ -400,6 +401,8 @@ function ConfirmOrder({
 }): React.ReactNode {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmedId, setConfirmedId] = useState<string | null>(null);
+  const confirmed = order != null && confirmedId === order.id;
 
   async function confirm() {
     if (!order) return;
@@ -409,6 +412,7 @@ function ConfirmOrder({
       await apiFetch(`sales/orders/${encodeURIComponent(order.id)}/confirm`, {
         method: 'POST',
       });
+      setConfirmedId(order.id);
       onConfirmed();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Não foi possível confirmar a venda.');
@@ -424,17 +428,29 @@ function ConfirmOrder({
       description="A confirmação pode baixar o estoque e não deve ocorrer no cadastro inicial."
       onClose={onClose}
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Voltar
+        confirmed ? (
+          <Button variant="secondary" onClick={onClose}>
+            Fechar
           </Button>
-          <Button onClick={confirm} disabled={submitting}>
-            {submitting ? 'Confirmando...' : 'Confirmar venda'}
-          </Button>
-        </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
+              Voltar
+            </Button>
+            <Button onClick={confirm} disabled={submitting}>
+              {submitting ? 'Confirmando...' : 'Confirmar venda'}
+            </Button>
+          </>
+        )
       }
     >
       {error ? <InlineAlert>{error}</InlineAlert> : null}
+      {confirmed && order ? (
+        <div className="mb-3 space-y-2">
+          <InlineAlert tone="success">Venda confirmada.</InlineAlert>
+          <IssueSaleNote salesOrderId={order.id} />
+        </div>
+      ) : null}
       <div className="rounded-lg border bg-surface-subtle p-4">
         <div className="flex items-start gap-3">
           <IconShoppingCart className="mt-0.5 size-5 text-primary" />

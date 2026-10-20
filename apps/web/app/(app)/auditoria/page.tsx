@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
+import { describeAuditEvent } from '@/lib/audit-label';
 import { formatDate } from '@/lib/format';
 import { loadAudit } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
@@ -14,9 +15,12 @@ const ENTITY_TYPES = [
   { value: 'sales_order', label: 'Venda' },
   { value: 'purchase_order', label: 'Compra' },
   { value: 'inventory_movement', label: 'Estoque' },
+  { value: 'cash_session', label: 'Caixa' },
   { value: 'price_list', label: 'Lista de preço' },
   { value: 'product', label: 'Produto' },
   { value: 'customer', label: 'Cliente' },
+  { value: 'supplier', label: 'Fornecedor' },
+  { value: 'fiscal_document', label: 'Nota' },
 ];
 
 export default function AuditPage(): React.ReactNode {
@@ -31,7 +35,8 @@ export default function AuditPage(): React.ReactNode {
     const term = search.trim().toLocaleLowerCase('pt-BR');
     return (data?.items ?? []).filter((event) => {
       if (!term) return true;
-      return [event.action, event.entityType, event.entityId, event.actorEmail]
+      const described = describeAuditEvent(event);
+      return [described.title, described.detail, event.actorEmail]
         .filter(Boolean)
         .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term));
     });
@@ -45,7 +50,7 @@ export default function AuditPage(): React.ReactNode {
       toolbar={
         <ListToolbar
           searchId="audit-search"
-          searchPlaceholder="Buscar: ação, entidade, e-mail, id"
+          searchPlaceholder="Buscar o que aconteceu ou quem fez"
           searchValue={search}
           onSearchChange={setSearch}
           filters={[
@@ -81,26 +86,25 @@ export default function AuditPage(): React.ReactNode {
                 <tr>
                   <th className="px-5 py-3 font-semibold">Quando</th>
                   <th className="px-5 py-3 font-semibold">Quem</th>
-                  <th className="px-5 py-3 font-semibold">Ação</th>
-                  <th className="px-5 py-3 font-semibold">Entidade</th>
+                  <th className="px-5 py-3 font-semibold">O que aconteceu</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {filtered.map((event) => (
+                {filtered.map((event) => {
+                  const described = describeAuditEvent(event);
+                  return (
                   <tr key={event.id} className="hover:bg-surface-subtle">
                     <td className="px-5 py-4 whitespace-nowrap text-muted">
                       {formatDate(event.createdAt)}
                     </td>
                     <td className="px-5 py-4">{event.actorEmail ?? 'Sistema'}</td>
-                    <td className="px-5 py-4 font-medium">{humanizeAuditAction(event.action)}</td>
                     <td className="px-5 py-4">
-                      <p>{humanizeEntityType(event.entityType)}</p>
-                      {event.entityId ? (
-                        <p className="font-mono text-xs text-muted">{event.entityId}</p>
-                      ) : null}
+                      <p className="font-medium">{described.title}</p>
+                      {described.detail ? <p className="text-xs text-muted">{described.detail}</p> : null}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -110,27 +114,3 @@ export default function AuditPage(): React.ReactNode {
   );
 }
 
-function humanizeAuditAction(action: string): string {
-  const labels: Record<string, string> = {
-    'sales_order.discount_authorized': 'Desconto autorizado',
-    'sales_order.confirmed': 'Venda confirmada',
-    'sales_order.canceled': 'Venda cancelada',
-    'inventory.moved': 'Estoque movimentado',
-    'purchase_order.approved': 'Compra aprovada',
-    'purchase_order.received': 'Compra recebida',
-    'purchase_order.canceled': 'Compra cancelada',
-  };
-  return labels[action] ?? action.replaceAll('.', ' · ');
-}
-
-function humanizeEntityType(entityType: string): string {
-  const labels: Record<string, string> = {
-    sales_order: 'Venda',
-    purchase_order: 'Compra',
-    inventory_movement: 'Movimento de estoque',
-    price_list: 'Lista de preço',
-    product: 'Produto',
-    customer: 'Cliente',
-  };
-  return labels[entityType] ?? entityType;
-}

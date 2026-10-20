@@ -35,6 +35,7 @@ import {
 } from '../inventory/replenishment';
 import { priceFromMarkup } from '../pricing/markup';
 import { CurrentTenant } from '../tenants/tenants.module';
+import { ProductDeleteController, DeleteProductService } from './delete-product';
 import { ProductPackagesController } from './packages.controller';
 import { buildProductTemplate, readProductImport } from './product-import';
 
@@ -551,7 +552,7 @@ export class CatalogController {
 
 @Module({
   imports: [AuditModule],
-  controllers: [CatalogController, ProductPackagesController],
-  providers: [CatalogService],
+  controllers: [CatalogController, ProductPackagesController, ProductDeleteController],
+  providers: [CatalogService, DeleteProductService],
 })
 export class CatalogModule {}

@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { isListingImage, listingImageSrc } from '@/lib/listing-photo';
+import { ListingFee, parseReais, reaisFromAmount, reaisFromTyping, warmListingFee } from './listing-fee';
 import { ListingPhotos } from './listing-photos';
 import { apiFetch } from '@/lib/api';
 import { formatCurrency } from '@/lib/format';
@@ -20,6 +21,15 @@ import { searchProducts } from '@/lib/product-search';
 import type { ListingDraft } from './listing-form';
 
 const STEPS = ['Canal', 'Produto', 'Título', 'Preço', 'Detalhes', 'Revisão'] as const;
+
+const SHIPPING = {
+  drop_off: { mode: 'me2', logistic: 'drop_off', label: 'Mercado Envios, você leva no ponto' },
+  cross_docking: { mode: 'me2', logistic: 'cross_docking', label: 'Mercado Envios, a coleta passa aí' },
+  self_service: { mode: 'me2', logistic: 'self_service', label: 'Mercado Envios Flex' },
+  fulfillment: { mode: 'me2', logistic: 'fulfillment', label: 'Mercado Envios Full' },
+  own: { mode: 'me1', logistic: 'default', label: 'Envio próprio' },
+  none: { mode: 'not_specified', logistic: 'not_specified', label: 'Sem envio informado' },
+} as const;
 
 const LISTING_TYPE_HINT = {
   gold_special: 'Tarifa menor e menos destaque. Sem parcelamento sem juros por sua conta.',
@@ -73,6 +83,7 @@ export function ListingWizard({
   const [widthCm, setWidthCm] = useState('');
   const [heightCm, setHeightCm] = useState('');
   const [listingType, setListingType] = useState<'gold_special' | 'gold_pro' | 'free'>('gold_special');
+  const [shipping, setShipping] = useState<keyof typeof SHIPPING>('drop_off');
   const [warrantyType, setWarrantyType] = useState<'NONE' | 'SELLER' | 'FACTORY'>('NONE');
   const [warrantyDays, setWarrantyDays] = useState('');
   const [logisticId, setLogisticId] = useState('');
@@ -85,6 +96,22 @@ export function ListingWizard({
 
   const selected = products.find((item) => item.id === productId) ?? null;
   const titleMax = channel === 'SHOPEE' ? 120 : 60;
+
+  useEffect(() => {
+    if (!channel) return;
+    const timer = window.setTimeout(() => {
+      warmListingFee({
+        channel,
+        price,
+        productId,
+        categoryId,
+        listingType: channel === 'MERCADO_LIVRE' ? listingType : undefined,
+        shippingMode: channel === 'MERCADO_LIVRE' ? SHIPPING[shipping].mode : undefined,
+        logisticType: channel === 'MERCADO_LIVRE' ? SHIPPING[shipping].logistic : undefined,
+      });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [channel, price, productId, categoryId, listingType, shipping]);
   const matches = useMemo(() => {
     const text = query.trim();
     if (text.length < 2) return [];
@@ -118,7 +145,18 @@ export function ListingWizard({
     setProductId(product.id);
     setTitle(product.name);
     setDescription(product.description ?? '');
-    setPrice(product.price);
+    const nextPrice = reaisFromAmount(product.price);
+    setPrice(nextPrice);
+    if (channel) {
+      warmListingFee({
+        channel,
+        price: nextPrice,
+        productId: product.id,
+        listingType: channel === 'MERCADO_LIVRE' ? listingType : undefined,
+        shippingMode: channel === 'MERCADO_LIVRE' ? SHIPPING[shipping].mode : undefined,
+        logisticType: channel === 'MERCADO_LIVRE' ? SHIPPING[shipping].logistic : undefined,
+      });
+    }
     setBrand(product.brand ?? '');
     setGtin(product.barcode ?? '');
     setWeightKg(product.grossWeight ?? '');
@@ -138,7 +176,7 @@ export function ListingWizard({
       if (description.trim().length < 20) return 'A descrição precisa ter pelo menos 20 caracteres.';
     }
     if (step === 3) {
-      const parsedPrice = parseDecimal(price);
+      const parsedPrice = parseReais(price);
       if (parsedPrice == null || parsedPrice <= 0) return 'Informe o preço do anúncio, maior que zero.';
     }
     if (step === 4) return detailsError();
@@ -197,7 +235,7 @@ export function ListingWizard({
     const message = detailsError();
     setFormError(message);
     if (message || !channel || !selected) return;
-    const parsedPrice = parseDecimal(price);
+    const parsedPrice = parseReais(price);
     const parsedWeight = parseDecimal(weightKg);
     const parsedLength = parseDecimal(lengthCm);
     const parsedWidth = parseDecimal(widthCm);
@@ -368,10 +406,40 @@ export function ListingWizard({
             label="Preço do anúncio"
             required
             hint="Valor que o comprador vê neste canal."
-            info="É o preço deste anúncio. O Kommex não soma frete nem a taxa do canal. Essa taxa é cobrada pelo Mercado Livre ou pela Shopee na venda, e o valor dela depende da categoria."
+            info="É o preço que o comprador vê neste anúncio. A tarifa abaixo é a consulta do canal para este preço. No Mercado Livre ela fica mais precisa depois da categoria, do tipo de anúncio e do envio."
           >
-            <Input id="listing-price" value={price} inputMode="decimal" onChange={(event) => setPrice(event.target.value)} />
+            <Input
+              id="listing-price"
+              value={price}
+              inputMode="numeric"
+              placeholder="R$ 0,00"
+              onChange={(event) => setPrice(reaisFromTyping(event.target.value))}
+            />
           </Field>
+          {channel === 'MERCADO_LIVRE' ? (
+            <Field
+              id="listing-price-type"
+              label="Tipo de anúncio"
+              required
+              hint={LISTING_TYPE_HINT[listingType]}
+              info="Clássico, Premium e Grátis mudam a tarifa. A conta abaixo atualiza na hora para o tipo escolhido."
+            >
+              <Select id="listing-price-type" value={listingType} onChange={(event) => setListingType(event.target.value as typeof listingType)}>
+                <option value="gold_special">Clássico</option>
+                <option value="gold_pro">Premium</option>
+                <option value="free">Grátis</option>
+              </Select>
+            </Field>
+          ) : null}
+          <ListingFee
+            channel={channel}
+            price={price}
+            productId={productId}
+            categoryId={categoryId}
+            listingType={channel === 'MERCADO_LIVRE' ? listingType : undefined}
+            shippingMode={channel === 'MERCADO_LIVRE' ? SHIPPING[shipping].mode : undefined}
+            logisticType={channel === 'MERCADO_LIVRE' ? SHIPPING[shipping].logistic : undefined}
+          />
           <Field id="listing-stock" label="Estoque disponível" hint="Somente leitura. Vem do saldo do Kommex.">
             <Input id="listing-stock" readOnly value={selected ? String(selected.availableQuantity) : '0'} />
           </Field>
@@ -401,7 +469,7 @@ export function ListingWizard({
                 label="Categoria do Mercado Livre"
                 required
                 hint="Código da categoria, por exemplo MLB1055."
-                info="Categoria é o departamento do anúncio no Mercado Livre, como televisão ou alimento. O código começa com MLB e uns números, por exemplo MLB1055. Esse código define quais informações extras o anúncio pede e qual taxa o Mercado Livre cobra nessa seção. O Kommex não calcula essa taxa. Você copia o código na página da categoria, dentro do Mercado Livre."
+                info="Categoria é o departamento do anúncio no Mercado Livre, como televisão ou alimento. O código começa com MLB e uns números, por exemplo MLB1055. Esse código define as informações extras e a tarifa desta seção. Você copia o código na página da categoria, dentro do Mercado Livre."
               >
                 <Input id="ml-category" value={categoryId} maxLength={40} onChange={(event) => setCategoryId(event.target.value)} />
               </Field>
@@ -410,7 +478,7 @@ export function ListingWizard({
                 label="Tipo de anúncio"
                 required
                 hint={LISTING_TYPE_HINT[listingType]}
-                info="Clássico tem taxa menor e menos destaque. Premium tem mais destaque e parcelamento sem juros, com taxa maior. Grátis não cobra taxa de venda, mas a cota é limitada e a exposição é a menor. A categoria pode não liberar o grátis. O percentual é do Mercado Livre."
+                info="Clássico tem tarifa menor e menos destaque. Premium tem mais destaque e parcelamento sem juros, com tarifa maior. Grátis não cobra tarifa de venda, mas a cota é limitada e a exposição é a menor. A categoria pode não liberar o grátis. O valor mostrado é o que o Mercado Livre devolve para este tipo."
               >
                 <Select id="ml-type" value={listingType} onChange={(event) => setListingType(event.target.value as typeof listingType)}>
                   <option value="gold_special">Clássico</option>
@@ -418,6 +486,28 @@ export function ListingWizard({
                   <option value="free">Grátis</option>
                 </Select>
               </Field>
+              <Field
+                id="ml-shipping"
+                label="Envio"
+                info="O tipo de envio muda a taxa fixa que o Mercado Livre inclui na tarifa. Mercado Envios é a logística deles. Envio próprio é o frete que você combina. Sem envio informado, a consulta não usa um modo de frete."
+              >
+                <Select id="ml-shipping" value={shipping} onChange={(event) => setShipping(event.target.value as keyof typeof SHIPPING)}>
+                  {Object.entries(SHIPPING).map(([value, option]) => (
+                    <option key={value} value={value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <ListingFee
+                channel={channel}
+                price={price}
+                productId={productId}
+                categoryId={categoryId}
+                listingType={listingType}
+                shippingMode={SHIPPING[shipping].mode}
+                logisticType={SHIPPING[shipping].logistic}
+              />
               <Field
                 id="ml-warranty"
                 label="Garantia"
@@ -483,6 +573,7 @@ export function ListingWizard({
                   ))}
                 </Select>
               </Field>
+              <ListingFee channel={channel} price={price} productId={productId} />
             </>
           )}
           <ListingPhotos images={images} onChange={setImages} />
@@ -518,6 +609,7 @@ export function ListingWizard({
       ) : null}
 
       {step === 5 && channel && selected ? (
+        <>
         <dl className="grid gap-3 rounded-xl bg-surface-subtle p-4 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-muted">Canal</dt>
@@ -533,7 +625,7 @@ export function ListingWizard({
           </div>
           <div>
             <dt className="text-muted">Preço</dt>
-            <dd className="font-semibold">{formatCurrency(parseDecimal(price) ?? 0)}</dd>
+            <dd className="font-semibold">{formatCurrency(parseReais(price) ?? 0)}</dd>
           </div>
           <div>
             <dt className="text-muted">Estoque disponível</dt>
@@ -548,6 +640,18 @@ export function ListingWizard({
             </div>
           ) : null}
         </dl>
+        <div className="mt-3">
+          <ListingFee
+            channel={channel}
+            price={price}
+            productId={productId}
+            categoryId={categoryId}
+            listingType={channel === 'MERCADO_LIVRE' ? listingType : undefined}
+            shippingMode={channel === 'MERCADO_LIVRE' ? SHIPPING[shipping].mode : undefined}
+            logisticType={channel === 'MERCADO_LIVRE' ? SHIPPING[shipping].logistic : undefined}
+          />
+        </div>
+        </>
       ) : null}
 
       {formError ? <p className="text-sm text-danger" role="alert">{formError}</p> : null}

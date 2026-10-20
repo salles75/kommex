@@ -65,6 +65,13 @@ export function humanizeStatus(status: string): string {
     HIGH_VALUE: 'Alto valor',
     SHARED: 'Compartilhada',
     EXCLUSIVE: 'Exclusiva',
+    OPEN: 'Aberto',
+    CLOSED: 'Fechado',
+    AUTHORIZED: 'Autorizado',
+    QUEUED: 'Na fila',
+    REJECTED: 'Rejeitado',
+    NFCE: 'NFC-e',
+    NFE: 'NF-e',
   };
   return labels[normalized] ?? status;
 }

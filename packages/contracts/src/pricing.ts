@@ -145,5 +145,36 @@ export const resolvedPriceSchema = z.object({
   source: z.enum(['PRICE_LIST', 'PRODUCT']),
   priceListId: uuidSchema.nullable(),
   priceListName: z.string().nullable(),
+  unitProfit: z.string().nullable(),
+  lineProfit: z.string().nullable(),
+  belowCost: z.boolean(),
 });
 export type ResolvedPrice = z.infer<typeof resolvedPriceSchema>;
+
+const optionalDecimalQuery = z.preprocess(
+  (value) => (value === '' || value == null ? undefined : String(value).trim().replace(',', '.')),
+  z
+    .string()
+    .regex(/^\d+(\.\d{1,4})?$/)
+    .optional(),
+);
+
+export const salePreviewQuerySchema = z
+  .object({
+    cost: optionalDecimalQuery,
+    markupPercent: optionalDecimalQuery,
+    price: optionalDecimalQuery,
+    minimumPrice: optionalDecimalQuery,
+  })
+  .strip();
+export type SalePreviewQuery = z.infer<typeof salePreviewQuerySchema>;
+
+export const salePreviewSchema = z.object({
+  salePrice: z.string().nullable(),
+  fromMarkup: z.boolean(),
+  cost: z.string().nullable(),
+  profit: z.string().nullable(),
+  belowCost: z.boolean(),
+  belowMinimum: z.boolean(),
+});
+export type SalePreview = z.infer<typeof salePreviewSchema>;

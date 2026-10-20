@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CodeCapture } from '@/components/catalog/code-capture';
+import { IssueSaleNote } from '@/components/fiscal/issue-sale-note';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/fields';
@@ -39,12 +40,15 @@ interface ResolvedPriceView {
   listUnitPrice: number;
   maxDiscountPercent: number;
   limited?: boolean;
+  lineProfit?: string | null;
+  belowCost?: boolean;
 }
 
 export default function PdvPage(): React.ReactNode {
   const access = useAccess();
   const discountOverride = usePermission('pricing.discount.override');
   const cashAny = usePermission('cash.session.any');
+  const issueFiscal = usePermission('fiscal.issue');
   const loader = useCallback(() => loadPdv(), []);
   const { data, error, loading, reload } = useResource(loader, pdvResource);
   const openSession = useMemo(() => {
@@ -285,6 +289,18 @@ export default function PdvPage(): React.ReactNode {
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
       {message ? <InlineAlert tone="success">{message}</InlineAlert> : null}
+      {lastSaleId && issueFiscal.allowed ? (
+        <section className="rounded-xl border border-border bg-surface p-4">
+          <p className="text-sm font-medium">Emitir a nota desta venda</p>
+          <p className="mt-1 text-sm text-muted">
+            NFC-e é o cupom de quem acabou de comprar. NF-e é a nota quando a venda tem cliente.
+            Homologação ainda não é a nota oficial da SEFAZ.
+          </p>
+          <div className="mt-3">
+            <IssueSaleNote salesOrderId={lastSaleId} />
+          </div>
+        </section>
+      ) : null}
       {data && !openSession ? (
         <p className="text-sm text-muted">
           Nenhum caixa aberto. Abra um turno em Caixa antes de fechar a venda.
@@ -297,6 +313,7 @@ export default function PdvPage(): React.ReactNode {
               id="pdv-search"
               label="Buscar produto"
               hint="Palavras em qualquer ordem. Enter adiciona o destacado."
+              info="Digite nome, marca, código ou código de barras. As setas mudam o produto destacado e Enter coloca no carrinho. O leitor de código também entra aqui."
             >
               <Input
                 id="pdv-search"
@@ -374,6 +391,17 @@ export default function PdvPage(): React.ReactNode {
             </ul>
             <div className="border-t pt-3">
               <h2 className="text-sm font-semibold">Carrinho</h2>
+              {cart.length > 0 ? (
+                <div className="mt-2 hidden text-xs text-muted lg:grid lg:grid-cols-[minmax(0,1fr)_12.5rem_5.5rem_5.5rem_7rem_6.5rem_auto] lg:gap-2 lg:px-2">
+                  <span>Produto</span>
+                  <span>Embalagem</span>
+                  <span>Qtd.</span>
+                  <span>Desc. %</span>
+                  <span>Preço</span>
+                  <span className="text-right">Total</span>
+                  <span />
+                </div>
+              ) : null}
               {cart.length === 0 ? (
                 <p className="mt-2 text-sm text-muted">Nenhum item. Busque e pressione Enter.</p>
               ) : (
@@ -399,6 +427,7 @@ export default function PdvPage(): React.ReactNode {
                         {notice ? (
                           <span className="block text-xs font-medium text-danger">{notice}</span>
                         ) : null}
+                        <LineProfit resolved={resolvedPrices[line.product.id]} />
                       </span>
                       <Select
                         aria-label={`Embalagem de ${line.product.name}`}
@@ -511,6 +540,7 @@ export default function PdvPage(): React.ReactNode {
                 id="pdv-warehouse"
                 label="Depósito"
                 hint={sessionWarehouseId ? 'Depósito do caixa aberto.' : undefined}
+                info="De onde sai o estoque desta venda. Com o caixa aberto, o depósito fica travado no terminal daquele turno."
               >
                 <Select
                   id="pdv-warehouse"
@@ -525,7 +555,11 @@ export default function PdvPage(): React.ReactNode {
                   ))}
                 </Select>
               </Field>
-              <Field id="pdv-customer" label="Cliente">
+              <Field
+                id="pdv-customer"
+                label="Cliente"
+                info="Consumidor é a venda sem cadastro. Escolha o cliente quando a venda for a prazo ou quando a nota precisar do nome dele."
+              >
                 <Select
                   id="pdv-customer"
                   value={customerId}
@@ -550,6 +584,7 @@ export default function PdvPage(): React.ReactNode {
                       ? 'Sua função pode passar do teto de desconto do item.'
                       : 'Cada item para no próprio teto.'
                   }
+                  info="Percentual aplicado na venda. Cada item ainda respeita o teto da função, salvo quando essa função pode passar do teto. O preço que vale é o que a loja confirma."
                 >
                   <Input
                     id="pdv-order-discount"
@@ -568,6 +603,9 @@ export default function PdvPage(): React.ReactNode {
                   <p className="text-xs text-muted">Tabela {formatCurrency(subtotal)}</p>
                 ) : null}
                 <p className="text-lg font-semibold">{formatCurrency(total)}</p>
+                <CartProfit
+                  profits={pricedCart.map((line) => resolvedPrices[line.product.id]?.lineProfit)}
+                />
                 <p className="text-xs text-muted">
                   {pricedCart.some((line) => resolvedPrices[line.product.id]?.limited)
                     ? 'O desconto foi limitado ao permitido para esta função.'
@@ -645,7 +683,11 @@ export default function PdvPage(): React.ReactNode {
         <div className="space-y-3">
           {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
           <p className="text-lg font-semibold">{formatCurrency(total)}</p>
-          <Field id="pdv-mode" label="Condição">
+          <Field
+            id="pdv-mode"
+            label="Condição"
+            info="À vista exige receber o total agora. A prazo deixa o que não foi pago no contas a receber do cliente escolhido. Sem cliente, a venda a prazo não segue."
+          >
             <Select
               id="pdv-mode"
               value={paymentMode}
@@ -667,7 +709,11 @@ export default function PdvPage(): React.ReactNode {
             </Select>
           </Field>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field id="pdv-cash" label="Dinheiro">
+            <Field
+              id="pdv-cash"
+              label="Dinheiro"
+              info="Notas e moedas. O troco sai só daqui. Esse valor entra no caixa aberto."
+            >
               <Input
                 id="pdv-cash"
                 inputMode="decimal"
@@ -675,7 +721,7 @@ export default function PdvPage(): React.ReactNode {
                 onChange={(event) => setCash(event.target.value)}
               />
             </Field>
-            <Field id="pdv-pix" label="PIX">
+            <Field id="pdv-pix" label="PIX" info="Transferência já recebida. Não gera troco e não entra na contagem da gaveta.">
               <Input
                 id="pdv-pix"
                 inputMode="decimal"
@@ -683,7 +729,7 @@ export default function PdvPage(): React.ReactNode {
                 onChange={(event) => setPix(event.target.value)}
               />
             </Field>
-            <Field id="pdv-card" label="Cartão">
+            <Field id="pdv-card" label="Cartão" info="Débito ou crédito já aprovado na maquininha. Não gera troco e não entra na contagem da gaveta.">
               <Input
                 id="pdv-card"
                 inputMode="decimal"
@@ -745,6 +791,36 @@ function ProductFacts({
       </dl>
       {product.notes ? <p className="text-sm text-muted">{product.notes}</p> : null}
     </div>
+  );
+}
+
+function LineProfit({
+  resolved,
+}: {
+  resolved?: { lineProfit?: string | null; belowCost?: boolean };
+}): React.ReactNode {
+  if (!resolved) return null;
+  if (!resolved.lineProfit) {
+    return <span className="block text-xs text-muted">Sem custo, o lucro fica em branco.</span>;
+  }
+  return (
+    <span className={`block text-xs font-medium ${resolved.belowCost ? 'text-danger' : 'text-muted'}`}>
+      {resolved.belowCost ? 'Prejuízo' : 'Lucro'} {formatCurrency(Math.abs(Number(resolved.lineProfit)))}
+    </span>
+  );
+}
+
+function CartProfit({ profits }: { profits: Array<string | null | undefined> }): React.ReactNode {
+  if (!profits.length) return null;
+  if (profits.some((value) => value == null)) {
+    return <p className="text-xs text-muted">Falta custo em algum item. O lucro da venda fica incompleto.</p>;
+  }
+  const cents = profits.reduce((sum, value) => sum + Math.round(Number(value) * 100), 0);
+  const total = cents / 100;
+  return (
+    <p className={`text-xs font-medium ${total < 0 ? 'text-danger' : 'text-muted'}`}>
+      {total < 0 ? 'Prejuízo da venda' : 'Lucro da venda'} {formatCurrency(Math.abs(total))}
+    </p>
   );
 }
 

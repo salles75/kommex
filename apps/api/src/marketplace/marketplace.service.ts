@@ -5,6 +5,8 @@ import {
   MarketplaceAppView,
   MarketplaceAttributeResult,
   MarketplaceChannel,
+  MarketplaceFeeQuery,
+  MarketplaceFeeQuote,
   MarketplaceListingView,
   MarketplaceLogisticOption,
   MarketplaceOverview,
@@ -39,6 +41,7 @@ import {
   mercadoLivreAppFromEnvironment,
   mercadoLivreAuthUrl,
   mercadoLivreCategoryFields,
+  mercadoLivreListingPrices,
   refreshMercadoLivreToken,
   updateMercadoLivreItem,
   updateMercadoLivreStatus,
@@ -47,6 +50,8 @@ import {
   type MercadoLivreApp,
   type RemoteListing,
 } from './mercado-livre';
+import { applyChannelProfit } from '../pricing/profit';
+import { mercadoLivreFeeFromPayload, mercadoLivrePublishedFee, shopeePublishedFee } from './channel-fees';
 import { mediaId } from './marketplace-image';
 import { MarketplaceMedia } from './marketplace-media';
 import { MarketplaceCredentials } from './marketplace.credentials';
@@ -324,6 +329,60 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       const message = error instanceof DomainError ? error.message : 'Não foi possível consultar os atributos da Shopee.';
       return { fields: [], notice: message };
     }
+  }
+
+  async fees(organizationId: string, query: MarketplaceFeeQuery): Promise<MarketplaceFeeQuote> {
+    const price = query.price.replace(',', '.');
+    const finish = async (quote: MarketplaceFeeQuote): Promise<MarketplaceFeeQuote> => ({
+      ...quote,
+      ...applyChannelProfit(quote.receives, await this.productCost(organizationId, query.productId)),
+    });
+    if (query.channel === 'SHOPEE') return finish(shopeePublishedFee(price));
+    const listingType = query.listingType ?? 'gold_special';
+    const published = () => mercadoLivrePublishedFee(price, listingType);
+    const [account] = await this.database.db
+      .select()
+      .from(marketplaceAccounts)
+      .where(
+        and(
+          eq(marketplaceAccounts.organizationId, organizationId),
+          eq(marketplaceAccounts.channel, 'MERCADO_LIVRE'),
+          eq(marketplaceAccounts.active, true),
+        ),
+      )
+      .limit(1);
+    const token = account?.accessToken ? (await this.freshAccount(account)).accessToken : null;
+    if (!token) return finish(published());
+    try {
+      const payload = await mercadoLivreListingPrices({
+        token,
+        price,
+        categoryId: query.categoryId,
+        listingType,
+        shippingMode: query.shippingMode,
+        logisticType: query.logisticType,
+      });
+      const quote = mercadoLivreFeeFromPayload(payload, price, listingType);
+      if (!quote) return finish(published());
+      if (!query.categoryId) {
+        quote.notice = 'Informe a categoria para a tarifa desta seção. Sem ela, a consulta usa só o preço e o tipo de anúncio.';
+      }
+      return finish(quote);
+    } catch {
+      const estimate = published();
+      estimate.notice = 'A consulta ao Mercado Livre falhou. O valor abaixo usa o percentual publicado para este tipo de anúncio.';
+      return finish(estimate);
+    }
+  }
+
+  private async productCost(organizationId: string, productId?: string): Promise<string | null> {
+    if (!productId) return null;
+    const [row] = await this.database.db
+      .select({ costPrice: products.costPrice })
+      .from(products)
+      .where(and(eq(products.organizationId, organizationId), eq(products.id, productId)))
+      .limit(1);
+    return row?.costPrice ?? null;
   }
 
   async logistics(organizationId: string): Promise<MarketplaceLogisticOption[]> {

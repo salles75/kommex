@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react';
 
-import { BarChart, PieChart } from '@/components/reports/report-charts';
+import { BarChart, ColumnChart, PieChart } from '@/components/reports/report-charts';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/fields';
@@ -46,13 +46,18 @@ export default function ReportsPage(): React.ReactNode {
         title="Relatórios"
         description="Vendas, comissões e estoque abaixo do mínimo. Os gráficos usam os mesmos números, nos 14 dias até o dia escolhido."
         actions={
-          <Button variant="secondary" disabled={exporting} onClick={() => void exportExcel()}>
+          <Button className="whitespace-nowrap" variant="secondary" disabled={exporting} onClick={() => void exportExcel()}>
             {exporting ? 'Exportando...' : 'Exportar Excel'}
           </Button>
         }
       />
       {exportError ? <InlineAlert>{exportError}</InlineAlert> : null}
-      <Field id="report-date" label="Dia">
+      <div className="max-w-xs">
+      <Field
+        id="report-date"
+        label="Dia"
+        info="Os cartões de venda, ticket e itens são deste dia. O gráfico de vendas por dia mostra os 14 dias que terminam nele, com esse dia em destaque."
+      >
         <Input
           id="report-date"
           type="date"
@@ -60,18 +65,25 @@ export default function ReportsPage(): React.ReactNode {
           onChange={(event) => setDate(event.target.value)}
         />
       </Field>
+      </div>
       {loading ? <LoadingState label="Carregando relatórios..." /> : null}
       {error ? <ErrorState message={error} /> : null}
       {data ? (
         <>
           <div className="grid gap-3 lg:grid-cols-2">
-            <Card className="p-4">
-              <h2 className="text-sm font-semibold">Vendas por dia</h2>
-              <div className="mt-3">
-                <BarChart
+            <Card className="p-4 lg:col-span-2">
+              <div>
+                <h2 className="text-sm font-semibold">Vendas por dia</h2>
+                <p className="mt-1 text-xs text-muted">
+                  Cada coluna é o total vendido naquele dia. A coluna em destaque é o dia escolhido acima.
+                </p>
+              </div>
+              <div className="mt-4">
+                <ColumnChart
                   rows={data.charts.salesByDay.map((row) => ({ label: dayLabel(row.day), value: row.total }))}
                   formatValue={formatCurrency}
                   empty="Nenhuma venda nestes 14 dias."
+                  activeLabel={dayLabel(date)}
                 />
               </div>
             </Card>

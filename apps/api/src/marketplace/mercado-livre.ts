@@ -325,6 +325,36 @@ export async function updateMercadoLivreStatus(
   });
 }
 
+export async function mercadoLivreListingPrices(input: {
+  token: string | null;
+  price: string;
+  categoryId?: string;
+  listingType?: string;
+  shippingMode?: string;
+  logisticType?: string;
+}): Promise<unknown> {
+  const params = new URLSearchParams({
+    price: input.price.replace(',', '.'),
+    currency_id: 'BRL',
+  });
+  if (input.categoryId) params.set('category_id', input.categoryId);
+  if (input.listingType) params.set('listing_type_id', input.listingType);
+  if (input.shippingMode) params.set('shipping_mode', input.shippingMode);
+  if (input.logisticType) params.set('logistic_type', input.logisticType);
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (input.token) headers.Authorization = `Bearer ${input.token}`;
+  const response = await fetch(`https://api.mercadolibre.com/sites/MLB/listing_prices?${params.toString()}`, {
+    headers,
+    signal: marketplaceSignal(),
+  });
+  const parsed: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const payload = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+    rejected('Mercado Livre', remoteMessage(payload, `resposta ${response.status}`));
+  }
+  return parsed;
+}
+
 export async function writeMercadoLivreDescription(
   token: string,
   itemId: string,

@@ -86,6 +86,8 @@ const PROBLEM_MESSAGES: Record<string, string> = {
   DISCOUNT_UNAUTHORIZED: 'Desconto acima do permitido. Um administrador precisa autorizar.',
   INSUFFICIENT_STOCK: 'Estoque insuficiente para esta operação.',
   FORBIDDEN: 'Você não tem permissão para esta operação.',
+  PRODUCT_IN_USE:
+    'Este produto já entrou em venda, compra, estoque, nota ou anúncio. Para tirá-lo de circulação, edite e marque fora de venda.',
   ROLE_PROTECTED: 'A função de proprietário fica protegida para a empresa não perder o acesso.',
   ROLE_IN_USE: 'Há pessoas nesta função. Mude o papel delas antes de desativar ou excluir.',
   ROLE_NAME_TAKEN: 'Já existe uma função com esse nome.',
@@ -158,8 +160,30 @@ async function performApiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return payload as T;
 }
 
+const FISCAL_FIELD_LABELS: Record<string, string> = {
+  'organization.document': 'CNPJ da empresa',
+  'branch.state': 'UF da filial',
+  'branch.city': 'cidade da filial',
+  'customer.document': 'CPF ou CNPJ do cliente',
+};
+
+export function fiscalDataMessage(payload: unknown): string {
+  const detail = pickString(asRecord(payload), ['detail', 'message']) ?? '';
+  const names = [...detail.matchAll(/organization\.document|branch\.state|branch\.city|customer\.document|items\.\d+\.(?:ncm|cfop)/g)]
+    .map((match) => {
+      const token = match[0];
+      if (token.endsWith('.ncm')) return 'NCM do produto';
+      if (token.endsWith('.cfop')) return 'CFOP do produto';
+      return FISCAL_FIELD_LABELS[token] ?? token;
+    });
+  const unique = [...new Set(names)];
+  if (!unique.length) return PROBLEM_MESSAGES.FISCAL_DATA_MISSING!;
+  return `Faltam dados fiscais: ${unique.join(', ')}.`;
+}
+
 export function readApiMessage(payload: unknown): string {
   const code = readApiErrorCode(payload);
+  if (code === 'FISCAL_DATA_MISSING') return fiscalDataMessage(payload);
   if (code && PROBLEM_MESSAGES[code]) return PROBLEM_MESSAGES[code];
   const record = asRecord(payload);
   const message = pickString(record, ['message', 'error', 'detail', 'title']);

@@ -16,6 +16,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { apiFetch } from '@/lib/api';
 import { isListingImage } from '@/lib/listing-photo';
 
+import { ListingFee, parseReais, reaisFromAmount, reaisFromTyping } from './listing-fee';
 import { ListingPhotos } from './listing-photos';
 
 const CHANNELS: Record<MarketplaceChannel, string> = {
@@ -82,7 +83,7 @@ export function ListingForm({
   const selected = products.find((item) => item.id === productId) ?? initialProduct;
   const [title, setTitle] = useState(listing?.title || selected?.name || '');
   const [description, setDescription] = useState(listing?.description || selected?.description || '');
-  const [price, setPrice] = useState(listing?.price || selected?.price || '');
+  const [price, setPrice] = useState(reaisFromAmount(listing?.price || selected?.price || ''));
   const [condition, setCondition] = useState<'NEW' | 'USED'>(listing?.condition ?? 'NEW');
   const [brand, setBrand] = useState(textValue(listing?.brand ?? selected?.brand));
   const [gtin, setGtin] = useState(textValue(listing?.gtin ?? selected?.barcode));
@@ -129,7 +130,7 @@ export function ListingForm({
     if (!next) return;
     setTitle(next.name);
     setDescription(next.description ?? '');
-    setPrice(next.price);
+    setPrice(reaisFromAmount(next.price));
     setBrand(next.brand ?? '');
     setGtin(next.barcode ?? '');
     setWeightKg(next.grossWeight ?? '');
@@ -163,7 +164,7 @@ export function ListingForm({
     event.preventDefault();
     setFormError(null);
     const imageUrls = images.map((image) => image.trim()).filter(Boolean);
-    const parsedPrice = parseDecimal(price);
+    const parsedPrice = parseReais(price);
     const parsedWeight = weightKg.trim() ? parseDecimal(weightKg) : null;
     const parsedLength = lengthCm.trim() ? parseDecimal(lengthCm) : null;
     const parsedWidth = widthCm.trim() ? parseDecimal(widthCm) : null;
@@ -294,10 +295,26 @@ export function ListingForm({
         label="Preço do anúncio"
         required
         hint="Valor que o comprador vê neste canal."
-        info="Este preço vale só para este anúncio. O Kommex não soma frete nem tarifa. A tarifa do marketplace é descontada pelo canal quando a venda acontece, e o percentual depende da categoria."
+        info="Este preço vale só para este anúncio. A tarifa mostrada abaixo vem do canal: no Mercado Livre, da categoria, do tipo e do envio; na Shopee, da faixa de preço publicada para vendedor CNPJ."
       >
-        <Input id={fieldId('price')} value={price} inputMode="decimal" required onChange={(event) => setPrice(event.target.value)} />
+        <Input
+          id={fieldId('price')}
+          value={price}
+          inputMode="numeric"
+          placeholder="R$ 0,00"
+          required
+          onChange={(event) => setPrice(reaisFromTyping(event.target.value))}
+        />
       </Field>
+      <ListingFee
+        channel={channel}
+        price={price}
+        productId={productId}
+        categoryId={categoryId}
+        listingType={channel === 'MERCADO_LIVRE' ? listingType : undefined}
+        shippingMode={channel === 'MERCADO_LIVRE' ? 'me2' : undefined}
+        logisticType={channel === 'MERCADO_LIVRE' ? 'drop_off' : undefined}
+      />
       <div className="sm:col-span-2">
         <Field
           id={fieldId('description')}
@@ -378,7 +395,7 @@ export function ListingForm({
                 <span className="block">
                   <strong className="font-semibold text-foreground">Grátis.</strong> Sem tarifa de venda, mas a cota é limitada e a exposição é a menor. A categoria ou a conta podem não liberar esse tipo. Você perde destaque.
                 </span>
-                <span className="block">O percentual da tarifa muda por categoria e é cobrado pelo Mercado Livre. O Kommex não calcula essa taxa.</span>
+                <span className="block">Clássico usa 14% e Premium usa 19%. Com a conta conectada, esse percentual é trocado pelo valor da categoria.</span>
               </span>
             }
           >
