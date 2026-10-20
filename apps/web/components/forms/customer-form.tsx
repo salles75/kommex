@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
 import { FormActions, FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
+import { DocumentLookup, ZipLookup } from '@/components/forms/registry-lookup';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
@@ -13,9 +14,7 @@ import { omitLockedFields, usePermission } from '@/lib/access';
 import { apiFetch } from '@/lib/api';
 import {
   maskCurrency,
-  maskDocument,
   maskPhone,
-  maskZipCode,
   optionalNumber,
   optionalText,
   parseCurrency,
@@ -205,15 +204,10 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
               label="CPF ou CNPJ"
               hint="Pode digitar com pontos. O sistema guarda só os números."
             >
-              <Input
+              <DocumentLookup
                 id="customer-document"
-                name="document"
+                defaultValue={customer?.document ?? ''}
                 disabled={commercialLocked}
-                inputMode="numeric"
-                defaultValue={maskDocument(customer?.document ?? '')}
-                onChange={(event) => {
-                  event.currentTarget.value = maskDocument(event.currentTarget.value);
-                }}
               />
             </Field>
           </FormSection>
@@ -273,17 +267,8 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
           </FormSection>
 
           <FormSection id="endereco" title="Endereço" description="Opcional. A entrega e a nota usam este endereço quando ele existir.">
-            <Field id="customer-zip" label="CEP">
-              <Input
-                id="customer-zip"
-                name="zipCode"
-                inputMode="numeric"
-                autoComplete="postal-code"
-                defaultValue={maskZipCode(customer?.zipCode ?? '')}
-                onChange={(event) => {
-                  event.currentTarget.value = maskZipCode(event.currentTarget.value);
-                }}
-              />
+            <Field id="customer-zip" label="CEP" hint="Com os 8 dígitos, o endereço é preenchido.">
+              <ZipLookup id="customer-zip" defaultValue={customer?.zipCode ?? ''} />
             </Field>
             <Field id="customer-street" label="Logradouro">
               <Input

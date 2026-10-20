@@ -38,6 +38,10 @@ describe('searchProducts', () => {
     expect(searchProducts(catalog, 'tio arroz 5kg').map((product) => product.id)).toEqual(['5']);
   });
 
+  it('matches the start of each word', () => {
+    expect(searchProducts(catalog, 'arr tio').map((product) => product.id)).toEqual(['5']);
+  });
+
   it('puts an exact code ahead of a name that only contains it', () => {
     const matches = searchProducts(
       [

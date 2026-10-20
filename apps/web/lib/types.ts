@@ -258,6 +258,18 @@ export interface WarehouseView {
   branchId: string;
   branchName: string;
   name: string;
+  code: string | null;
+  description: string | null;
+  zipCode: string | null;
+  street: string | null;
+  number: string | null;
+  complement: string | null;
+  district: string | null;
+  city: string | null;
+  state: string | null;
+  contactName: string | null;
+  phone: string | null;
+  notes: string | null;
   active: boolean;
 }
 

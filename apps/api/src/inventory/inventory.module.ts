@@ -63,6 +63,24 @@ import {
   SALES_LOOKBACK_DAYS,
 } from './replenishment';
 
+function warehouseProfile(input: Partial<CreateWarehouseRequest>): Record<string, string | null> {
+  const entries: Array<[string, string | null | undefined]> = [
+    ['code', input.code],
+    ['description', input.description],
+    ['zipCode', input.zipCode],
+    ['street', input.street],
+    ['number', input.number],
+    ['complement', input.complement],
+    ['district', input.district],
+    ['city', input.city],
+    ['state', input.state === undefined ? undefined : input.state?.toUpperCase() ?? null],
+    ['contactName', input.contactName],
+    ['phone', input.phone],
+    ['notes', input.notes],
+  ];
+  return Object.fromEntries(entries.filter((entry): entry is [string, string | null] => entry[1] !== undefined));
+}
+
 @Injectable()
 export class InventoryService {
   constructor(
@@ -173,6 +191,18 @@ export class InventoryService {
         branchId: warehouses.branchId,
         branchName: branches.name,
         name: warehouses.name,
+        code: warehouses.code,
+        description: warehouses.description,
+        zipCode: warehouses.zipCode,
+        street: warehouses.street,
+        number: warehouses.number,
+        complement: warehouses.complement,
+        district: warehouses.district,
+        city: warehouses.city,
+        state: warehouses.state,
+        contactName: warehouses.contactName,
+        phone: warehouses.phone,
+        notes: warehouses.notes,
         active: warehouses.active,
         createdAt: warehouses.createdAt,
         updatedAt: warehouses.updatedAt,
@@ -218,6 +248,7 @@ export class InventoryService {
         organizationId: principal.organizationId,
         branchId: input.branchId,
         name: input.name,
+        ...warehouseProfile(input),
       })
       .returning();
     await this.database.db.insert(auditEvents).values(
@@ -266,6 +297,7 @@ export class InventoryService {
       .set({
         ...(input.name ? { name: input.name } : {}),
         ...(input.active === undefined ? {} : { active: input.active }),
+        ...warehouseProfile(input),
         updatedAt: new Date(),
       })
       .where(

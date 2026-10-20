@@ -76,10 +76,11 @@ Dúvida de regra de negócio: não inventar. Registrar no PR e parar.
 
 ```
 disponível = limite
-             − pedidos DRAFT com reserva
-             − pedidos CONFIRMED
-             + créditos explícitos (zero até existir o módulo)
+             − soma dos totais de pedidos com paymentMode CREDIT
+               em CONFIRMED, RESERVED, PICKING ou SHIPPED
 ```
+
+Rascunho não consome limite. A decisão acontece na confirmação, com lock do cliente. Crédito explícito (adiantamento) ainda não entra na conta.
 
 - Cliente `BLOCKED` ou `INACTIVE`: recusar create e confirm (`CREDIT_BLOCKED` / `CUSTOMER_BLOCKED`)
 - `credit_limit` nulo: sem teto (só status)
@@ -157,6 +158,8 @@ disponível = limite
 
 **Saída.** Ciclo confirmado → separado → expedido em homologação interna, com testes de divergência de conferência.
 
+**Estado.** Núcleo já está no código e na suíte de integração. Não reabrir a etapa como se o WMS não existisse.
+
 ## Etapa 6 — PDV
 
 **Objetivo.** Caixa, carrinho, pagamento, recuperação após crash, fila idempotente.
@@ -169,6 +172,8 @@ disponível = limite
 
 **Saída.** Cenários do manual §33 de PDV (recuperar app, reenvio sem duplicar). Web admin não vira PDV improvisado.
 
+**Estado.** Caixa, pagamento de balcão e a tela web já existem. Offline de PDV e TEF continuam nesta etapa.
+
 ## Etapa 7 — Fiscal e financeiro
 
 **Objetivo.** Bounded contexts separados. Pedido não “é” a nota nem o título.
@@ -178,6 +183,8 @@ disponível = limite
 **Financeiro.** Parcelas e títulos a partir do pedido; origem, vencimento, pagamento, estorno. Não usar float.
 
 **Saída.** Nota rejeitada não marca pedido faturado. Autorizada atualiza só o estado fiscal. Títulos reconciláveis.
+
+**Estado.** Importação de XML, snapshot fiscal, sandbox de homologação e títulos já existem. Emissão legal continua dependente de provedor e responsável tributário.
 
 ## Etapa 8 — B2B e omnichannel
 

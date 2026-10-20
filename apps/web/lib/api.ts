@@ -1,4 +1,16 @@
 import {
+  customerSchema,
+  productSchema,
+  purchaseOrderSchema,
+  salesOrderSchema,
+  supplierSchema,
+  type Customer,
+  type Product,
+  type PurchaseOrder,
+  type SalesOrder,
+  type Supplier,
+} from '@kommex/contracts';
+import {
   generationForPath,
   invalidateResourceTag,
   readFreshGet,
@@ -16,13 +28,11 @@ import type {
   InventoryTransferItemView,
   InventoryTransferStatus,
   InventoryTransferView,
-  OrderItemView,
   OrderView,
   PriceListItemView,
   PriceListKind,
   PriceListView,
   ProductView,
-  PurchaseOrderItemView,
   PurchaseOrderView,
   PurchaseReturnItemView,
   PurchaseReturnView,
@@ -38,6 +48,26 @@ import type {
 } from '@/lib/types';
 
 type JsonRecord = Record<string, unknown>;
+
+function readContract<T>(
+  schema: {
+    passthrough: () => {
+      safeParse: (value: unknown) => { success: true; data: T } | { success: false };
+    };
+  },
+  payload: unknown,
+  label: string,
+): T & Record<string, unknown> {
+  const parsed = schema.passthrough().safeParse(unwrapObject(payload));
+  if (!parsed.success) {
+    throw new ApiError(`A resposta de ${label} não segue o contrato.`, 502, 'CONTRACT');
+  }
+  return parsed.data as T & Record<string, unknown>;
+}
+
+function contractNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -82,7 +112,11 @@ export function readApiErrorCode(payload: unknown): string | undefined {
   return slug.replace(/-/g, '_').toUpperCase();
 }
 
-export async function apiFetch<T = unknown>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T = unknown>(
+  path: string,
+  init?: RequestInit,
+  options?: { skipInvalidate?: boolean },
+): Promise<T> {
   const normalized = path.replace(/^\/+/, '');
   const method = (init?.method ?? 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD') {
@@ -102,7 +136,7 @@ export async function apiFetch<T = unknown>(path: string, init?: RequestInit): P
   }
 
   const payload = await performApiFetch<T>(normalized, init);
-  invalidateResourceTag(tagOfPath(normalized));
+  if (!options?.skipInvalidate) invalidateResourceTag(tagOfPath(normalized));
   return payload;
 }
 
@@ -297,6 +331,18 @@ export function normalizeWarehouses(payload: unknown): WarehouseView[] {
         pickString(branch, ['name', 'nome']) ??
         'Filial não informada',
       name: requiredString(root, ['name', 'nome'], 'depósito'),
+      code: pickString(root, ['code', 'codigo']),
+      description: pickString(root, ['description', 'descricao']),
+      zipCode: pickString(root, ['zipCode', 'cep']),
+      street: pickString(root, ['street', 'logradouro']),
+      number: pickString(root, ['number', 'numero']),
+      complement: pickString(root, ['complement', 'complemento']),
+      district: pickString(root, ['district', 'bairro']),
+      city: pickString(root, ['city', 'cidade']),
+      state: pickString(root, ['state', 'uf']),
+      contactName: pickString(root, ['contactName', 'contato']),
+      phone: pickString(root, ['phone', 'telefone']),
+      notes: pickString(root, ['notes', 'observacoes']),
       active: pickBoolean(root, ['active', 'isActive', 'ativo']) ?? true,
     };
   });
@@ -367,303 +413,192 @@ export function normalizeOrder(payload: unknown): OrderView {
   return normalizeOrderRecord(unwrapObject(payload));
 }
 
-function normalizeOrderItem(item: unknown): OrderItemView {
-  const root = asRecord(item);
-  const product = asRecord(root.product ?? root.produto);
-  const productId =
-    pickString(root, ['productId', 'produtoId']) ?? requiredString(product, ['id'], 'produto');
-  return {
-    productId,
-    productName:
-      pickString(root, ['productName', 'produtoNome']) ??
-      pickString(product, ['name', 'nome']) ??
-      productId,
-    quantity: requiredNumber(root, ['quantity', 'quantidade'], 'quantidade do item'),
-    unitPrice: pickNumber(root, ['unitPrice', 'price', 'precoUnitario']),
-    lineTotal: pickNumber(root, ['lineTotal', 'total', 'valorTotal']),
-  };
-}
-
 function normalizeOrderRecord(item: unknown): OrderView {
-  const root = asRecord(item);
-  const customer = asRecord(root.customer ?? root.cliente);
-  const warehouse = asRecord(root.warehouse ?? root.deposit ?? root.deposito);
-  const rawItems = Array.isArray(root.items) ? root.items : [];
+  const order: SalesOrder & Record<string, unknown> = readContract(salesOrderSchema, item, 'venda');
   return {
-    id: requiredString(root, ['id'], 'venda'),
-    number:
-      pickString(root, ['number', 'code', 'orderNumber', 'numero']) ??
-      requiredString(root, ['id'], 'venda'),
-    customerId: pickString(root, ['customerId', 'clienteId']) ?? pickString(customer, ['id']),
-    customerName:
-      pickString(root, ['customerName', 'clienteNome']) ?? pickString(customer, ['name', 'nome']),
-    warehouseId:
-      pickString(root, ['warehouseId', 'depositId', 'depositoId']) ??
-      requiredString(warehouse, ['id'], 'depósito'),
-    warehouseName:
-      pickString(root, ['warehouseName', 'depositName']) ?? pickString(warehouse, ['name', 'nome']),
-    priceListId: pickString(root, ['priceListId', 'listaPrecoId']),
-    priceListName: pickString(root, ['priceListName', 'listaPrecoNome']),
-    status: pickString(root, ['status', 'situacao']) ?? 'UNKNOWN',
-    channel: pickString(root, ['channel', 'canal']) ?? undefined,
-    fiscalStatus: pickString(root, ['fiscalStatus', 'situacaoFiscal']) ?? undefined,
-    reserved: pickBoolean(root, ['reserved', 'reservado']) ?? false,
-    total: pickNumber(root, ['total', 'totalAmount', 'valorTotal']),
-    createdAt: pickString(root, ['createdAt', 'date', 'dataCriacao']),
-    canceledAt: pickString(root, ['canceledAt', 'cancelledAt', 'canceladoEm']),
-    items: rawItems.map(normalizeOrderItem),
+    id: order.id,
+    number: typeof order.number === 'string' ? order.number : order.id,
+    customerId: order.customerId ?? null,
+    customerName: order.customerName ?? null,
+    warehouseId: order.warehouseId,
+    warehouseName: order.warehouseName ?? null,
+    priceListId: order.priceListId ?? null,
+    priceListName: order.priceListName ?? null,
+    status: order.status,
+    channel: typeof order.channel === 'string' ? order.channel : undefined,
+    fiscalStatus: typeof order.fiscalStatus === 'string' ? order.fiscalStatus : undefined,
+    reserved: order.reserved ?? false,
+    total: order.total,
+    createdAt: order.createdAt,
+    canceledAt: order.canceledAt ?? null,
+    items: (order.items ?? []).map((line) => ({
+      productId: line.productId,
+      productName: line.productName ?? '',
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      lineTotal: line.lineTotal,
+    })),
   };
 }
 
 function normalizeCustomerRecord(item: unknown): CustomerView {
-  const root = asRecord(item);
-  const address = asRecord(root.address ?? root.endereco);
-  const active = pickBoolean(root, ['active', 'isActive', 'ativo']);
-  const rawStatus = pickString(root, ['status', 'situacao'])?.toUpperCase();
-  const status =
-    rawStatus === 'BLOCKED' || rawStatus === 'INACTIVE' || rawStatus === 'ACTIVE'
-      ? rawStatus
-      : active === false
-        ? 'INACTIVE'
-        : 'ACTIVE';
-  const kind = pickString(root, ['kind', 'type', 'tipo'])?.toUpperCase();
+  const customer: Customer = readContract(customerSchema, item, 'cliente');
   return {
-    id: requiredString(root, ['id'], 'cliente'),
-    code: pickString(root, ['code', 'codigo']) ?? '',
-    kind: kind === 'COMPANY' ? 'COMPANY' : 'PERSON',
-    name: requiredString(root, ['name', 'nome', 'fullName'], 'cliente'),
-    tradeName: pickString(root, ['tradeName', 'nomeFantasia']),
-    document: pickString(root, ['document', 'documentNumber', 'cpfCnpj', 'cpf', 'cnpj']),
-    stateRegistration: pickString(root, ['stateRegistration', 'inscricaoEstadual']),
-    municipalRegistration: pickString(root, ['municipalRegistration', 'inscricaoMunicipal']),
-    taxPayerType: pickString(root, ['taxPayerType', 'tipoContribuinte']),
-    contactName: pickString(root, ['contactName', 'nomeContato']),
-    email: pickString(root, ['email']),
-    phone: pickString(root, ['phone', 'telefone']),
-    mobile: pickString(root, ['mobile', 'celular']),
-    birthDate: pickString(root, ['birthDate', 'dataNascimento']),
-    zipCode: pickString(root, ['zipCode', 'cep']) ?? pickString(address, ['zipCode', 'cep']),
-    street:
-      pickString(root, ['street', 'logradouro']) ?? pickString(address, ['street', 'logradouro']),
-    number: pickString(root, ['number', 'numero']) ?? pickString(address, ['number', 'numero']),
-    complement:
-      pickString(root, ['complement', 'complemento']) ??
-      pickString(address, ['complement', 'complemento']),
-    district:
-      pickString(root, ['district', 'bairro']) ?? pickString(address, ['district', 'bairro']),
-    city: pickString(root, ['city', 'cidade']) ?? pickString(address, ['city', 'cidade']),
-    state:
-      pickString(root, ['state', 'estado', 'uf']) ?? pickString(address, ['state', 'estado', 'uf']),
-    country: pickString(root, ['country', 'pais']) ?? pickString(address, ['country', 'pais']),
-    creditLimit: pickNumber(root, ['creditLimit', 'limiteCredito']),
-    paymentTermsDays: pickNumber(root, ['paymentTermsDays', 'prazoPagamentoDias']),
-    priceListId: pickString(root, ['priceListId', 'listaPrecoId']),
-    priceListName: pickString(root, ['priceListName', 'listaPrecoNome']),
-    notes: pickString(root, ['notes', 'observacoes']),
-    status,
-    createdAt: pickString(root, ['createdAt', 'criadoEm']),
-    updatedAt: pickString(root, ['updatedAt', 'atualizadoEm']),
+    id: customer.id,
+    code: customer.code ?? '',
+    kind: customer.kind === 'COMPANY' ? 'COMPANY' : 'PERSON',
+    name: customer.name,
+    tradeName: customer.tradeName ?? null,
+    document: customer.document ?? null,
+    stateRegistration: customer.stateRegistration ?? null,
+    municipalRegistration: customer.municipalRegistration ?? null,
+    taxPayerType: customer.taxPayerType ?? null,
+    contactName: customer.contactName ?? null,
+    email: customer.email ?? null,
+    phone: customer.phone ?? null,
+    mobile: customer.mobile ?? null,
+    birthDate: customer.birthDate ?? null,
+    zipCode: customer.zipCode ?? null,
+    street: customer.street ?? null,
+    number: customer.number ?? null,
+    complement: customer.complement ?? null,
+    district: customer.district ?? null,
+    city: customer.city ?? null,
+    state: customer.state ?? null,
+    country: customer.country ?? null,
+    creditLimit: customer.creditLimit ?? null,
+    paymentTermsDays: customer.paymentTermsDays ?? null,
+    priceListId: customer.priceListId ?? null,
+    priceListName: customer.priceListName ?? null,
+    notes: customer.notes ?? null,
+    status: customer.status ?? 'ACTIVE',
+    createdAt: customer.createdAt,
+    updatedAt: customer.updatedAt ?? null,
   };
 }
 
 function normalizeProductRecord(item: unknown): ProductView {
-  const root = asRecord(item);
-  const active = pickBoolean(root, ['active', 'isActive', 'ativo']);
-  const status = pickString(root, ['status', 'situacao'])?.toUpperCase();
-  const kind = pickString(root, ['kind', 'type', 'tipo'])?.toUpperCase();
-  const unit = pickString(root, ['unit', 'unidade'])?.toUpperCase();
-  const validUnits = ['UN', 'PC', 'CX', 'KG', 'G', 'L', 'ML', 'M', 'M2', 'M3'] as const;
+  const product: Product & Record<string, unknown> = readContract(productSchema, item, 'produto');
   return {
-    id: requiredString(root, ['id'], 'produto'),
-    kind: kind === 'SERVICE' ? 'SERVICE' : 'PRODUCT',
-    name: requiredString(root, ['name', 'nome'], 'produto'),
-    sku: pickString(root, ['sku', 'code', 'codigo']),
-    code: pickString(root, ['code', 'codigo', 'sku']),
-    barcode: pickString(root, ['barcode', 'codigoBarras']),
-    description: pickString(root, ['description', 'descricao']),
-    category:
-      pickString(root, ['category', 'categoryName', 'categoria']) ??
-      pickString(asRecord(root.category), ['name', 'nome']),
-    brand: pickString(root, ['brand', 'marca']),
-    unit: validUnits.includes(unit as (typeof validUnits)[number])
-      ? (unit as ProductView['unit'])
-      : 'UN',
-    costPrice: pickNumber(root, ['costPrice', 'precoCusto']),
-    price: pickNumber(root, ['price', 'salePrice', 'unitPrice', 'preco']),
-    minimumPrice: pickNumber(root, ['minimumPrice', 'precoMinimo']),
-    wholesalePrice: pickNumber(root, ['wholesalePrice', 'precoAtacado']),
-    maxDiscountPercent: pickNumber(root, ['maxDiscountPercent', 'descontoMaximo']),
-    markupPercent: pickNumber(root, ['markupPercent', 'markup']),
-    wholesaleMarkupPercent: pickNumber(root, ['wholesaleMarkupPercent', 'markupAtacado']),
-    trackStock: pickBoolean(root, ['trackStock', 'controlaEstoque']) ?? kind !== 'SERVICE',
-    minimumStockMode:
-      pickString(root, ['minimumStockMode'])?.toUpperCase() === 'MANUAL' ? 'MANUAL' : 'AUTOMATIC',
-    coverageDays: pickNumber(root, ['coverageDays', 'diasCobertura']),
-    minimumStock: pickNumber(root, ['minimumStock', 'estoqueMinimo']),
-    maximumStock: pickNumber(root, ['maximumStock', 'estoqueMaximo']),
-    storageType: pickString(root, ['storageType', 'tipoEstocagem']),
-    preferredLocationId: pickString(root, ['preferredLocationId']),
-    suggestedMinimumStock: pickNumber(root, ['suggestedMinimumStock']),
-    effectiveMinimumStock: pickNumber(root, ['effectiveMinimumStock']),
-    averageDailySales: pickNumber(root, ['averageDailySales']),
-    salesLookbackDays: pickNumber(root, ['salesLookbackDays']),
-    minimumStockSource: pickString(root, [
-      'minimumStockSource',
-    ]) as ProductView['minimumStockSource'],
-    ncm: pickString(root, ['ncm']),
-    cest: pickString(root, ['cest']),
-    originCode: pickString(root, ['originCode', 'codigoOrigem']),
-    taxRate: pickNumber(root, ['taxRate', 'aliquota']),
-    cfopInternal: pickString(root, ['cfopInternal']),
-    cfopInterstate: pickString(root, ['cfopInterstate']),
-    icmsCst: pickString(root, ['icmsCst']),
-    icmsCsosn: pickString(root, ['icmsCsosn']),
-    pisCst: pickString(root, ['pisCst']),
-    cofinsCst: pickString(root, ['cofinsCst']),
-    icmsRate: pickNumber(root, ['icmsRate']),
-    pisRate: pickNumber(root, ['pisRate']),
-    cofinsRate: pickNumber(root, ['cofinsRate']),
-    grossWeight: pickNumber(root, ['grossWeight', 'pesoBruto']),
-    netWeight: pickNumber(root, ['netWeight', 'pesoLiquido']),
-    dimensionsLength: pickNumber(root, ['dimensionsLength', 'comprimento']),
-    dimensionsWidth: pickNumber(root, ['dimensionsWidth', 'largura']),
-    dimensionsHeight: pickNumber(root, ['dimensionsHeight', 'altura']),
-    notes: pickString(root, ['notes', 'observacoes']),
-    status: status === 'INACTIVE' || active === false ? 'INACTIVE' : 'ACTIVE',
-    active: status !== 'INACTIVE' && active !== false,
-    createdAt: pickString(root, ['createdAt', 'criadoEm']),
-    updatedAt: pickString(root, ['updatedAt', 'atualizadoEm']),
+    id: product.id,
+    kind: product.kind === 'SERVICE' ? 'SERVICE' : 'PRODUCT',
+    name: product.name,
+    sku: product.sku,
+    code: product.code,
+    barcode: product.barcode ?? null,
+    description: product.description ?? null,
+    category: product.category ?? null,
+    brand: product.brand ?? null,
+    unit: product.unit ?? 'UN',
+    costPrice: product.costPrice ?? null,
+    price: product.price,
+    minimumPrice: product.minimumPrice ?? null,
+    wholesalePrice: product.wholesalePrice ?? null,
+    maxDiscountPercent: product.maxDiscountPercent ?? null,
+    markupPercent: contractNumber(product.markupPercent),
+    wholesaleMarkupPercent: contractNumber(product.wholesaleMarkupPercent),
+    trackStock: product.trackStock ?? product.kind !== 'SERVICE',
+    minimumStockMode: product.minimumStockMode ?? 'AUTOMATIC',
+    coverageDays: product.coverageDays ?? null,
+    minimumStock: product.minimumStock ?? null,
+    maximumStock: product.maximumStock ?? null,
+    storageType: product.storageType ?? null,
+    preferredLocationId: product.preferredLocationId ?? null,
+    suggestedMinimumStock: product.suggestedMinimumStock ?? null,
+    effectiveMinimumStock: product.effectiveMinimumStock ?? null,
+    averageDailySales: product.averageDailySales ?? null,
+    salesLookbackDays: product.salesLookbackDays ?? null,
+    minimumStockSource: product.minimumStockSource ?? null,
+    ncm: product.ncm ?? null,
+    cest: product.cest ?? null,
+    originCode: product.originCode ?? null,
+    taxRate: product.taxRate ?? null,
+    cfopInternal: product.cfopInternal ?? null,
+    cfopInterstate: product.cfopInterstate ?? null,
+    icmsCst: product.icmsCst ?? null,
+    icmsCsosn: product.icmsCsosn ?? null,
+    pisCst: product.pisCst ?? null,
+    cofinsCst: product.cofinsCst ?? null,
+    icmsRate: product.icmsRate ?? null,
+    pisRate: product.pisRate ?? null,
+    cofinsRate: product.cofinsRate ?? null,
+    grossWeight: product.grossWeight ?? null,
+    netWeight: product.netWeight ?? null,
+    dimensionsLength: product.dimensionsLength ?? null,
+    dimensionsWidth: product.dimensionsWidth ?? null,
+    dimensionsHeight: product.dimensionsHeight ?? null,
+    notes: product.notes ?? null,
+    status: product.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+    active: product.active,
+    createdAt: product.createdAt,
+    updatedAt: product.updatedAt,
   };
 }
 
 function normalizeSupplierRecord(item: unknown): SupplierView {
-  const root = asRecord(item);
-  const address = asRecord(root.address ?? root.endereco);
-  const active = pickBoolean(root, ['active', 'isActive', 'ativo']);
-  const rawStatus = pickString(root, ['status', 'situacao'])?.toUpperCase();
-  const status: SupplierView['status'] =
-    rawStatus === 'BLOCKED' || rawStatus === 'INACTIVE' || rawStatus === 'ACTIVE'
-      ? rawStatus
-      : active === false
-        ? 'INACTIVE'
-        : 'ACTIVE';
-  const rawKind = pickString(root, ['kind', 'type', 'tipo'])?.toUpperCase();
-  const rawTaxPayerType = pickString(root, ['taxPayerType', 'tipoContribuinte'])?.toUpperCase();
-  const taxPayerType: SupplierView['taxPayerType'] =
-    rawTaxPayerType === 'CONTRIBUTOR' ||
-    rawTaxPayerType === 'EXEMPT' ||
-    rawTaxPayerType === 'NON_CONTRIBUTOR'
-      ? rawTaxPayerType
-      : 'NON_CONTRIBUTOR';
-
+  const supplier: Supplier = readContract(supplierSchema, item, 'fornecedor');
   return {
-    id: requiredString(root, ['id'], 'fornecedor'),
-    code: pickString(root, ['code', 'codigo']) ?? '',
-    kind: rawKind === 'PERSON' ? 'PERSON' : 'COMPANY',
-    name: requiredString(root, ['name', 'nome', 'legalName', 'razaoSocial'], 'fornecedor'),
-    tradeName: pickString(root, ['tradeName', 'nomeFantasia']),
-    document: pickString(root, ['document', 'documentNumber', 'cpfCnpj', 'cpf', 'cnpj']),
-    stateRegistration: pickString(root, ['stateRegistration', 'inscricaoEstadual']),
-    municipalRegistration: pickString(root, ['municipalRegistration', 'inscricaoMunicipal']),
-    taxPayerType,
-    contactName: pickString(root, ['contactName', 'nomeContato']),
-    email: pickString(root, ['email']),
-    phone: pickString(root, ['phone', 'telefone']),
-    mobile: pickString(root, ['mobile', 'celular']),
-    zipCode: pickString(root, ['zipCode', 'cep']) ?? pickString(address, ['zipCode', 'cep']),
-    street:
-      pickString(root, ['street', 'logradouro']) ?? pickString(address, ['street', 'logradouro']),
-    number: pickString(root, ['number', 'numero']) ?? pickString(address, ['number', 'numero']),
-    complement:
-      pickString(root, ['complement', 'complemento']) ??
-      pickString(address, ['complement', 'complemento']),
-    district:
-      pickString(root, ['district', 'bairro']) ?? pickString(address, ['district', 'bairro']),
-    city: pickString(root, ['city', 'cidade']) ?? pickString(address, ['city', 'cidade']),
-    state:
-      pickString(root, ['state', 'estado', 'uf']) ?? pickString(address, ['state', 'estado', 'uf']),
-    country: pickString(root, ['country', 'pais']) ?? pickString(address, ['country', 'pais']),
-    notes: pickString(root, ['notes', 'observacoes']),
-    status,
-    createdAt: pickString(root, ['createdAt', 'criadoEm']),
-    updatedAt: pickString(root, ['updatedAt', 'atualizadoEm']),
-  };
-}
-
-function normalizePurchaseOrderItem(item: unknown): PurchaseOrderItemView {
-  const root = asRecord(item);
-  const product = asRecord(root.product ?? root.produto);
-  const productId =
-    pickString(root, ['productId', 'produtoId']) ?? requiredString(product, ['id'], 'produto');
-  const quantity = requiredNumber(root, ['quantity', 'quantidade'], 'quantidade do item');
-  const unitCost = requiredNumber(
-    root,
-    ['unitCost', 'cost', 'purchasePrice', 'custoUnitario'],
-    'custo unitário do item',
-  );
-
-  return {
-    id: pickString(root, ['id']),
-    productId,
-    productName:
-      pickString(root, ['productName', 'produtoNome']) ?? pickString(product, ['name', 'nome']),
-    productSku:
-      pickString(root, ['productSku', 'sku']) ?? pickString(product, ['sku', 'code', 'codigo']),
-    quantity,
-    unitCost,
-    lineTotal: pickNumber(root, ['lineTotal', 'total', 'valorTotal']) ?? quantity * unitCost,
-    lotCode: pickString(root, ['lotCode', 'lote']),
-    expiresOn: pickString(root, ['expiresOn', 'validade']),
+    id: supplier.id,
+    code: supplier.code,
+    kind: supplier.kind,
+    name: supplier.name,
+    tradeName: supplier.tradeName,
+    document: supplier.document,
+    stateRegistration: supplier.stateRegistration,
+    municipalRegistration: supplier.municipalRegistration,
+    taxPayerType: supplier.taxPayerType,
+    contactName: supplier.contactName,
+    email: supplier.email,
+    phone: supplier.phone,
+    mobile: supplier.mobile,
+    zipCode: supplier.zipCode,
+    street: supplier.street,
+    number: supplier.number,
+    complement: supplier.complement,
+    district: supplier.district,
+    city: supplier.city,
+    state: supplier.state,
+    country: supplier.country,
+    notes: supplier.notes,
+    status: supplier.status,
+    createdAt: supplier.createdAt,
+    updatedAt: supplier.updatedAt,
   };
 }
 
 function normalizePurchaseOrderRecord(item: unknown): PurchaseOrderView {
-  const root = asRecord(item);
-  const supplier = asRecord(root.supplier ?? root.fornecedor);
-  const warehouse = asRecord(root.warehouse ?? root.deposit ?? root.deposito);
-  const rawItems = Array.isArray(root.items) ? root.items : [];
-  const items = rawItems.map(normalizePurchaseOrderItem);
-  const rawStatus = pickString(root, ['status', 'situacao'])?.toUpperCase();
-  const status: PurchaseOrderView['status'] =
-    rawStatus === 'APPROVED' || rawStatus === 'RECEIVED' || rawStatus === 'CANCELED'
-      ? rawStatus
-      : rawStatus === 'CANCELLED'
-        ? 'CANCELED'
-        : 'DRAFT';
-
+  const order: PurchaseOrder = readContract(purchaseOrderSchema, item, 'pedido de compra');
   return {
-    id: requiredString(root, ['id'], 'pedido de compra'),
-    number:
-      pickString(root, ['number', 'code', 'orderNumber', 'numero']) ??
-      requiredString(root, ['id'], 'pedido de compra'),
-    supplierId:
-      pickString(root, ['supplierId', 'fornecedorId']) ??
-      requiredString(supplier, ['id'], 'fornecedor'),
-    supplierName:
-      pickString(root, ['supplierName', 'fornecedorNome']) ??
-      pickString(supplier, ['name', 'nome']),
-    warehouseId:
-      pickString(root, ['warehouseId', 'depositId', 'depositoId']) ??
-      requiredString(warehouse, ['id'], 'depósito'),
-    warehouseName:
-      pickString(root, ['warehouseName', 'depositName', 'depositoNome']) ??
-      pickString(warehouse, ['name', 'nome']),
-    status,
-    total:
-      pickNumber(root, ['total', 'totalAmount', 'valorTotal']) ??
-      items.reduce((sum, orderItem) => sum + orderItem.lineTotal, 0),
-    notes: pickString(root, ['notes', 'observacoes']),
-    nfeAccessKey: pickString(root, ['nfeAccessKey', 'chaveNfe']),
-    nfeNumber: pickString(root, ['nfeNumber', 'numeroNfe']),
-    nfeSeries: pickString(root, ['nfeSeries', 'serieNfe']),
-    nfeIssuedAt: pickString(root, ['nfeIssuedAt', 'emissaoNfe']),
-    createdAt: pickString(root, ['createdAt', 'criadoEm']),
-    updatedAt: pickString(root, ['updatedAt', 'atualizadoEm']),
-    approvedAt: pickString(root, ['approvedAt', 'aprovadoEm']),
-    receivedAt: pickString(root, ['receivedAt', 'recebidoEm']),
-    canceledAt: pickString(root, ['canceledAt', 'cancelledAt', 'canceladoEm']),
-    idempotent: pickBoolean(root, ['idempotent', 'idempotente']),
-    items,
+    id: order.id,
+    number: order.number,
+    supplierId: order.supplierId,
+    supplierName: order.supplierName,
+    warehouseId: order.warehouseId,
+    warehouseName: order.warehouseName,
+    status: order.status,
+    total: order.total,
+    notes: order.notes,
+    nfeAccessKey: order.nfeAccessKey ?? null,
+    nfeNumber: order.nfeNumber ?? null,
+    nfeSeries: order.nfeSeries ?? null,
+    nfeIssuedAt: order.nfeIssuedAt ?? null,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    approvedAt: order.approvedAt,
+    receivedAt: order.receivedAt,
+    canceledAt: order.canceledAt,
+    idempotent: order.idempotent ?? null,
+    items: order.items.map((line) => ({
+      id: line.id,
+      productId: line.productId,
+      productName: line.productName,
+      productSku: line.sku,
+      quantity: line.quantity,
+      unitCost: line.unitCost,
+      lineTotal: line.lineTotal,
+      lotCode: line.lotCode ?? null,
+      expiresOn: line.expiresOn ?? null,
+    })),
   };
 }
 

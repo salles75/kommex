@@ -2,12 +2,12 @@
 
 import type { MarketplaceChannel, MarketplaceListingView, MarketplaceOverview, MarketplaceProductView } from '@kommex/contracts';
 import { ListingForm, type ListingDraft } from './listing-form';
+import { ListingWizard } from './listing-wizard';
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
-import { Field, Input, Textarea } from '@/components/ui/fields';
 import { PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
@@ -25,13 +25,6 @@ const CHANNELS: Record<MarketplaceChannel, string> = {
   MERCADO_LIVRE: 'Mercado Livre',
   SHOPEE: 'Shopee',
 };
-
-function decimalInput(value: string): number | null {
-  const normalized = value.trim().replace(/\s/g, '').replace(',', '.');
-  if (!normalized) return null;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
-}
 
 export default function MarketplacePage(): React.ReactNode {
   const access = usePermission('marketplace.manage');
@@ -136,65 +129,59 @@ export default function MarketplacePage(): React.ReactNode {
           </article>
         ))}
       </section>
-      <section className="rounded-xl border border-border bg-surface p-4">
-        <ListingForm
-          products={data?.products ?? []}
-          disabled={pending !== null}
-          onSubmit={(draft) =>
-            void run(
-              'publish',
-              async () => {
-                await apiFetch('marketplace/listings', { method: 'POST', body: JSON.stringify(draft) });
-              },
-              'Anúncio enviado.',
-            )
-          }
-        />
-      </section>
+      <ListingWizard
+        products={data?.products ?? []}
+        disabled={pending !== null}
+        onSubmit={(draft) =>
+          void run(
+            'publish',
+            async () => {
+              await apiFetch('marketplace/listings', { method: 'POST', body: JSON.stringify(draft) });
+            },
+            'Anúncio enviado.',
+          )
+        }
+      />
       <section className="space-y-3">
-        {(data?.products.length ?? 0) === 0 ? (
+        <h2 className="text-base font-semibold">Anúncios</h2>
+        {(data?.products ?? []).every((product) => product.listings.length === 0) ? (
           <p className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-muted">
-            Nenhum produto com controle de estoque. Cadastre em <Link className="text-primary" href="/produtos">Produtos</Link>.
+            Nenhum anúncio ainda. Busque um produto do estoque nas etapas acima.
           </p>
         ) : null}
-        {data?.products.map((product) => (
-          <ProductCard
-            key={`${product.id}:${product.price}:${product.name}:${product.grossWeight ?? ''}`}
-            product={product}
-            disabled={pending !== null}
-            onSave={(body) =>
-              run(`save:${product.id}`, async () => {
-                await apiFetch(`products/${product.id}`, { method: 'PATCH', body: JSON.stringify(body) });
-              }, 'Cadastro salvo. O texto e o preço de cada anúncio continuam no próprio anúncio.')
-            }
-            onUpdate={(listing, draft) =>
-              run(`update:${listing.id}`, async () => {
-                const body = listingBody(draft);
-                await apiFetch(`marketplace/listings/${listing.id}`, { method: 'PUT', body: JSON.stringify(body) });
-              }, 'Anúncio atualizado.')
-            }
-            onListing={(listingId, action) =>
-              run(`${action}:${listingId}`, async () => {
-                await apiFetch(`marketplace/listings/${listingId}/${action}`, { method: 'POST' });
-              }, action === 'pause' ? 'Anúncio pausado.' : action === 'activate' ? 'Anúncio ativado.' : 'Anúncio atualizado.')
-            }
-          />
-        ))}
+        {(data?.products ?? [])
+          .filter((product) => product.listings.length > 0)
+          .map((product) => (
+            <AnnouncementCard
+              key={product.id}
+              product={product}
+              disabled={pending !== null}
+              onUpdate={(listing, draft) =>
+                run(`update:${listing.id}`, async () => {
+                  const body = listingBody(draft);
+                  await apiFetch(`marketplace/listings/${listing.id}`, { method: 'PUT', body: JSON.stringify(body) });
+                }, 'Anúncio atualizado.')
+              }
+              onListing={(listingId, action) =>
+                run(`${action}:${listingId}`, async () => {
+                  await apiFetch(`marketplace/listings/${listingId}/${action}`, { method: 'POST' });
+                }, action === 'pause' ? 'Anúncio pausado.' : action === 'activate' ? 'Anúncio ativado.' : 'Anúncio atualizado.')
+              }
+            />
+          ))}
       </section>
     </div>
   );
 }
 
-function ProductCard({
+function AnnouncementCard({
   product,
   disabled,
-  onSave,
   onListing,
   onUpdate,
 }: {
   product: MarketplaceProductView;
   disabled: boolean;
-  onSave: (body: { name: string; description: string | null; price: number; grossWeight: number | null }) => void;
   onListing: (listingId: string, action: 'sync' | 'pause' | 'activate') => void;
   onUpdate: (listing: MarketplaceListingView, draft: ListingDraft) => void;
 }): React.ReactNode {
@@ -209,10 +196,7 @@ function ProductCard({
           </p>
         </div>
       </div>
-      {product.listings.length === 0 ? (
-        <p className="text-sm text-muted">Ainda sem anúncio.</p>
-      ) : (
-        <ul className="space-y-2">
+      <ul className="space-y-2">
           {product.listings.map((listing) => (
             <li key={listing.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-subtle px-3 py-2 text-sm">
               <div>
@@ -243,8 +227,7 @@ function ProductCard({
               </div>
             </li>
           ))}
-        </ul>
-      )}
+      </ul>
       {product.listings
         .filter((listing) => listing.id === editingId)
         .map((listing) => (
@@ -257,43 +240,6 @@ function ProductCard({
             onSubmit={(draft) => onUpdate(listing, draft)}
           />
         ))}
-      <form
-        className="grid gap-3 sm:grid-cols-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          const price = decimalInput(String(form.get('price') ?? ''));
-          const weightText = String(form.get('grossWeight') ?? '').trim();
-          const grossWeight = weightText ? decimalInput(weightText) : null;
-          if (price === null || (weightText && grossWeight === null)) return;
-          onSave({
-            name: String(form.get('name') ?? ''),
-            description: String(form.get('description') ?? ''),
-            price,
-            grossWeight,
-          });
-        }}
-      >
-        <Field id={`name-${product.id}`} label="Nome" required>
-          <Input id={`name-${product.id}`} name="name" required minLength={2} maxLength={160} defaultValue={product.name} />
-        </Field>
-        <Field id={`price-${product.id}`} label="Preço" required>
-          <Input id={`price-${product.id}`} name="price" required inputMode="decimal" defaultValue={product.price} />
-        </Field>
-        <Field id={`weight-${product.id}`} label="Peso bruto (kg)">
-          <Input id={`weight-${product.id}`} name="grossWeight" inputMode="decimal" defaultValue={product.grossWeight ?? ''} />
-        </Field>
-        <div className="sm:col-span-2">
-          <Field id={`description-${product.id}`} label="Descrição">
-            <Textarea id={`description-${product.id}`} name="description" defaultValue={product.description ?? ''} />
-          </Field>
-        </div>
-        <div className="flex sm:col-span-2 sm:justify-end">
-          <Button type="submit" variant="secondary" disabled={disabled}>
-            Salvar no cadastro
-          </Button>
-        </div>
-      </form>
     </article>
   );
 }

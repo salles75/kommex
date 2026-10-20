@@ -41,6 +41,8 @@ describe('Kommex API integration', () => {
     process.env.NODE_ENV = 'test';
     process.env.APP_JWT_SECRET =
       'integration-test-secret-at-least-64-bytes-for-hs256-signing-key-material';
+    process.env.APP_SECRETS_KEY =
+      'integration-test-data-key-at-least-64-bytes-for-marketplace-secret-sealing';
     process.env.APP_JWT_ISSUER = 'kommex-test';
     resetEnvironmentForTests();
     app = await createApplication();

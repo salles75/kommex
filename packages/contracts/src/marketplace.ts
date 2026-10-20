@@ -41,6 +41,33 @@ const httpsUrlSchema = z
   .max(2000)
   .refine((value) => value.startsWith('https://'), 'A imagem precisa ser um endereço https.');
 
+const listingImageSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((value) => {
+    if (/^media:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return true;
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Adicione a foto pelo arquivo ou informe um link https.');
+
+export const uploadListingImageRequestSchema = z
+  .object({
+    content: z.string().trim().min(32).max(2_700_000),
+  })
+  .strict();
+export type UploadListingImageRequest = z.infer<typeof uploadListingImageRequestSchema>;
+
+export const checkListingImageRequestSchema = z
+  .object({
+    url: httpsUrlSchema,
+  })
+  .strict();
+export type CheckListingImageRequest = z.infer<typeof checkListingImageRequestSchema>;
+
 export const marketplaceRedirectSchema = z
   .string()
   .trim()
@@ -74,7 +101,7 @@ const listingFields = {
   condition: listingConditionSchema,
   brand: optionalText(120),
   gtin: optionalText(20),
-  imageUrls: z.array(httpsUrlSchema).min(1).max(9),
+  imageUrls: z.array(listingImageSchema).min(1).max(9),
   weightKg: z.number().finite().positive().max(999).optional(),
   packageLengthCm: z.number().finite().positive().max(999).optional(),
   packageWidthCm: z.number().finite().positive().max(999).optional(),

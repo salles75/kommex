@@ -36,7 +36,7 @@ seguro do sistema operacional. Nenhum cliente recebe credenciais do banco.
 ### `apps/api`
 
 Responsável por autenticação, autorização, tenancy, transações e auditoria.
-Módulos iniciais:
+Módulos no processo:
 
 - `identity` e `tenants`
 - `customers`
@@ -45,12 +45,17 @@ Módulos iniciais:
 - `inventory`
 - `sales` (`SalesService` é o dono do pedido)
 - `pricing`
+- `credit` (`CreditService` decide limite na confirmação)
 - `returns`
-- `dashboard`
-- `audit`
+- `wms` (separação, conferência e expedição)
+- `cash` (caixa e pagamento)
+- `finance` (títulos)
+- `fiscal` (snapshot e sandbox de homologação; sem emissão legal)
+- `marketplace` (Mercado Livre, Shopee e outbox de estoque)
+- `printing`, `reports`, `dashboard` e `audit`
 
-`CreditService` e `FiscalService` ainda não existem; nascem como módulos Nest
-quando a etapa correspondente do [plano](docs/PLANO.md) for executada.
+Emissão fiscal própria e portal B2B continuam fora. O estado por fase está no
+[roadmap](docs/ROADMAP.md).
 
 Os módulos vivem no mesmo processo, mas não acessam tabelas internas uns dos
 outros de forma arbitrária. Integrações ocorrem por serviços públicos do módulo

@@ -47,7 +47,10 @@ import {
   type MercadoLivreApp,
   type RemoteListing,
 } from './mercado-livre';
-import { openSecret, sealSecret } from './marketplace-secret';
+import { mediaId } from './marketplace-image';
+import { MarketplaceMedia } from './marketplace-media';
+import { MarketplaceCredentials } from './marketplace.credentials';
+import { sealSecret } from './marketplace-secret';
 import {
   marketplaceDescription,
   marketplacePrice,
@@ -94,6 +97,8 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
+    private readonly credentials: MarketplaceCredentials,
+    private readonly media: MarketplaceMedia,
   ) {}
 
   onModuleInit(): void {
@@ -303,7 +308,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     try {
       const fresh = await this.freshAccount(account);
       const fields = await shopeeCategoryFields(
-        await this.shopeeApp(organizationId),
+        await this.credentials.shopeeApp(organizationId),
         fresh.accessToken,
         fresh.externalSellerId,
         shopeeCategoryId(categoryId),
@@ -336,7 +341,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     if (!account?.accessToken) return [];
     try {
       const fresh = await this.freshAccount(account);
-      return await listShopeeLogistics(await this.shopeeApp(organizationId), fresh.accessToken, fresh.externalSellerId);
+      return await listShopeeLogistics(await this.credentials.shopeeApp(organizationId), fresh.accessToken, fresh.externalSellerId);
     } catch {
       return [];
     }
@@ -354,9 +359,9 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       .setExpirationTime('15m')
       .sign(this.key);
     if (channel === 'MERCADO_LIVRE') {
-      return { url: mercadoLivreAuthUrl(state, await this.mercadoLivreApp(principal.organizationId)) };
+      return { url: mercadoLivreAuthUrl(state, await this.credentials.mercadoLivreApp(principal.organizationId)) };
     }
-    return { url: shopeeAuthUrl(state, await this.shopeeApp(principal.organizationId)) };
+    return { url: shopeeAuthUrl(state, await this.credentials.shopeeApp(principal.organizationId)) };
   }
 
   async connect(principal: AuthenticatedUser, input: ConnectMarketplaceRequest): Promise<MarketplaceOverview> {
@@ -383,9 +388,9 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     }
     const seller =
       state.channel === 'MERCADO_LIVRE'
-        ? await exchangeMercadoLivreCode(input.code, await this.mercadoLivreApp(principal.organizationId))
+        ? await exchangeMercadoLivreCode(input.code, await this.credentials.mercadoLivreApp(principal.organizationId))
         : await exchangeShopeeCode(
-            await this.shopeeApp(principal.organizationId),
+            await this.credentials.shopeeApp(principal.organizationId),
             input.code,
             this.requireShop(input.shopId),
           );
@@ -550,7 +555,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       await updateMercadoLivreStatus(account.accessToken, loaded.listing.externalId, paused);
     } else {
       await unlistShopeeItem(
-        await this.shopeeApp(account.organizationId),
+        await this.credentials.shopeeApp(account.organizationId),
         account.accessToken,
         account.externalSellerId,
         loaded.listing.externalId,
@@ -727,7 +732,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     if (account.channel === 'MERCADO_LIVRE') {
       const externalId = await createMercadoLivreItem(
         account.accessToken,
-        this.remoteListing(announcement, units, units === 0),
+        await this.remoteListing(account.organizationId, announcement, units, units === 0),
       );
       try {
         await writeMercadoLivreDescription(account.accessToken, externalId, announcement.description);
@@ -737,12 +742,12 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
         return { externalId, lastError: message };
       }
     }
-    const app = await this.shopeeApp(account.organizationId);
+    const app = await this.credentials.shopeeApp(account.organizationId);
     const externalId = await createShopeeItem(
       app,
       account.accessToken,
       account.externalSellerId,
-      this.shopeeInput(announcement, units),
+      await this.shopeeInput(account.organizationId, announcement, units),
     );
     if (units > 0) return { externalId, lastError: null };
     try {
@@ -765,13 +770,13 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       await updateMercadoLivreItem(
         account.accessToken,
         listing.externalId,
-        this.remoteListing(announcement, units, paused),
+        await this.remoteListing(account.organizationId, announcement, units, paused),
       );
       await writeMercadoLivreDescription(account.accessToken, listing.externalId, announcement.description);
       return;
     }
-    const app = await this.shopeeApp(account.organizationId);
-    const input = this.shopeeInput(announcement, units);
+    const app = await this.credentials.shopeeApp(account.organizationId);
+    const input = await this.shopeeInput(account.organizationId, announcement, units);
     await updateShopeeItem(app, account.accessToken, account.externalSellerId, listing.externalId, input);
     await updateShopeePrice(app, account.accessToken, account.externalSellerId, listing.externalId, announcement.price);
     await updateShopeeStock(app, account.accessToken, account.externalSellerId, listing.externalId, units);
@@ -784,7 +789,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     await updateShopeeStock(
-      await this.shopeeApp(account.organizationId),
+      await this.credentials.shopeeApp(account.organizationId),
       account.accessToken,
       account.externalSellerId,
       listing.externalId,
@@ -866,9 +871,9 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     if (account.expiresAt.getTime() > Date.now() + 60_000) return account;
     const next =
       account.channel === 'MERCADO_LIVRE'
-        ? await refreshMercadoLivreToken(account.refreshToken, await this.mercadoLivreApp(account.organizationId))
+        ? await refreshMercadoLivreToken(account.refreshToken, await this.credentials.mercadoLivreApp(account.organizationId))
         : await refreshShopeeToken(
-            await this.shopeeApp(account.organizationId),
+            await this.credentials.shopeeApp(account.organizationId),
             account.refreshToken,
             account.externalSellerId,
           );
@@ -1092,13 +1097,29 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private remoteListing(announcement: Announcement, units: number, paused: boolean): RemoteListing {
+  private async channelImages(organizationId: string, urls: string[]): Promise<Array<string | Uint8Array>> {
+    const images: Array<string | Uint8Array> = [];
+    for (const url of urls) {
+      const id = mediaId(url);
+      images.push(id ? await this.media.bytes(organizationId, id) : url);
+    }
+    return images;
+  }
+
+  private async remoteListing(
+    organizationId: string,
+    announcement: Announcement,
+    units: number,
+    paused: boolean,
+  ): Promise<RemoteListing> {
+    const images = await this.channelImages(organizationId, announcement.imageUrls);
     return {
       title: announcement.title,
       description: announcement.description,
       price: announcement.price,
       categoryId: announcement.categoryId,
       imageUrls: announcement.imageUrls,
+      images: images.map((image) => (typeof image === 'string' ? { source: image } : { bytes: image })),
       units,
       paused,
       condition: announcement.condition,
@@ -1112,7 +1133,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private shopeeInput(announcement: Announcement, units: number): ShopeeItemInput {
+  private async shopeeInput(organizationId: string, announcement: Announcement, units: number): Promise<ShopeeItemInput> {
     const length = announcement.packageLength == null ? null : Number(announcement.packageLength);
     const width = announcement.packageWidth == null ? null : Number(announcement.packageWidth);
     const height = announcement.packageHeight == null ? null : Number(announcement.packageHeight);
@@ -1124,74 +1145,12 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       price: announcement.price,
       units,
       weightKg: announcement.weightKg ?? shopeeWeightKg(null),
-      imageUrls: announcement.imageUrls,
+      imageUrls: await this.channelImages(organizationId, announcement.imageUrls),
       packageCm: length != null && width != null && height != null ? { length, width, height } : null,
       brand: announcement.brand,
       logisticId: announcement.logisticId,
       attributes: announcement.attributes,
     };
-  }
-
-  private async appRow(organizationId: string, channel: MarketplaceChannel) {
-    const [row] = await this.database.db
-      .select()
-      .from(marketplaceApps)
-      .where(and(eq(marketplaceApps.organizationId, organizationId), eq(marketplaceApps.channel, channel)))
-      .limit(1);
-    return row ?? null;
-  }
-
-  private async mercadoLivreApp(organizationId: string): Promise<MercadoLivreApp> {
-    const row = await this.appRow(organizationId, 'MERCADO_LIVRE');
-    if (row) {
-      return {
-        clientId: row.clientId,
-        clientSecret: this.readSecret(row.clientSecret),
-        redirectUri: row.redirectUri,
-      };
-    }
-    const fallback = mercadoLivreAppFromEnvironment();
-    if (!fallback) {
-      throw domainProblem(
-        'MARKETPLACE_NOT_CONFIGURED',
-        'Cadastre o aplicativo do Mercado Livre em APIs.',
-        HttpStatus.CONFLICT,
-      );
-    }
-    return fallback;
-  }
-
-  private async shopeeApp(organizationId: string): Promise<ShopeeApp> {
-    const row = await this.appRow(organizationId, 'SHOPEE');
-    if (row) {
-      return {
-        partnerId: row.clientId,
-        partnerKey: this.readSecret(row.clientSecret),
-        redirectUri: row.redirectUri,
-        host: (row.apiHost ?? 'https://partner.shopeemobile.com').replace(/\/$/, ''),
-      };
-    }
-    const fallback = shopeeAppFromEnvironment();
-    if (!fallback) {
-      throw domainProblem(
-        'MARKETPLACE_NOT_CONFIGURED',
-        'Cadastre o aplicativo da Shopee em APIs.',
-        HttpStatus.CONFLICT,
-      );
-    }
-    return fallback;
-  }
-
-  private readSecret(sealed: string): string {
-    try {
-      return openSecret(sealed);
-    } catch {
-      throw domainProblem(
-        'MARKETPLACE_NOT_CONFIGURED',
-        'A chave do aplicativo não pôde ser lida. Cadastre o aplicativo novamente em APIs.',
-        HttpStatus.CONFLICT,
-      );
-    }
   }
 }
 

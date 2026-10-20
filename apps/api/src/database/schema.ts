@@ -1,6 +1,7 @@
 import {
   boolean,
   check,
+  customType,
   date,
   foreignKey,
   index,
@@ -528,6 +529,18 @@ export const warehouses = pgTable(
       .references(() => organizations.id),
     branchId: uuid('branch_id').notNull(),
     name: varchar('name', { length: 160 }).notNull(),
+    code: varchar('code', { length: 40 }),
+    description: varchar('description', { length: 500 }),
+    zipCode: varchar('zip_code', { length: 8 }),
+    street: varchar('street', { length: 160 }),
+    number: varchar('number', { length: 20 }),
+    complement: varchar('complement', { length: 80 }),
+    district: varchar('district', { length: 80 }),
+    city: varchar('city', { length: 80 }),
+    state: varchar('state', { length: 2 }),
+    contactName: varchar('contact_name', { length: 120 }),
+    phone: varchar('phone', { length: 20 }),
+    notes: text('notes'),
     active: boolean('active').notNull().default(true),
     ...timestamps,
   },
@@ -1703,6 +1716,29 @@ export const marketplaceApps = pgTable(
   ],
 );
 
+const jpegBytes = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'bytea';
+  },
+});
+
+export const marketplaceMedia = pgTable(
+  'marketplace_media',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    byteSize: integer('byte_size').notNull(),
+    bytes: jpegBytes('bytes').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('marketplace_media_org_id_uq').on(table.organizationId, table.id),
+    check('marketplace_media_size_ck', sql`${table.byteSize} between 32 and 2000000`),
+  ],
+);
+
 export const marketplaceListings = pgTable(
   'marketplace_listings',
   {
@@ -1761,7 +1797,10 @@ export const marketplaceListings = pgTable(
       foreignColumns: [products.organizationId, products.id],
     }),
     check('marketplace_listings_status_ck', sql`${table.status} in ('ACTIVE', 'PAUSED')`),
-    check('marketplace_listings_image_ck', sql`${table.imageUrl} ~ '^https://'`),
+    check(
+      'marketplace_listings_image_ck',
+      sql`${table.imageUrl} ~ '^https://' or ${table.imageUrl} ~ '^media:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'`,
+    ),
     check('marketplace_listings_condition_ck', sql`${table.condition} in ('NEW', 'USED')`),
     check('marketplace_listings_price_ck', sql`${table.price} >= 0`),
     check(

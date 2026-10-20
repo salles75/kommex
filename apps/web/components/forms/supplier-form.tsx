@@ -6,12 +6,13 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { FormActions, FormAside, FormSection, SectionIndex } from '@/components/forms/form-layout';
+import { DocumentLookup, ZipLookup } from '@/components/forms/registry-lookup';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { omitLockedFields, usePermission } from '@/lib/access';
 import { apiFetch } from '@/lib/api';
-import { maskDocument, maskPhone, maskZipCode, optionalText, unmask } from '@/lib/form-utils';
+import { maskPhone, optionalText, unmask } from '@/lib/form-utils';
 import type { SupplierPayload, SupplierView } from '@/lib/types';
 
 const sections = [
@@ -181,16 +182,10 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
               <Input id="supplier-code" name="code" defaultValue={supplier?.code ?? ''} disabled={fiscalLocked} />
             </Field>
             <Field id="supplier-document" label="CPF ou CNPJ" error={fieldErrors.document} hint="Pode digitar com pontos. O sistema guarda só os números.">
-              <Input
+              <DocumentLookup
                 id="supplier-document"
-                name="document"
+                defaultValue={supplier?.document ?? ''}
                 disabled={fiscalLocked}
-                inputMode="numeric"
-                defaultValue={maskDocument(supplier?.document ?? '')}
-                aria-invalid={Boolean(fieldErrors.document)}
-                onChange={(event) => {
-                  event.currentTarget.value = maskDocument(event.currentTarget.value);
-                }}
               />
             </Field>
           </FormSection>
@@ -243,17 +238,8 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
           </FormSection>
 
           <FormSection id="endereco" title="Endereço" description="Opcional. A nota de compra usa este endereço quando ele existir.">
-            <Field id="supplier-zip" label="CEP">
-              <Input
-                id="supplier-zip"
-                name="zipCode"
-                inputMode="numeric"
-                autoComplete="postal-code"
-                defaultValue={maskZipCode(supplier?.zipCode ?? '')}
-                onChange={(event) => {
-                  event.currentTarget.value = maskZipCode(event.currentTarget.value);
-                }}
-              />
+            <Field id="supplier-zip" label="CEP" hint="Com os 8 dígitos, o endereço é preenchido.">
+              <ZipLookup id="supplier-zip" defaultValue={supplier?.zipCode ?? ''} />
             </Field>
             <Field id="supplier-street" label="Logradouro">
               <Input

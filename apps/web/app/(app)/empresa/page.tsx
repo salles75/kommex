@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 
+import { DocumentLookup, ZipLookup } from '@/components/forms/registry-lookup';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/fields';
@@ -82,8 +83,8 @@ export default function CompanyPage(): React.ReactNode {
       {data ? (
         <>
       <fieldset disabled={companyLocked} className="m-0 grid min-w-0 gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-2">
-        <Field id="company-document" label="CNPJ">
-          <Input id="company-document" name="document" defaultValue={organization?.document ?? ''} />
+        <Field id="company-document" label="CNPJ" hint="Consulte para preencher o endereço.">
+          <DocumentLookup id="company-document" defaultValue={organization?.document ?? ''} disabled={companyLocked} />
         </Field>
         <Field id="company-ie" label="Inscrição estadual">
           <Input id="company-ie" name="stateRegistration" defaultValue={organization?.stateRegistration ?? ''} />
@@ -96,8 +97,8 @@ export default function CompanyPage(): React.ReactNode {
             <option value="LUCRO_REAL">Lucro real</option>
           </Select>
         </Field>
-        <Field id="company-zip" label="CEP">
-          <Input id="company-zip" name="zipCode" defaultValue={organization?.zipCode ?? ''} />
+        <Field id="company-zip" label="CEP" hint="Com os 8 dígitos, o endereço é preenchido.">
+          <ZipLookup id="company-zip" defaultValue={organization?.zipCode ?? ''} disabled={companyLocked} />
         </Field>
         <Field id="company-street" label="Logradouro">
           <Input id="company-street" name="street" defaultValue={organization?.street ?? ''} />

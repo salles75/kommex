@@ -15,12 +15,15 @@ export interface RemoteAttribute {
   value: string;
 }
 
+export type ChannelImage = { source: string } | { bytes: Uint8Array };
+
 export interface RemoteListing {
   title: string;
   description: string;
   price: string;
   categoryId: string;
   imageUrls: string[];
+  images: ChannelImage[];
   units: number;
   paused: boolean;
   condition: 'NEW' | 'USED';
@@ -163,7 +166,43 @@ const WARRANTY_NAMES = {
   FACTORY: 'Garantia de fábrica',
 } as const;
 
-function mercadoLivreBody(input: RemoteListing, includeType: boolean): Record<string, unknown> {
+async function uploadMercadoLivrePicture(token: string, bytes: Uint8Array): Promise<string> {
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }), 'product.jpg');
+  const response = await fetch('https://api.mercadolibre.com/pictures/items/upload', {
+    method: 'POST',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    body: form,
+    signal: marketplaceSignal(),
+  });
+  const payload = await readJson(response);
+  if (!response.ok) {
+    throw domainProblem(
+      'MARKETPLACE_REJECTED',
+      `Mercado Livre recusou a foto: ${remoteMessage(payload, `resposta ${response.status}`)}`.slice(0, 400),
+      response.status,
+    );
+  }
+  if (typeof payload.id !== 'string' || !payload.id) rejected('Mercado Livre', 'a foto não foi aceita');
+  return payload.id;
+}
+
+async function listingPictures(
+  token: string,
+  images: ChannelImage[],
+): Promise<Array<{ source: string } | { id: string }>> {
+  const pictures: Array<{ source: string } | { id: string }> = [];
+  for (const image of images) {
+    pictures.push('source' in image ? { source: image.source } : { id: await uploadMercadoLivrePicture(token, image.bytes) });
+  }
+  return pictures;
+}
+
+function mercadoLivreBody(
+  input: RemoteListing,
+  includeType: boolean,
+  pictures: Array<{ source: string } | { id: string }>,
+): Record<string, unknown> {
   const attributes = [
     ...(input.brand ? [{ id: 'BRAND', value_name: input.brand }] : []),
     ...(input.gtin ? [{ id: 'GTIN', value_name: input.gtin }] : []),
@@ -188,7 +227,7 @@ function mercadoLivreBody(input: RemoteListing, includeType: boolean): Record<st
     buying_mode: 'buy_it_now',
     ...(includeType ? { listing_type_id: input.listingType } : {}),
     condition: input.condition === 'USED' ? 'used' : 'new',
-    pictures: input.imageUrls.map((source) => ({ source })),
+    pictures,
     seller_custom_field: input.sku,
     ...(attributes.length > 0 ? { attributes } : {}),
     ...(saleTerms ? { sale_terms: saleTerms } : {}),
@@ -199,7 +238,7 @@ function mercadoLivreBody(input: RemoteListing, includeType: boolean): Record<st
 export async function createMercadoLivreItem(token: string, input: RemoteListing): Promise<string> {
   const payload = await mlJson(token, '/items', {
     method: 'POST',
-    body: JSON.stringify(mercadoLivreBody(input, true)),
+    body: JSON.stringify(mercadoLivreBody(input, true, await listingPictures(token, input.images))),
   });
   if (typeof payload.id !== 'string' && typeof payload.id !== 'number') {
     rejected('Mercado Livre', 'o anúncio foi aceito sem código');
@@ -208,7 +247,11 @@ export async function createMercadoLivreItem(token: string, input: RemoteListing
 }
 
 export async function updateMercadoLivreItem(token: string, itemId: string, input: RemoteListing): Promise<void> {
-  const { category_id: _category, listing_type_id: _type, ...body } = mercadoLivreBody(input, false);
+  const { category_id: _category, listing_type_id: _type, ...body } = mercadoLivreBody(
+    input,
+    false,
+    await listingPictures(token, input.images),
+  );
   await mlJson(token, `/items/${encodeURIComponent(itemId)}`, {
     method: 'PUT',
     body: JSON.stringify(body),

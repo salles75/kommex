@@ -1,0 +1,163 @@
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
+import {
+  CheckListingImageRequest,
+  ConnectMarketplaceRequest,
+  MarketplaceAttributeQuery,
+  PublishListingRequest,
+  SaveMarketplaceAppRequest,
+  StartMarketplaceConnectRequest,
+  UpdateListingRequest,
+  UploadListingImageRequest,
+  checkListingImageRequestSchema,
+  connectMarketplaceRequestSchema,
+  marketplaceAttributeQuerySchema,
+  publishListingRequestSchema,
+  saveMarketplaceAppRequestSchema,
+  startMarketplaceConnectRequestSchema,
+  updateListingRequestSchema,
+  uploadListingImageRequestSchema,
+} from '@kommex/contracts';
+
+import { ZodValidationPipe } from '../common/http';
+import { assertPermission, AuthenticatedUser } from '../identity/identity.module';
+import { CurrentTenant } from '../tenants/tenants.module';
+import { MarketplaceMedia } from './marketplace-media';
+import { MarketplaceService } from './marketplace.service';
+
+@Controller('marketplace')
+export class MarketplaceController {
+  constructor(
+    private readonly marketplace: MarketplaceService,
+    private readonly media: MarketplaceMedia,
+  ) {}
+
+  @Post('media')
+  upload(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(uploadListingImageRequestSchema)) input: UploadListingImageRequest,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.media.save(principal.organizationId, input.content);
+  }
+
+  @Post('media/link')
+  checkLink(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(checkListingImageRequestSchema)) input: CheckListingImageRequest,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.media.checkLink(input.url);
+  }
+
+  @Get('media/:id')
+  @Header('Cache-Control', 'private, max-age=86400')
+  async read(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StreamableFile> {
+    assertPermission(principal, 'marketplace.manage');
+    const bytes = await this.media.bytes(principal.organizationId, id);
+    return new StreamableFile(bytes, { type: 'image/jpeg' });
+  }
+
+  @Get('apps')
+  apps(@CurrentTenant() principal: AuthenticatedUser) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.apps(principal.organizationId);
+  }
+
+  @Put('apps')
+  saveApp(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(saveMarketplaceAppRequestSchema)) input: SaveMarketplaceAppRequest,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.saveApp(principal, input);
+  }
+
+  @Get('attributes')
+  attributes(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Query(new ZodValidationPipe(marketplaceAttributeQuerySchema)) query: MarketplaceAttributeQuery,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.attributes(principal.organizationId, query.channel, query.categoryId);
+  }
+
+  @Get('logistics')
+  logistics(@CurrentTenant() principal: AuthenticatedUser) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.logistics(principal.organizationId);
+  }
+
+  @Get()
+  overview(@CurrentTenant() principal: AuthenticatedUser) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.overview(principal.organizationId);
+  }
+
+  @Post('connect/start')
+  start(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(startMarketplaceConnectRequestSchema))
+    input: StartMarketplaceConnectRequest,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.start(principal, input.channel);
+  }
+
+  @Post('connect')
+  connect(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(connectMarketplaceRequestSchema)) input: ConnectMarketplaceRequest,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.connect(principal, input);
+  }
+
+  @Post('accounts/:id/disconnect')
+  disconnect(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.disconnect(principal, id);
+  }
+
+  @Post('listings')
+  publish(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(publishListingRequestSchema)) input: PublishListingRequest,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.publish(principal, input);
+  }
+
+  @Put('listings/:id')
+  update(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateListingRequestSchema)) input: UpdateListingRequest,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.update(principal, id, input);
+  }
+
+  @Post('listings/:id/sync')
+  sync(@CurrentTenant() principal: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.sync(principal, id);
+  }
+
+  @Post('listings/:id/pause')
+  pause(@CurrentTenant() principal: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.pause(principal, id);
+  }
+
+  @Post('listings/:id/activate')
+  activate(@CurrentTenant() principal: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.marketplace.activate(principal, id);
+  }
+}

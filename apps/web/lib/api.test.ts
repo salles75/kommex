@@ -19,22 +19,25 @@ describe('API adapters', () => {
     expect(collectionFrom({ data: { items: [{ id: '1' }] } })).toEqual([{ id: '1' }]);
   });
 
-  it('normalizes documented and localized customer fields', () => {
+  it('reads a customer from the shared contract and rejects an alias payload', () => {
     expect(
       normalizeCustomers({
         data: [
           {
-            id: 'customer-1',
-            nome: 'Empresa Exemplo',
-            cpfCnpj: '00000000000100',
-            telefone: '11999999999',
-            endereco: { cidade: 'São Paulo', uf: 'SP' },
+            id: '11111111-1111-4111-8111-111111111111',
+            name: 'Empresa Exemplo',
+            document: '00000000000100',
+            phone: '11999999999',
+            city: 'São Paulo',
+            state: 'SP',
+            status: 'ACTIVE',
+            createdAt: '2026-10-20T12:00:00.000Z',
           },
         ],
       }),
     ).toEqual([
       expect.objectContaining({
-        id: 'customer-1',
+        id: '11111111-1111-4111-8111-111111111111',
         name: 'Empresa Exemplo',
         document: '00000000000100',
         email: null,
@@ -44,6 +47,11 @@ describe('API adapters', () => {
         status: 'ACTIVE',
       }),
     ]);
+    expect(() =>
+      normalizeCustomers({
+        data: [{ id: 'customer-1', nome: 'Empresa Exemplo' }],
+      }),
+    ).toThrow(ApiError);
   });
 
   it('does not invent a missing stock quantity', () => {
@@ -77,6 +85,18 @@ describe('API adapters', () => {
         branchId: 'branch-1',
         branchName: 'Matriz',
         name: 'Depósito principal',
+        code: null,
+        description: null,
+        zipCode: null,
+        street: null,
+        number: null,
+        complement: null,
+        district: null,
+        city: null,
+        state: null,
+        contactName: null,
+        phone: null,
+        notes: null,
         active: true,
       },
     ]);
@@ -86,7 +106,7 @@ describe('API adapters', () => {
     expect(
       normalizeProducts([
         {
-          id: 'product-1',
+          id: '22222222-2222-4222-8222-222222222222',
           sku: 'SKU-1',
           code: 'SKU-1',
           name: 'Produto',
@@ -96,6 +116,8 @@ describe('API adapters', () => {
           minimumStockMode: 'MANUAL',
           status: 'ACTIVE',
           active: true,
+          createdAt: '2026-10-20T12:00:00.000Z',
+          updatedAt: '2026-10-20T12:00:00.000Z',
         },
       ])[0],
     ).toEqual(
@@ -113,70 +135,82 @@ describe('API adapters', () => {
     expect(() => collectionFrom({ unexpected: [] })).toThrow(ApiError);
   });
 
-  it('normalizes suppliers from direct and nested address fields', () => {
-    expect(
-      normalizeSuppliers({
-        data: {
-          items: [
-            {
-              id: 'supplier-1',
-              kind: 'COMPANY',
-              name: 'Fornecedor',
-              taxPayerType: 'CONTRIBUTOR',
-              address: { city: 'Recife', state: 'PE' },
-              status: 'ACTIVE',
-            },
-          ],
-        },
-      })[0],
-    ).toEqual(
+  it('reads a supplier from the shared contract', () => {
+    const supplier = {
+      id: '33333333-3333-4333-8333-333333333333',
+      code: 'F-1',
+      kind: 'COMPANY',
+      name: 'Fornecedor',
+      tradeName: null,
+      document: null,
+      stateRegistration: null,
+      municipalRegistration: null,
+      taxPayerType: 'CONTRIBUTOR',
+      contactName: null,
+      email: null,
+      phone: null,
+      mobile: null,
+      zipCode: null,
+      street: null,
+      number: null,
+      complement: null,
+      district: null,
+      city: 'Recife',
+      state: 'PE',
+      country: 'Brasil',
+      notes: null,
+      status: 'ACTIVE',
+      createdAt: '2026-10-20T12:00:00.000Z',
+      updatedAt: '2026-10-20T12:00:00.000Z',
+    };
+    expect(normalizeSuppliers({ data: { items: [supplier] } })[0]).toEqual(
       expect.objectContaining({
-        id: 'supplier-1',
+        id: supplier.id,
         name: 'Fornecedor',
         city: 'Recife',
         state: 'PE',
         taxPayerType: 'CONTRIBUTOR',
       }),
     );
-
-    expect(
-      normalizeSupplier({
-        data: {
-          supplier: {
-            id: 'supplier-2',
-            name: 'Pessoa Fornecedora',
-            kind: 'PERSON',
-            taxPayerType: 'NON_CONTRIBUTOR',
-          },
-        },
-      }).kind,
-    ).toBe('PERSON');
+    expect(normalizeSupplier({ data: { supplier: { ...supplier, kind: 'PERSON' } } }).kind).toBe(
+      'PERSON',
+    );
   });
 
-  it('normalizes purchase orders and item totals from envelopes', () => {
-    const payload = {
-      data: {
-        items: [
-          {
-            id: 'purchase-1',
-            number: 'PC-1',
-            supplier: { id: 'supplier-1', name: 'Fornecedor' },
-            warehouse: { id: 'warehouse-1', name: 'Principal' },
-            status: 'APPROVED',
-            items: [
-              {
-                productId: 'product-1',
-                productName: 'Produto',
-                productSku: 'SKU-1',
-                quantity: 2,
-                unitCost: 5.5,
-              },
-            ],
-          },
-        ],
-      },
+  it('reads a purchase order from the shared contract', () => {
+    const order = {
+      id: '44444444-4444-4444-8444-444444444444',
+      number: 'PC-1',
+      supplierId: '33333333-3333-4333-8333-333333333333',
+      supplierName: 'Fornecedor',
+      warehouseId: '55555555-5555-4555-8555-555555555555',
+      warehouseName: 'Principal',
+      status: 'APPROVED',
+      total: 11,
+      notes: null,
+      createdBy: '66666666-6666-4666-8666-666666666666',
+      approvedBy: null,
+      approvedAt: null,
+      receivedBy: null,
+      receivedAt: null,
+      canceledBy: null,
+      canceledAt: null,
+      createdAt: '2026-10-20T12:00:00.000Z',
+      updatedAt: '2026-10-20T12:00:00.000Z',
+      items: [
+        {
+          id: '77777777-7777-4777-8777-777777777777',
+          productId: '22222222-2222-4222-8222-222222222222',
+          productName: 'Produto',
+          sku: 'SKU-1',
+          quantity: 2,
+          unitCost: 5.5,
+          lineTotal: 11,
+          createdAt: '2026-10-20T12:00:00.000Z',
+        },
+      ],
     };
-    expect(normalizePurchaseOrders(payload)[0]).toEqual(
+    expect(normalizePurchaseOrders({ data: { items: [order] } })[0]).toEqual(
       expect.objectContaining({
         supplierName: 'Fornecedor',
         warehouseName: 'Principal',
@@ -184,9 +218,7 @@ describe('API adapters', () => {
         total: 11,
       }),
     );
-    expect(
-      normalizePurchaseOrder({ data: { purchaseOrder: payload.data.items[0] } }).items[0],
-    ).toEqual(
+    expect(normalizePurchaseOrder({ data: { purchaseOrder: order } }).items[0]).toEqual(
       expect.objectContaining({
         productName: 'Produto',
         productSku: 'SKU-1',

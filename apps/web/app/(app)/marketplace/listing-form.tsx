@@ -12,8 +12,11 @@ import type {
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Field, FieldHelp, Input, Select, Textarea } from '@/components/ui/fields';
+import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { apiFetch } from '@/lib/api';
+import { isListingImage } from '@/lib/listing-photo';
+
+import { ListingPhotos } from './listing-photos';
 
 const CHANNELS: Record<MarketplaceChannel, string> = {
   MERCADO_LIVRE: 'Mercado Livre',
@@ -84,7 +87,7 @@ export function ListingForm({
   const [brand, setBrand] = useState(textValue(listing?.brand ?? selected?.brand));
   const [gtin, setGtin] = useState(textValue(listing?.gtin ?? selected?.barcode));
   const [categoryId, setCategoryId] = useState(listing?.categoryId ?? '');
-  const [images, setImages] = useState<string[]>(listing?.imageUrls.length ? listing.imageUrls : ['']);
+  const [images, setImages] = useState<string[]>(listing?.imageUrls ?? []);
   const [weightKg, setWeightKg] = useState(textValue(listing?.weightKg ?? selected?.grossWeight));
   const [lengthCm, setLengthCm] = useState(textValue(listing?.packageLengthCm ?? selected?.dimensionsLength));
   const [widthCm, setWidthCm] = useState(textValue(listing?.packageWidthCm ?? selected?.dimensionsWidth));
@@ -182,8 +185,8 @@ export function ListingForm({
       setFormError('Informe o preço do anúncio, maior que zero.');
       return;
     }
-    if (imageUrls.length === 0 || imageUrls.some((image) => !image.startsWith('https://'))) {
-      setFormError('Cada imagem precisa ser um endereço https. A primeira é a capa.');
+    if (imageUrls.length === 0 || imageUrls.some((image) => !isListingImage(image))) {
+      setFormError('Adicione pelo menos uma foto. A primeira é a capa.');
       return;
     }
     if (channel === 'SHOPEE') {
@@ -347,41 +350,7 @@ export function ListingForm({
       >
         <Input id={fieldId('gtin')} value={gtin} maxLength={20} onChange={(event) => setGtin(event.target.value)} />
       </Field>
-      <div className="space-y-2 sm:col-span-2">
-        <p className="flex items-center gap-1.5 text-sm font-medium">
-          Imagens https
-          <FieldHelp label="Imagens https">
-            Até 9 endereços públicos. A primeira imagem é a capa. O link precisa começar com https://. Foto errada ou bloqueada faz o marketplace recusar o anúncio.
-          </FieldHelp>
-        </p>
-        <p className="text-xs text-muted">Até 9. A primeira é a capa. Use o endereço público da imagem, começando com https://.</p>
-        {images.map((image, index) => (
-          <div key={index} className="flex gap-2">
-            <Input
-              aria-label={index === 0 ? 'Imagem de capa' : `Imagem ${index + 1}`}
-              value={image}
-              placeholder="https://"
-              onChange={(event) =>
-                setImages((current) => current.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)))
-              }
-            />
-            {images.length > 1 ? (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setImages((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-              >
-                Remover
-              </Button>
-            ) : null}
-          </div>
-        ))}
-        {images.length < 9 ? (
-          <Button type="button" variant="secondary" onClick={() => setImages((current) => [...current, ''])}>
-            Adicionar imagem
-          </Button>
-        ) : null}
-      </div>
+      <ListingPhotos images={images} onChange={setImages} />
       {channel === 'MERCADO_LIVRE' ? (
         <>
           <Field
@@ -389,7 +358,7 @@ export function ListingForm({
             label="Categoria do Mercado Livre"
             required
             hint="Código da categoria, por exemplo MLB1055."
-            info="O código, como MLB1055, define os atributos obrigatórios e também se o tipo Grátis existe. A tarifa da categoria é a do Mercado Livre."
+            info="Categoria é o departamento do anúncio no Mercado Livre, como televisão ou alimento. O código começa com MLB e uns números, por exemplo MLB1055. Esse código define quais informações extras o anúncio pede e qual taxa o Mercado Livre cobra nessa seção. O Kommex não calcula essa taxa. Você copia o código na página da categoria, dentro do Mercado Livre."
           >
             <Input id="ml-category" value={categoryId} maxLength={40} required onChange={(event) => setCategoryId(event.target.value)} />
           </Field>
@@ -456,7 +425,7 @@ export function ListingForm({
             label="Categoria da Shopee"
             required
             hint="Número da categoria na Shopee."
-            info="Número da categoria na Shopee. Ele define os atributos obrigatórios. Sem a loja conectada, a lista de atributos não carrega."
+            info="Categoria é o departamento do anúncio na Shopee. Lá ela é só um número, sem letras. Esse número define quais informações extras a Shopee pede. Sem a loja conectada, o botão de carregar os campos da categoria não traz essa lista."
           >
             <Input id="shopee-category" value={categoryId} inputMode="numeric" required onChange={(event) => setCategoryId(event.target.value)} />
           </Field>

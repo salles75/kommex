@@ -77,11 +77,42 @@ export const stockBalanceSchema = z.object({
 });
 export type StockBalance = z.infer<typeof stockBalanceSchema>;
 
+const warehouseProfileFields = {
+  code: optionalNullableString(z.string().trim().min(1).max(40)),
+  description: optionalNullableString(z.string().trim().min(1).max(500)),
+  zipCode: optionalNullableString(z.string().trim().regex(/^\d{8}$/, 'ZIP code must contain 8 digits')),
+  street: optionalNullableString(z.string().trim().min(1).max(160)),
+  number: optionalNullableString(z.string().trim().min(1).max(20)),
+  complement: optionalNullableString(z.string().trim().min(1).max(80)),
+  district: optionalNullableString(z.string().trim().min(1).max(80)),
+  city: optionalNullableString(z.string().trim().min(1).max(80)),
+  state: optionalNullableString(z.string().trim().regex(/^[A-Za-z]{2}$/)),
+  contactName: optionalNullableString(z.string().trim().min(1).max(120)),
+  phone: optionalNullableString(z.string().trim().min(8).max(20)),
+  notes: optionalNullableString(z.string().trim().min(1).max(2000)),
+};
+
+const warehouseProfileResponse = {
+  code: z.string().nullable(),
+  description: z.string().nullable(),
+  zipCode: z.string().nullable(),
+  street: z.string().nullable(),
+  number: z.string().nullable(),
+  complement: z.string().nullable(),
+  district: z.string().nullable(),
+  city: z.string().nullable(),
+  state: z.string().nullable(),
+  contactName: z.string().nullable(),
+  phone: z.string().nullable(),
+  notes: z.string().nullable(),
+};
+
 export const warehouseSchema = z.object({
   id: uuidSchema,
   branchId: uuidSchema,
   branchName: z.string(),
   name: z.string(),
+  ...warehouseProfileResponse,
   active: z.boolean(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
@@ -92,6 +123,7 @@ export const createWarehouseRequestSchema = z
   .object({
     branchId: uuidSchema,
     name: z.string().trim().min(2).max(160),
+    ...warehouseProfileFields,
   })
   .strict();
 export type CreateWarehouseRequest = z.infer<typeof createWarehouseRequestSchema>;
@@ -100,6 +132,7 @@ export const updateWarehouseRequestSchema = z
   .object({
     name: z.string().trim().min(2).max(160).optional(),
     active: z.boolean().optional(),
+    ...warehouseProfileFields,
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');

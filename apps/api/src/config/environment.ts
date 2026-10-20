@@ -21,6 +21,7 @@ const environmentSchema = z.object({
       'DATABASE_URL must use the postgres or postgresql protocol',
     ),
   APP_JWT_SECRET: z.string().min(64),
+  APP_SECRETS_KEY: z.string().min(64),
   APP_JWT_ISSUER: z.string().min(1).default('kommex-api'),
   APP_JWT_EXPIRATION_SECONDS: z.coerce.number().int().positive().default(28800),
   APP_CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000'),
@@ -28,8 +29,14 @@ const environmentSchema = z.object({
   APP_BOOTSTRAP_ORGANIZATION_SLUG: z.string().optional(),
   APP_BOOTSTRAP_BRANCH_NAME: z.string().optional(),
   APP_BOOTSTRAP_ADMIN_NAME: z.string().optional(),
-  APP_BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
-  APP_BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
+  APP_BOOTSTRAP_ADMIN_EMAIL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().email().optional(),
+  ),
+  APP_BOOTSTRAP_ADMIN_PASSWORD: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().min(12).optional(),
+  ),
   FISCAL_PROVIDER: z.preprocess(
     (value) => (value === '' ? undefined : value),
     z.enum(['sandbox']).optional(),

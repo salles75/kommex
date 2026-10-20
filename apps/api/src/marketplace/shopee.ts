@@ -152,16 +152,30 @@ export async function refreshShopeeToken(
   return readToken(payload, shopId);
 }
 
-async function uploadImage(config: ShopeeApp, token: string, shopId: string, imageUrl: string): Promise<string> {
-  const image = await fetch(imageUrl, { signal: marketplaceSignal() });
-  if (!image.ok) {
-    throw domainProblem(
-      'MARKETPLACE_IMAGE',
-      'Não foi possível baixar a imagem https do produto para enviar à Shopee.',
-      HttpStatus.UNPROCESSABLE_ENTITY,
-    );
+async function uploadImage(config: ShopeeApp, token: string, shopId: string, image: string | Uint8Array): Promise<string> {
+  let bytes: Uint8Array;
+  let type = 'image/jpeg';
+  if (typeof image === 'string') {
+    const downloaded = await fetch(image, { signal: marketplaceSignal() });
+    if (!downloaded.ok) {
+      throw domainProblem(
+        'MARKETPLACE_IMAGE',
+        'Não foi possível baixar a imagem https do produto para enviar à Shopee.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    bytes = new Uint8Array(await downloaded.arrayBuffer());
+    type = downloaded.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg';
+    if (!type.startsWith('image/')) {
+      throw domainProblem(
+        'MARKETPLACE_IMAGE',
+        'O endereço informado não devolve uma imagem.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+  } else {
+    bytes = image;
   }
-  const bytes = new Uint8Array(await image.arrayBuffer());
   if (bytes.byteLength === 0 || bytes.byteLength > 2_000_000) {
     throw domainProblem(
       'MARKETPLACE_IMAGE',
@@ -169,16 +183,8 @@ async function uploadImage(config: ShopeeApp, token: string, shopId: string, ima
       HttpStatus.UNPROCESSABLE_ENTITY,
     );
   }
-  const type = image.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg';
-  if (!type.startsWith('image/')) {
-    throw domainProblem(
-      'MARKETPLACE_IMAGE',
-      'O endereço informado não devolve uma imagem.',
-      HttpStatus.UNPROCESSABLE_ENTITY,
-    );
-  }
   const form = new FormData();
-  form.append('image', new Blob([bytes], { type }), 'product.jpg');
+  form.append('image', new Blob([new Uint8Array(bytes)], { type }), 'product.jpg');
   const payload = await shopeeJson(config, '/api/v2/media_space/upload_image', {
     method: 'POST',
     body: form,
@@ -239,7 +245,7 @@ export interface ShopeeItemInput {
   price: string;
   units: number;
   weightKg: string;
-  imageUrls: string[];
+  imageUrls: Array<string | Uint8Array>;
   packageCm: { length: number; width: number; height: number } | null;
   brand: string | null;
   logisticId: number | null;

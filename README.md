@@ -79,6 +79,7 @@ pnpm build
 
 - Nunca envie `.env`, dumps ou credenciais ao repositório.
 - O segredo JWT precisa ter pelo menos 64 caracteres aleatórios.
+- `APP_SECRETS_KEY` cifra segredos de marketplace e também precisa ter pelo menos 64 caracteres. Ela é independente do JWT. Selos antigos no formato `v1` ainda abrem com a chave JWT; gravações novas usam `v2`.
 - Rotacione credenciais que já tenham aparecido em versões anteriores do projeto.
 - Multi-tenancy é validada no backend; clientes nunca escolhem o tenant por body.
 - Estoque e confirmação de venda são operações transacionais e idempotentes.
