@@ -23,6 +23,7 @@ import {
   IconBuildingWarehouse,
   IconBook,
   IconKey,
+  IconChartBar,
   IconWorld,
   IconX,
 } from '@tabler/icons-react';
@@ -85,6 +86,7 @@ const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
     label: 'Marketplace',
     items: [
       { href: '/marketplace', label: 'Anúncios', icon: IconWorld, permission: 'marketplace.manage' },
+      { href: '/marketplace/inteligencia', label: 'Inteligência', icon: IconChartBar, permission: 'marketplace.manage' },
       { href: '/marketplace/apis', label: 'APIs', icon: IconKey, permission: 'marketplace.manage' },
     ],
   },

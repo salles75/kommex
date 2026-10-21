@@ -73,6 +73,9 @@ export default function MarketplacePage(): React.ReactNode {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" asChild>
+              <Link href="/marketplace/inteligencia">Inteligência de mercado</Link>
+            </Button>
+            <Button type="button" variant="secondary" asChild>
               <Link href="/marketplace/apis">Configurar APIs</Link>
             </Button>
             <Button type="button" variant="secondary" onClick={() => reload()}>

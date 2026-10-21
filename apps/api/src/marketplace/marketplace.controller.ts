@@ -4,6 +4,7 @@ import {
   ConnectMarketplaceRequest,
   MarketplaceAttributeQuery,
   MarketplaceFeeQuery,
+  MarketIntelligenceQuery,
   PublishListingRequest,
   SaveMarketplaceAppRequest,
   StartMarketplaceConnectRequest,
@@ -13,6 +14,7 @@ import {
   connectMarketplaceRequestSchema,
   marketplaceAttributeQuerySchema,
   marketplaceFeeQuerySchema,
+  marketIntelligenceQuerySchema,
   publishListingRequestSchema,
   saveMarketplaceAppRequestSchema,
   startMarketplaceConnectRequestSchema,
@@ -25,12 +27,14 @@ import { assertPermission, AuthenticatedUser } from '../identity/identity.module
 import { CurrentTenant } from '../tenants/tenants.module';
 import { MarketplaceMedia } from './marketplace-media';
 import { MarketplaceService } from './marketplace.service';
+import { MarketIntelligenceService } from './market-intelligence.service';
 
 @Controller('marketplace')
 export class MarketplaceController {
   constructor(
     private readonly marketplace: MarketplaceService,
     private readonly media: MarketplaceMedia,
+    private readonly intelligence: MarketIntelligenceService,
   ) {}
 
   @Post('media')
@@ -93,6 +97,15 @@ export class MarketplaceController {
   ) {
     assertPermission(principal, 'marketplace.manage');
     return this.marketplace.fees(principal.organizationId, query);
+  }
+
+  @Get('intelligence')
+  intelligenceReport(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Query(new ZodValidationPipe(marketIntelligenceQuerySchema)) query: MarketIntelligenceQuery,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.intelligence.report(principal.organizationId, query);
   }
 
   @Get('logistics')

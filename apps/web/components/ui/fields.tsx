@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useState,
   useId,
   type InputHTMLAttributes,
   type SelectHTMLAttributes,
@@ -11,9 +12,41 @@ import { cn } from '@/lib/styles';
 const controlClass =
   'min-h-11 w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted/70 hover:border-primary/40 focus:border-primary disabled:cursor-not-allowed disabled:opacity-60';
 
+const PASSWORD_MEMORY = new Set(['current-password', 'new-password']);
+
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
-  function Input({ className, ...props }, ref) {
-    return <input ref={ref} className={cn(controlClass, className)} {...props} />;
+  function Input({ className, autoComplete, readOnly, onFocus, onPointerDown, type, inputMode, spellCheck, ...props }, ref) {
+    const remember = type === 'password' || (autoComplete != null && PASSWORD_MEMORY.has(autoComplete));
+    const [suppressHistory, setSuppressHistory] = useState(!remember && !readOnly);
+    function allowTyping(target: HTMLInputElement): void {
+      if (!suppressHistory) return;
+      target.readOnly = false;
+      setSuppressHistory(false);
+    }
+    return (
+      <input
+        ref={ref}
+        {...props}
+        type={type === 'url' || type === 'search' ? 'text' : type}
+        inputMode={inputMode ?? (type === 'url' ? 'url' : undefined)}
+        autoComplete={remember ? autoComplete : 'off'}
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={spellCheck ?? false}
+        readOnly={Boolean(readOnly) || suppressHistory}
+        data-1p-ignore={remember ? undefined : 'true'}
+        data-lpignore={remember ? undefined : 'true'}
+        onPointerDown={(event) => {
+          allowTyping(event.currentTarget);
+          onPointerDown?.(event);
+        }}
+        onFocus={(event) => {
+          allowTyping(event.currentTarget);
+          onFocus?.(event);
+        }}
+        className={cn(controlClass, className)}
+      />
+    );
   },
 );
 
@@ -33,9 +66,34 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 export const Textarea = forwardRef<
   HTMLTextAreaElement,
   TextareaHTMLAttributes<HTMLTextAreaElement>
->(function Textarea({ className, ...props }, ref) {
+>(function Textarea({ className, readOnly, onFocus, onPointerDown, spellCheck, ...props }, ref) {
+  const [suppressHistory, setSuppressHistory] = useState(!readOnly);
+  function allowTyping(target: HTMLTextAreaElement): void {
+    if (!suppressHistory) return;
+    target.readOnly = false;
+    setSuppressHistory(false);
+  }
   return (
-    <textarea ref={ref} className={cn(controlClass, 'min-h-24 resize-y', className)} {...props} />
+    <textarea
+      ref={ref}
+      {...props}
+      autoComplete="off"
+      autoCorrect="off"
+      autoCapitalize="off"
+      spellCheck={spellCheck ?? false}
+      readOnly={Boolean(readOnly) || suppressHistory}
+      data-1p-ignore="true"
+      data-lpignore="true"
+      onPointerDown={(event) => {
+        allowTyping(event.currentTarget);
+        onPointerDown?.(event);
+      }}
+      onFocus={(event) => {
+        allowTyping(event.currentTarget);
+        onFocus?.(event);
+      }}
+      className={cn(controlClass, 'min-h-24 resize-y', className)}
+    />
   );
 });
 

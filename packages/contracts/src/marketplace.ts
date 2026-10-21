@@ -311,3 +311,135 @@ export interface MarketplaceOverview {
   channels: MarketplaceChannelView[];
   products: MarketplaceProductView[];
 }
+
+const optionalDecimalQuery = z.preprocess(
+  (value) => (value === '' || value == null ? undefined : value),
+  z
+    .string()
+    .trim()
+    .regex(/^\d+([.,]\d{1,4})?$/)
+    .optional(),
+);
+
+export const marketIntelligenceQuerySchema = z
+  .object({
+    q: z.string().trim().max(80).optional().default(''),
+    cost: optionalDecimalQuery,
+    price: optionalDecimalQuery,
+    listingType: z.enum(['gold_special', 'gold_pro']).optional().default('gold_special'),
+    productId: z.preprocess(
+      (value) => (value === '' || value == null ? undefined : value),
+      uuidSchema.optional(),
+    ),
+    link: z.preprocess((value) => {
+      if (typeof value !== 'string') return undefined;
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
+      return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    }, z.string().url().max(8000).optional()),
+  })
+  .strict();
+export type MarketIntelligenceQuery = z.infer<typeof marketIntelligenceQuerySchema>;
+
+export interface MarketListingReference {
+  url: string;
+  site: string;
+  title: string;
+  price: string | null;
+  note: string | null;
+  yourPrice: string | null;
+  difference: string | null;
+  compared: 'below' | 'above' | 'equal' | null;
+}
+
+export interface MarketCategorySlice {
+  id: string;
+  name: string;
+  listingCount: number;
+  sharePercent: string;
+}
+
+export interface MarketListingInsight {
+  id: string;
+  title: string;
+  permalink: string;
+  thumbnail: string | null;
+  price: string;
+  soldQuantity: number | null;
+  sellerName: string;
+  freeShipping: boolean;
+  condition: 'NEW' | 'USED' | 'UNKNOWN';
+  feeAmount: string;
+  receives: string;
+  profit: string | null;
+  marginPercent: string | null;
+}
+
+export interface MarketCompetitorInsight {
+  sellerName: string;
+  listings: number;
+  soldObserved: number | null;
+  priceMin: string;
+  priceMax: string;
+}
+
+export interface MarketOpportunity {
+  title: string;
+  reason: string;
+  score: number;
+  listingId: string | null;
+  permalink: string | null;
+}
+
+export interface MarketProfitSide {
+  listingType: 'gold_special' | 'gold_pro';
+  label: string;
+  price: string;
+  feePercent: string | null;
+  feeAmount: string;
+  receives: string;
+  cost: string | null;
+  profit: string | null;
+  marginPercent: string | null;
+  belowCost: boolean;
+}
+
+export interface MarketIntelligenceReport {
+  query: string;
+  connected: boolean;
+  limitation: string | null;
+  source: string;
+  discovery: {
+    domainName: string;
+    categoryId: string;
+    categoryName: string;
+    path: string[];
+    listingCount: number;
+  } | null;
+  suggestions: string[];
+  siblings: MarketCategorySlice[];
+  reference: MarketListingReference | null;
+  summary: {
+    sampleSize: number;
+    totalResults: number | null;
+    sellers: number | null;
+    soldObserved: number | null;
+    soldPublished: boolean;
+    priceMin: string | null;
+    priceAverage: string | null;
+    priceAverageBasis: 'published_sales' | 'asking' | null;
+    priceMedian: string | null;
+    priceMax: string | null;
+    freeShippingShare: string | null;
+  };
+  bestSellers: MarketListingInsight[];
+  competitors: MarketCompetitorInsight[];
+  opportunities: MarketOpportunity[];
+  profitability: {
+    position: string | null;
+    notice: string;
+    classic: MarketProfitSide | null;
+    premium: MarketProfitSide | null;
+  };
+  listings: MarketListingInsight[];
+}
