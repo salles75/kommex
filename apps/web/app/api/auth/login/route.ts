@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME } from '@/lib/auth';
 import type { AuthResponse, LoginRequest } from '@/lib/contract-types';
 import { backendUnavailable, backendUrl, passthrough } from '@/lib/server/backend';
+import { sessionCookieSecure } from '@/lib/server/session-cookie';
 
 export async function POST(request: Request): Promise<Response> {
   let input: LoginRequest;
@@ -41,7 +42,7 @@ export async function POST(request: Request): Promise<Response> {
     (await cookies()).set(AUTH_COOKIE_NAME, payload.accessToken, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: sessionCookieSecure(),
       path: '/',
       maxAge,
     });

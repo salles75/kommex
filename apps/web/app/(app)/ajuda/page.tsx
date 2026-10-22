@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import { Input, Select } from '@/components/ui/fields';
 import { cn } from '@/lib/styles';
@@ -266,6 +266,27 @@ const TOPICS: Topic[] = [
     ],
   },
   {
+    id: 'inteligencia',
+    group: 'Canais',
+    title: 'Inteligência de mercado',
+    where: 'Mais · Marketplace · Inteligência',
+    summary: 'Mostra o tamanho da categoria, os termos buscados e, com a conta do Mercado Livre conectada, preços e vendas publicadas. A margem usa o custo que você informa.',
+    points: [
+      'A busca pede o nome como o comprador escreveria. Um produto do estoque pode preencher o nome. O preço e o custo podem ser digitados por cima do cadastro.',
+      'A categoria e a quantidade de anúncios vêm da API pública do Mercado Livre. As categorias vizinhas mostram onde a concorrência está mais cheia.',
+      'Preço, vendedor e quantidade vendida só entram com a conta do Mercado Livre conectada. A busca pública de anúncios passou a exigir autorização.',
+      'A lista de mais vendidos só aparece quando o anúncio publica a quantidade. A tela não completa esse número.',
+      'Clássico e Premium usam 14% e 19%. O lucro é o preço menos essa tarifa e menos o custo informado. Frete, imposto e anúncio pago ficam de fora.',
+    ],
+    steps: [
+      'Abra Marketplace e depois Inteligência.',
+      'Escreva o produto ou escolha um item do estoque.',
+      'Informe o custo e o preço que pretende anunciar.',
+      'Leia a categoria, os concorrentes da amostra e as duas contas de margem.',
+      'Para ver preços e vendas publicadas, conecte a conta em Anúncios.',
+    ],
+  },
+  {
     id: 'apis',
     group: 'Canais',
     title: 'APIs',
@@ -388,10 +409,20 @@ const TOPICS: Topic[] = [
   },
 ];
 
+function subscribeToHash(onChange: () => void): () => void {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+}
+
+function topicIdFromHash(): string {
+  const id = window.location.hash.slice(1);
+  return TOPICS.some((topic) => topic.id === id) ? id : 'pdv';
+}
+
 export default function HelpPage(): React.ReactNode {
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState<string>('Todos');
-  const [selectedId, setSelectedId] = useState('pdv');
+  const selectedId = useSyncExternalStore(subscribeToHash, topicIdFromHash, () => 'pdv');
   const needle = query.trim().toLocaleLowerCase('pt-BR');
 
   const visible = useMemo(
@@ -418,14 +449,9 @@ export default function HelpPage(): React.ReactNode {
   const selected = visible.find((topic) => topic.id === selectedId) ?? visible[0] ?? null;
   const index = selected ? visible.findIndex((topic) => topic.id === selected.id) : -1;
 
-  useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (TOPICS.some((topic) => topic.id === id)) setSelectedId(id);
-  }, []);
-
   function open(id: string) {
-    setSelectedId(id);
     window.history.replaceState(null, '', `#${id}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
   }
 
   return (

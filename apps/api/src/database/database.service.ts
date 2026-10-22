@@ -7,10 +7,16 @@ import { Pool } from 'pg';
 import { environment } from '../config/environment';
 import * as schema from './schema';
 
+function poolConfig(connectionString: string): ConstructorParameters<typeof Pool>[0] {
+  const host = new URL(connectionString).hostname;
+  const supabase = host.endsWith('.supabase.co') || host.endsWith('.pooler.supabase.com');
+  return supabase ? { connectionString, ssl: { rejectUnauthorized: false } } : { connectionString };
+}
+
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseService.name);
-  readonly pool = new Pool({ connectionString: environment().DATABASE_URL });
+  readonly pool = new Pool(poolConfig(environment().DATABASE_URL));
   readonly db: NodePgDatabase<typeof schema> = drizzle(this.pool, { schema });
 
   async onModuleInit(): Promise<void> {

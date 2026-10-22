@@ -7,6 +7,14 @@ import { FieldHelp, Input } from '@/components/ui/fields';
 import { apiFetch } from '@/lib/api';
 import { isListingImage, listingImageSrc, prepareListingPhoto } from '@/lib/listing-photo';
 
+export function ListingPreview({ src, className }: { src: string; className: string }): React.ReactNode {
+  return (
+    // Foto de anúncio: URL externa arbitrária ou proxy autenticado, fora do otimizador do Next.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" className={className} />
+  );
+}
+
 export function ListingPhotos({
   images,
   onChange,
@@ -102,11 +110,11 @@ export function ListingPhotos({
       {cover ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <figure>
-            <img src={listingImageSrc(cover)} alt="" className="aspect-square w-full max-w-40 rounded-xl border border-border object-cover" />
+            <ListingPreview src={listingImageSrc(cover)} className="aspect-square w-full max-w-40 rounded-xl border border-border object-cover" />
             <figcaption className="mt-1.5 text-xs text-muted">Na busca, a capa aparece assim.</figcaption>
           </figure>
           <figure>
-            <img src={listingImageSrc(cover)} alt="" className="aspect-square w-full max-w-40 rounded-xl border border-border bg-white object-contain" />
+            <ListingPreview src={listingImageSrc(cover)} className="aspect-square w-full max-w-40 rounded-xl border border-border bg-white object-contain" />
             <figcaption className="mt-1.5 text-xs text-muted">Dentro do anúncio, a foto inteira aparece.</figcaption>
           </figure>
         </div>
@@ -115,7 +123,7 @@ export function ListingPhotos({
         <ul className="flex flex-wrap gap-2">
           {photos.slice(1).map((image, index) => (
             <li key={`${image}-${index}`} className="w-20">
-              <img src={listingImageSrc(image)} alt="" className="aspect-square w-full rounded-lg border border-border object-cover" />
+              <ListingPreview src={listingImageSrc(image)} className="aspect-square w-full rounded-lg border border-border object-cover" />
             </li>
           ))}
         </ul>

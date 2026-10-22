@@ -30,15 +30,16 @@ export function CodeCapture({
   const [message, setMessage] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const onCodeRef = useRef(onCode);
-  onCodeRef.current = onCode;
+  const unsupported = open && readerConstructor() == null;
+
+  useEffect(() => {
+    onCodeRef.current = onCode;
+  }, [onCode]);
 
   useEffect(() => {
     if (!open) return;
     const Detector = readerConstructor();
-    if (!Detector) {
-      setMessage('Este navegador não lê código pela câmera. Use o leitor USB no campo.');
-      return;
-    }
+    if (!Detector) return;
     let stopped = false;
     let stream: MediaStream | null = null;
     const detector = new Detector({
@@ -102,7 +103,13 @@ export function CodeCapture({
           <div className="w-full max-w-md rounded-xl border border-border bg-surface p-4 text-foreground">
             <h2 className="text-base font-semibold">Ler código</h2>
             <p className="mt-1 text-sm text-muted">Aponte a câmera para o código de barras ou QR.</p>
-            {message ? <p className="mt-3 text-sm text-danger">{message}</p> : null}
+            {unsupported ? (
+              <p className="mt-3 text-sm text-danger">
+                Este navegador não lê código pela câmera. Use o leitor USB no campo.
+              </p>
+            ) : message ? (
+              <p className="mt-3 text-sm text-danger">{message}</p>
+            ) : null}
             <video ref={videoRef} className="mt-3 aspect-video w-full rounded-lg bg-black" muted playsInline />
             <div className="mt-3 flex justify-end">
               <Button type="button" variant="secondary" onClick={() => setOpen(false)}>

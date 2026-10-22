@@ -94,19 +94,20 @@ export function PieChart({
   const slices = groupChartSlices(rows);
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
   if (total <= 0) return <p className="text-sm text-muted">{empty}</p>;
-  let angle = -Math.PI / 2;
   const paths = slices.map((slice, index) => {
     const sweep = (slice.value / total) * Math.PI * 2;
-    const start = angle;
-    angle += sweep;
+    const start =
+      -Math.PI / 2 +
+      slices.slice(0, index).reduce((sum, item) => sum + (item.value / total) * Math.PI * 2, 0);
+    const end = start + sweep;
     if (slices.length === 1) {
       return <circle key={slice.label} cx="50" cy="50" r="40" fill={COLORS[index % COLORS.length]} />;
     }
     const large = sweep > Math.PI ? 1 : 0;
     const x1 = 50 + 40 * Math.cos(start);
     const y1 = 50 + 40 * Math.sin(start);
-    const x2 = 50 + 40 * Math.cos(angle);
-    const y2 = 50 + 40 * Math.sin(angle);
+    const x2 = 50 + 40 * Math.cos(end);
+    const y2 = 50 + 40 * Math.sin(end);
     return (
       <path
         key={slice.label}

@@ -2,7 +2,7 @@
 
 import type { MarketplaceAppView, MarketplaceChannel } from '@kommex/contracts';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
@@ -42,18 +42,18 @@ const CHANNELS: Record<
   },
 };
 
+function suggestedCallbackUrl(): string {
+  return `${window.location.origin}/marketplace/callback`;
+}
+
 export default function MarketplaceApisPage(): React.ReactNode {
   const access = usePermission('marketplace.manage');
   const loader = useCallback(() => apiFetch<MarketplaceAppView[]>('marketplace/apps'), []);
   const { data, error, loading, reload } = useResource(loader, 'marketplace/apps');
-  const [suggested, setSuggested] = useState('');
+  const suggested = useSyncExternalStore(() => () => {}, suggestedCallbackUrl, () => '');
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [savedChannel, setSavedChannel] = useState<MarketplaceChannel | null>(null);
-
-  useEffect(() => {
-    setSuggested(`${window.location.origin}/marketplace/callback`);
-  }, []);
 
   if (!access.ready || (access.allowed && loading && !data)) return <LoadingState />;
   if (!access.allowed) return <ErrorState message="Sua função não administra os marketplaces." />;
@@ -104,7 +104,7 @@ export default function MarketplaceApisPage(): React.ReactNode {
       <div className="grid gap-3 xl:grid-cols-2">
         {apps.map((app) => (
           <AppCard
-            key={app.channel}
+            key={`${app.channel}:${app.clientId ?? ''}:${app.redirectUri ?? ''}:${app.apiHost ?? ''}:${suggested}`}
             app={app}
             suggested={suggested}
             saved={savedChannel === app.channel}
@@ -137,12 +137,6 @@ function AppCard({
   const [apiHost, setApiHost] = useState(app.apiHost ?? '');
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-
-  useEffect(() => {
-    setClientId(app.clientId ?? '');
-    setRedirectUri(app.redirectUri ?? suggested);
-    setApiHost(app.apiHost ?? '');
-  }, [app.apiHost, app.clientId, app.redirectUri, suggested]);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

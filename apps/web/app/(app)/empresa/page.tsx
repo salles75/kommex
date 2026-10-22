@@ -9,7 +9,7 @@ import { Field, Input, Select } from '@/components/ui/fields';
 import { PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
-import { loadOrganization, organizationResource, type OrganizationProfile } from '@/lib/screen-data';
+import { loadOrganization, organizationResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 
 export default function CompanyPage(): React.ReactNode {

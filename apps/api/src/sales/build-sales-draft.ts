@@ -74,6 +74,16 @@ export async function buildSalesDraft(
       quantity,
     });
     const canOverrideDiscount = can(principal, 'pricing.discount.override');
+    if (item.unitPrice != null) {
+      decideSaleUnitPrice({
+        canOverrideDiscount,
+        resolvedUnitPrice: resolved.unitPrice,
+        requestedUnitPrice: item.unitPrice,
+        minimumPrice: resolved.minimumPrice,
+        maxDiscountPercent: resolved.maxDiscountPercent,
+        productId: item.productId,
+      });
+    }
     const quoted = quoteSaleUnitPrice({
       catalogUnitPrice: resolved.unitPrice,
       requestedUnitPrice: item.unitPrice,

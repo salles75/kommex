@@ -95,45 +95,43 @@ export function warmListingFee(request: FeeRequest): void {
 
 export function ListingFee(request: FeeRequest): React.ReactNode {
   const key = feeKey(request);
-  const [quote, setQuote] = useState<MarketplaceFeeQuote | null>(() => (key ? quoteCache.get(key) ?? null : null));
-  const [failure, setFailure] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const { channel, price, categoryId, listingType, shippingMode, logisticType, productId } = request;
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    quote: MarketplaceFeeQuote | null;
+    failure: string | null;
+  } | null>(null);
+  const cached = key ? (quoteCache.get(key) ?? null) : null;
+  const quote = loaded?.key === key ? loaded.quote : cached;
+  const failure = loaded?.key === key ? loaded.failure : null;
 
   useEffect(() => {
-    if (!key) {
-      setQuote(null);
-      setFailure(null);
-      setPending(false);
-      return;
-    }
-    const cached = quoteCache.get(key);
-    if (cached) {
-      setQuote(cached);
-      setFailure(null);
-      setPending(false);
-      return;
-    }
+    if (!key || quoteCache.has(key)) return;
     let cancelled = false;
-    setPending(true);
+    const current: FeeRequest = {
+      channel,
+      price,
+      categoryId,
+      listingType,
+      shippingMode,
+      logisticType,
+      productId,
+    };
     const timer = window.setTimeout(() => {
-      void requestFee(key, request)
+      void requestFee(key, current)
         .then((next) => {
           if (cancelled) return;
-          setQuote(next);
-          setFailure(null);
+          setLoaded({ key, quote: next, failure: null });
         })
         .catch(() => {
-          if (!cancelled) setFailure('Não foi possível consultar a tarifa.');
-        })
-        .finally(() => {
-          if (!cancelled) setPending(false);
+          if (!cancelled) setLoaded({ key, quote: null, failure: 'Não foi possível consultar a tarifa.' });
         });
     }, inflight.has(key) ? 0 : 200);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [key, request.channel, request.price, request.categoryId, request.listingType, request.shippingMode, request.logisticType, request.productId]);
+  }, [key, channel, price, categoryId, listingType, shippingMode, logisticType, productId]);
 
   if (!key) return null;
   if (failure && !quote) return <p className="text-sm text-danger">{failure}</p>;
@@ -213,7 +211,6 @@ export function ListingFee(request: FeeRequest): React.ReactNode {
           </p>
         </div>
       ) : null}
-      {pending ? <p className="text-xs text-muted">Atualizando a tarifa...</p> : null}
       {quote.cost == null ? (
         <p className="text-sm leading-5 text-muted">Sem custo no cadastro, o lucro deste anúncio fica em branco.</p>
       ) : null}

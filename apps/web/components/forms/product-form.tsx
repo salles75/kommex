@@ -36,6 +36,17 @@ const units: Array<[NonNullable<ProductPayload['unit']>, string]> = [
   ['M3', 'Metro cúbico'],
 ];
 
+function salePreviewQuery(draft: ProductDraft, minimumPrice: string): string {
+  const decimal = /^\d+([.,]\d{1,4})?$/;
+  const params = new URLSearchParams();
+  if (decimal.test(draft.costPrice.trim())) params.set('cost', draft.costPrice.trim());
+  if (decimal.test(draft.markupPercent.trim())) params.set('markupPercent', draft.markupPercent.trim());
+  if (decimal.test(draft.price.trim())) params.set('price', draft.price.trim());
+  if (decimal.test(minimumPrice.trim())) params.set('minimumPrice', minimumPrice.trim());
+  if (!params.has('cost') && !params.has('price')) return '';
+  return params.toString();
+}
+
 export function ProductForm({
   product,
   copying = false,
@@ -89,7 +100,9 @@ export function ProductForm({
   const [minimumPrice, setMinimumPrice] = useState(
     product?.minimumPrice == null ? '' : String(product.minimumPrice),
   );
-  const [preview, setPreview] = useState<SalePreview | null>(null);
+  const [previewState, setPreviewState] = useState<{ key: string; value: SalePreview | null } | null>(
+    null,
+  );
 
   async function createPackage() {
     if (!editing || !product) return;
@@ -274,32 +287,26 @@ export function ProductForm({
     setMinimumPrice(String(data.get('minimumPrice') ?? ''));
   }
 
+  const previewQuery = salePreviewQuery(draft, minimumPrice);
+  const preview = previewState?.key === previewQuery ? previewState.value : null;
+
   useEffect(() => {
-    const decimal = /^\d+([.,]\d{1,4})?$/;
-    const params = new URLSearchParams();
-    if (decimal.test(draft.costPrice.trim())) params.set('cost', draft.costPrice.trim());
-    if (decimal.test(draft.markupPercent.trim())) params.set('markupPercent', draft.markupPercent.trim());
-    if (decimal.test(draft.price.trim())) params.set('price', draft.price.trim());
-    if (decimal.test(minimumPrice.trim())) params.set('minimumPrice', minimumPrice.trim());
-    if (!params.has('cost') && !params.has('price')) {
-      setPreview(null);
-      return;
-    }
+    if (!previewQuery) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void apiFetch<SalePreview>(`pricing/preview?${params.toString()}`)
+      void apiFetch<SalePreview>(`pricing/preview?${previewQuery}`)
         .then((next) => {
-          if (!cancelled) setPreview(next);
+          if (!cancelled) setPreviewState({ key: previewQuery, value: next });
         })
         .catch(() => {
-          if (!cancelled) setPreview(null);
+          if (!cancelled) setPreviewState({ key: previewQuery, value: null });
         });
     }, 250);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [draft.costPrice, draft.markupPercent, draft.price, minimumPrice]);
+  }, [previewQuery]);
 
   const signals = productSectionSignals(draft);
   const pending = signals.filter((item) => item.tone !== 'ready');

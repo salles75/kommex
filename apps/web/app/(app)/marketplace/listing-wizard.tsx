@@ -8,13 +8,14 @@ import type {
   MarketplaceLogisticOption,
   MarketplaceProductView,
 } from '@kommex/contracts';
+import Image from 'next/image';
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { isListingImage, listingImageSrc } from '@/lib/listing-photo';
 import { ListingFee, parseReais, reaisFromAmount, reaisFromTyping, warmListingFee } from './listing-fee';
-import { ListingPhotos } from './listing-photos';
+import { ListingPhotos, ListingPreview } from './listing-photos';
 import { apiFetch } from '@/lib/api';
 import { formatCurrency } from '@/lib/format';
 import { searchProducts } from '@/lib/product-search';
@@ -48,10 +49,13 @@ function ChannelMark({ channel }: { channel: MarketplaceChannel }): React.ReactN
   const shopee = channel === 'SHOPEE';
   return (
     <span className="flex h-20 w-full items-center justify-center">
-      <img
+      <Image
         src={shopee ? '/brands/shopee.png' : '/brands/mercado-livre.png'}
         alt=""
+        width={200}
+        height={80}
         className={shopee ? 'h-[4.25rem] w-auto' : 'h-[3.25rem] w-auto'}
+        style={{ width: 'auto', height: shopee ? '4.25rem' : '3.25rem' }}
       />
     </span>
   );
@@ -635,7 +639,7 @@ export function ListingWizard({
             <div className="sm:col-span-2">
               <dt className="text-muted">Capa na busca</dt>
               <dd>
-                <img src={listingImageSrc(images[0])} alt="" className="mt-2 h-36 w-36 rounded-xl border border-border object-cover" />
+                <ListingPreview src={listingImageSrc(images[0])} className="mt-2 h-36 w-36 rounded-xl border border-border object-cover" />
               </dd>
             </div>
           ) : null}

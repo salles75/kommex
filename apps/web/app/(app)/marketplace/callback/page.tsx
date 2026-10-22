@@ -2,42 +2,49 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { ApiError, apiFetch } from '@/lib/api';
 
+function callbackProblem(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const providerError = params.get('error_description') ?? params.get('error');
+  if (providerError) return providerError;
+  if (!params.get('code') || !params.get('state')) {
+    return 'A autorização voltou sem o código da conta.';
+  }
+  return null;
+}
+
 export default function MarketplaceCallbackPage(): React.ReactNode {
   const router = useRouter();
   const started = useRef(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [asyncFailure, setAsyncFailure] = useState<string | null>(null);
+  const search = useSyncExternalStore(
+    () => () => {},
+    () => window.location.search,
+    () => null as string | null,
+  );
+  const failure = search == null ? null : (asyncFailure ?? callbackProblem(search));
 
   useEffect(() => {
-    if (started.current) return;
+    if (search == null || started.current || callbackProblem(search)) return;
     started.current = true;
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('code');
-    const state = params.get('state');
+    const params = new URLSearchParams(search);
+    const code = params.get('code') ?? '';
+    const state = params.get('state') ?? '';
     const shopId = params.get('shop_id') ?? undefined;
-    const providerError = params.get('error_description') ?? params.get('error');
-    if (providerError) {
-      setFailure(providerError);
-      return;
-    }
-    if (!code || !state) {
-      setFailure('A autorização voltou sem o código da conta.');
-      return;
-    }
     void apiFetch('marketplace/connect', {
       method: 'POST',
       body: JSON.stringify({ code, state, ...(shopId ? { shopId } : {}) }),
     })
       .then(() => router.replace('/marketplace'))
       .catch((caught: unknown) => {
-        setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível conectar a conta.');
+        setAsyncFailure(caught instanceof ApiError ? caught.message : 'Não foi possível conectar a conta.');
       });
-  }, [router]);
+  }, [router, search]);
 
   return (
     <section className="mx-auto max-w-lg space-y-4 py-10">

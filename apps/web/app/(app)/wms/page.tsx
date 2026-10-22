@@ -10,7 +10,6 @@ import {
   loadPickingTasks,
   loadWarehouseOverview,
   wmsResource,
-  type PickingTask,
   type WarehouseAlert,
 } from '@/lib/screen-data';
 import { formatDate } from '@/lib/format';

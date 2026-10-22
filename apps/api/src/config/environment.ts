@@ -35,7 +35,7 @@ const environmentSchema = z.object({
   ),
   APP_BOOTSTRAP_ADMIN_PASSWORD: z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-    z.string().min(12).optional(),
+    z.string().min(8).optional(),
   ),
   FISCAL_PROVIDER: z.preprocess(
     (value) => (value === '' ? undefined : value),
