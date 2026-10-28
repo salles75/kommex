@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { uuidSchema } from './common';
 
-export const marketplaceChannelSchema = z.enum(['MERCADO_LIVRE', 'SHOPEE']);
+export const marketplaceChannelSchema = z.enum(['MERCADO_LIVRE', 'SHOPEE', 'AMAZON']);
 export type MarketplaceChannel = z.infer<typeof marketplaceChannelSchema>;
 
 export const marketplaceListingStatusSchema = z.enum(['ACTIVE', 'PAUSED']);
@@ -24,6 +24,7 @@ export const connectMarketplaceRequestSchema = z
       .trim()
       .regex(/^\d+$/)
       .optional(),
+    sellerId: z.string().trim().min(1).max(80).optional(),
   })
   .strict();
 export type ConnectMarketplaceRequest = z.infer<typeof connectMarketplaceRequestSchema>;
@@ -94,8 +95,8 @@ export const listingTypeSchema = z.enum(['gold_special', 'gold_pro', 'free']);
 export const warrantyTypeSchema = z.enum(['NONE', 'SELLER', 'FACTORY']);
 
 const listingFields = {
-  categoryId: z.string().trim().min(1).max(40),
-  title: z.string().trim().min(20).max(120),
+  categoryId: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(20).max(200),
   description: z.string().trim().min(20).max(5000),
   price: z.number().finite().positive().max(999_999_999),
   condition: listingConditionSchema,
@@ -127,6 +128,32 @@ export const publishListingRequestSchema = z
         path: ['title'],
         message: 'O título do Mercado Livre tem no máximo 60 caracteres.',
       });
+    }
+    if (value.channel === 'SHOPEE' && value.title.length > 120) {
+      context.addIssue({
+        code: 'custom',
+        path: ['title'],
+        message: 'O título da Shopee tem no máximo 120 caracteres.',
+      });
+    }
+    if (value.channel === 'AMAZON') {
+      if (!value.brand?.trim()) {
+        context.addIssue({ code: 'custom', path: ['brand'], message: 'A Amazon exige a marca.' });
+      }
+      if (!value.gtin || !/^\d{8,14}$/.test(value.gtin)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['gtin'],
+          message: 'A Amazon exige o EAN, com 8 a 14 dígitos.',
+        });
+      }
+      if (!/^[A-Za-z0-9_]{2,80}$/.test(value.categoryId)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['categoryId'],
+          message: 'O tipo de produto da Amazon usa letras, números e sublinhado. Exemplo: LUGGAGE.',
+        });
+      }
     }
     if (value.channel === 'SHOPEE') {
       if (!/^\d+$/.test(value.categoryId)) {
@@ -163,7 +190,7 @@ export const saveMarketplaceAppRequestSchema = z
     clientId: z.string().trim().min(1).max(200),
     clientSecret: z.string().trim().min(1).max(500).optional(),
     redirectUri: marketplaceRedirectSchema,
-    apiHost: z.string().trim().url().max(200).optional(),
+    apiHost: z.string().trim().min(1).max(200).optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -172,6 +199,20 @@ export const saveMarketplaceAppRequestSchema = z
         code: 'custom',
         path: ['clientId'],
         message: 'O Partner ID da Shopee é numérico.',
+      });
+    }
+    if (value.channel === 'SHOPEE' && value.apiHost && !/^https:\/\/[^ ]+$/.test(value.apiHost)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['apiHost'],
+        message: 'O endereço da Shopee precisa começar com https://.',
+      });
+    }
+    if (value.channel === 'AMAZON' && !value.apiHost) {
+      context.addIssue({
+        code: 'custom',
+        path: ['apiHost'],
+        message: 'A Amazon exige o ID do aplicativo, no formato amzn1.sp.solution.',
       });
     }
   });
@@ -202,6 +243,31 @@ export const marketplaceFeeQuerySchema = z
   })
   .strict();
 export type MarketplaceFeeQuery = z.infer<typeof marketplaceFeeQuerySchema>;
+
+export const marketplacePerformanceQuerySchema = z
+  .object({
+    days: z.coerce
+      .number()
+      .int()
+      .refine((value) => value === 1 || value === 7 || value === 14 || value === 30),
+  })
+  .strict();
+export type MarketplacePerformanceQuery = z.infer<typeof marketplacePerformanceQuerySchema>;
+
+export const marketplacePricingPreviewSchema = z
+  .object({
+    channel: marketplaceChannelSchema,
+    price: z.string().trim().regex(/^\d+([.,]\d{1,4})?$/),
+    cost: z.string().trim().regex(/^\d+([.,]\d{1,4})?$/),
+    taxPercent: z
+      .string()
+      .trim()
+      .regex(/^\d+([.,]\d{1,2})?$/)
+      .optional(),
+    listingType: z.enum(['gold_special', 'gold_pro', 'free']).optional(),
+  })
+  .strict();
+export type MarketplacePricingPreviewRequest = z.infer<typeof marketplacePricingPreviewSchema>;
 
 export interface MarketplaceFeeQuote {
   channel: MarketplaceChannel;
@@ -442,4 +508,43 @@ export interface MarketIntelligenceReport {
     premium: MarketProfitSide | null;
   };
   listings: MarketListingInsight[];
+}
+
+export interface MarketplaceQuietListing {
+  id: string;
+  channel: MarketplaceChannel;
+  title: string;
+  sku: string;
+}
+
+export interface MarketplacePerformance {
+  days: number;
+  listingsActive: number;
+  productsListed: number;
+  orders: number;
+  units: string;
+  revenue: string;
+  previousRevenue: string;
+  revenueChangePercent: string | null;
+  cost: string | null;
+  costMissingLines: number;
+  estimatedFees: string | null;
+  feesComplete: boolean;
+  contribution: string | null;
+  averageTicket: string | null;
+  quietListings: MarketplaceQuietListing[];
+  notice: string;
+}
+
+export interface MarketplacePricingPreview {
+  channel: MarketplaceChannel;
+  price: string;
+  cost: string;
+  taxPercent: string;
+  taxAmount: string;
+  feeAmount: string | null;
+  profit: string;
+  marginPercent: string;
+  beforeFee: boolean;
+  notice: string;
 }

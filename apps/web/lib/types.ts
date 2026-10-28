@@ -67,6 +67,7 @@ export interface CustomerView {
   complement: string | null;
   district: string | null;
   city: string | null;
+  cityCode: string | null;
   state: string | null;
   country: string | null;
   creditLimit: number | null;
@@ -154,6 +155,8 @@ export interface ProductView {
   icmsRate?: number | null;
   pisRate?: number | null;
   cofinsRate?: number | null;
+  ibsCbsCst?: string | null;
+  cClassTrib?: string | null;
   grossWeight: number | null;
   netWeight: number | null;
   dimensionsLength: number | null;

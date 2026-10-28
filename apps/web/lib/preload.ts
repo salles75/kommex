@@ -1,8 +1,9 @@
 'use client';
 
-import { canSession } from '@/lib/api';
+import { apiFetch, canSession } from '@/lib/api';
 import { prefetchResource, type ResourceCacheRef } from '@/lib/resource-cache';
 import { loadSession } from '@/lib/session';
+import type { SessionUserView } from '@/lib/types';
 import {
   cashResource,
   customerResource,
@@ -98,6 +99,46 @@ const routeJobs: Record<string, WarmJob[]> = {
   '/compras/importar-nfe': [
     { cache: warehouseResource, load: loadActiveWarehouses, permission: 'purchases.nfe.import' },
   ],
+  '/marketplace/vendas': [
+    {
+      cache: { key: 'marketplace/orders', tags: ['marketplace'] },
+      load: () => apiFetch('marketplace/orders'),
+      permission: 'marketplace.manage',
+    },
+  ],
+  '/marketplace/metricas': [
+    {
+      cache: { key: 'marketplace/performance?days=7', tags: ['marketplace'] },
+      load: () => apiFetch('marketplace/performance?days=7'),
+      permission: 'marketplace.manage',
+    },
+  ],
+  '/marketplace/apis': [
+    {
+      cache: { key: 'marketplace/apps', tags: ['marketplace'] },
+      load: () => apiFetch('marketplace/apps'),
+      permission: 'marketplace.manage',
+    },
+    {
+      cache: { key: 'marketplace', tags: ['marketplace'] },
+      load: () => apiFetch('marketplace'),
+      permission: 'marketplace.manage',
+    },
+  ],
+  '/marketplace/inteligencia': [
+    {
+      cache: { key: 'products', tags: ['products'] },
+      load: () => apiFetch('products'),
+      permission: 'marketplace.manage',
+    },
+  ],
+  '/marketplace': [
+    {
+      cache: { key: 'marketplace', tags: ['marketplace'] },
+      load: () => apiFetch('marketplace'),
+      permission: 'marketplace.manage',
+    },
+  ],
 };
 
 const warmOrder = [
@@ -113,33 +154,44 @@ const warmOrder = [
   '/caixa',
 ];
 
-export async function prefetchRoute(href: string): Promise<void> {
+const routeOrder = Object.keys(routeJobs).sort((left, right) => right.length - left.length);
+
+export async function prefetchRoute(
+  href: string,
+  knownSession?: SessionUserView | null,
+): Promise<void> {
   const path = href.split('?')[0] || '/';
-  const match = Object.keys(routeJobs)
-    .sort((left, right) => right.length - left.length)
-    .find((route) => path === route || path.startsWith(`${route}/`));
-  if (!match) return Promise.resolve();
-  const session = await loadSession().catch(() => null);
-  const jobs = routeJobs[match].filter(
-    (job) => !job.permission || canSession(session, job.permission),
-  );
-  return Promise.all(
-    jobs.map((job) => prefetchResource(job.cache.key, job.load, job.cache.tags)),
-  ).then(() => undefined);
+  const match = routeOrder.find((route) => path === route || path.startsWith(`${route}/`));
+  if (!match) return;
+  const session = knownSession === undefined ? await loadSession().catch(() => null) : knownSession;
+  const jobs = routeJobs[match].filter((job) => !job.permission || canSession(session, job.permission));
+  await Promise.all(jobs.map((job) => prefetchResource(job.cache.key, job.load, job.cache.tags)));
 }
 
-export function warmShell(currentPath: string): void {
-  const queue = warmOrder.filter((route) => currentPath !== route && !currentPath.startsWith(`${route}/`));
-  let cursor = 0;
+let warming = false;
 
-  async function worker() {
+export function warmShell(
+  currentPath: string,
+  hrefs: readonly string[],
+  prefetchPage: (href: string) => void,
+): void {
+  if (warming) return;
+  warming = true;
+  const wanted = new Set<string>(['/vendas', '/fiscal', '/produtos', '/clientes', ...hrefs, ...warmOrder]);
+  const queue = [...wanted].filter((href) => (href.split('?')[0] || '/') !== currentPath);
+  for (const href of queue) prefetchPage(href);
+
+  let cursor = 0;
+  async function worker(session: SessionUserView | null) {
     while (cursor < queue.length) {
       const route = queue[cursor];
       cursor += 1;
-      await prefetchRoute(route);
+      await prefetchRoute(route, session);
     }
   }
 
-  void worker();
-  void worker();
+  void loadSession()
+    .catch(() => null)
+    .then((session) => Promise.all([worker(session), worker(session), worker(session), worker(session)]))
+    .then(() => undefined);
 }

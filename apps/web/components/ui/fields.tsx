@@ -1,7 +1,8 @@
 import {
   forwardRef,
-  useState,
   useId,
+  useRef,
+  useState,
   type InputHTMLAttributes,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -10,7 +11,7 @@ import {
 import { cn } from '@/lib/styles';
 
 const controlClass =
-  'min-h-11 w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted/70 hover:border-primary/40 focus:border-primary disabled:cursor-not-allowed disabled:opacity-60';
+  'min-h-11 w-full rounded-2xl border border-border bg-surface px-3.5 py-2 text-sm text-foreground placeholder:text-muted/70 transition-colors hover:border-primary/35 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60';
 
 const PASSWORD_MEMORY = new Set(['current-password', 'new-password']);
 
@@ -137,10 +138,21 @@ export function Field({
 
 export function FieldHelp({ label, children }: { label: string; children: React.ReactNode }): React.ReactNode {
   const noteId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [shift, setShift] = useState(0);
+
+  function place(): void {
+    const button = buttonRef.current;
+    if (!button) return;
+    const width = Math.min(288, window.innerWidth - 16);
+    const overflow = button.getBoundingClientRect().left + width - (window.innerWidth - 8);
+    setShift(overflow > 0 ? -overflow : 0);
+  }
 
   return (
-    <span className="group/help relative inline-flex">
+    <span className="group/help relative inline-flex" onMouseEnter={place} onFocus={place}>
       <button
+        ref={buttonRef}
         type="button"
         className="grid size-4 place-items-center rounded-full border border-border text-[0.65rem] font-semibold leading-none text-muted hover:border-primary hover:text-primary"
         aria-label={`O que significa ${label}`}
@@ -148,11 +160,14 @@ export function FieldHelp({ label, children }: { label: string; children: React.
       >
         ?
       </button>
-      <span className="pointer-events-none invisible absolute top-full left-0 z-30 pt-1 opacity-0 group-hover/help:pointer-events-auto group-hover/help:visible group-hover/help:opacity-100 group-focus-within/help:pointer-events-auto group-focus-within/help:visible group-focus-within/help:opacity-100">
+      <span
+        className="pointer-events-none invisible absolute top-full left-0 z-30 w-[min(18rem,calc(100vw-1rem))] pt-1 opacity-0 group-hover/help:pointer-events-auto group-hover/help:visible group-hover/help:opacity-100 group-focus-within/help:pointer-events-auto group-focus-within/help:visible group-focus-within/help:opacity-100"
+        style={{ transform: `translateX(${shift}px)` }}
+      >
         <span
           id={noteId}
           role="tooltip"
-          className="block w-[min(18rem,calc(100vw-2.5rem))] rounded-xl border border-border bg-surface p-3 text-left text-xs leading-relaxed font-normal text-muted shadow-card"
+          className="block rounded-xl border border-border bg-surface p-3 text-left text-xs leading-relaxed font-normal text-muted shadow-card"
         >
           {children}
         </span>

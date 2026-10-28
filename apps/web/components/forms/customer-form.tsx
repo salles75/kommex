@@ -82,6 +82,10 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
       complement: optionalText(form.get('complement')),
       district: optionalText(form.get('district')),
       city: optionalText(form.get('city')),
+      cityCode: (() => {
+        const code = String(form.get('cityCode') ?? '').replace(/\D/g, '');
+        return code.length === 7 ? code : null;
+      })(),
       state: optionalText(form.get('state'))?.toUpperCase(),
       country: optionalText(form.get('country')),
       creditLimit: price,
@@ -302,6 +306,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
                 autoComplete="address-level2"
                 defaultValue={customer?.city ?? ''}
               />
+              <input type="hidden" name="cityCode" defaultValue={customer?.cityCode ?? ''} />
             </Field>
             <Field id="customer-state" label="UF">
               <Input

@@ -8,7 +8,7 @@ import { DomainError } from '../common/http';
 import { assertPublicHttpUrl } from './listing-page';
 
 const READY_PRICE =
-  '.ui-pdp-price__second-line [itemprop="price"], .apex-pricetopay-value .a-offscreen, #corePrice_feature_div .a-offscreen, meta[itemprop="price"]';
+  '.ui-pdp-price__second-line [itemprop="price"], .apex-pricetopay-value .a-offscreen, #corePrice_feature_div .a-offscreen, meta[itemprop="price"], meta[property="product:price:amount"], [data-testid*="price" i]';
 
 type SharedBrowser = { port: number; websocket: string; stop: () => void };
 
@@ -255,11 +255,13 @@ async function readPage(
       const deadline = Date.now() + 12_000;
       while (Date.now() < deadline) {
         await delay(400);
-        const ready = await pageSession.evaluate(`Boolean(document.querySelector(${JSON.stringify(READY_PRICE)}))`);
+        const ready = await pageSession.evaluate(
+          `Boolean(document.querySelector(${JSON.stringify(READY_PRICE)}) || /R\\$\\s*\\d/.test((document.body && document.body.innerText) || ''))`,
+        );
         if (ready === true) break;
       }
       const href = await pageSession.evaluate('location.href');
-      const html = await pageSession.evaluate('document.documentElement ? document.documentElement.outerHTML.slice(0, 1000000) : ""');
+      const html = await pageSession.evaluate('document.documentElement ? document.documentElement.outerHTML.slice(0, 2000000) : ""');
       if (typeof href !== 'string' || typeof html !== 'string' || html.length < 1000) return null;
       if (/hubo un error accediendo/i.test(html)) return null;
       const finalUrl = await assertPublicHttpUrl(href);

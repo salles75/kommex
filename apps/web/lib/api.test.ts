@@ -255,5 +255,11 @@ describe('API adapters', () => {
         detail: 'Fiscal data missing: organization.document, branch.state, branch.city, items.0.cfop',
       }),
     ).toBe('Faltam dados fiscais: CNPJ da empresa, UF da filial, cidade da filial, CFOP do produto.');
+    expect(
+      readApiMessage({
+        code: 'FISCAL_DATA_MISSING',
+        detail: 'Falta a UF da empresa ou da outra parte para definir o CFOP da devolução.',
+      }),
+    ).toBe('Falta a UF da empresa ou da outra parte para definir o CFOP da devolução.');
   });
 });

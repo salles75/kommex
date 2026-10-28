@@ -16,12 +16,14 @@ import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { apiFetch } from '@/lib/api';
 import { isListingImage } from '@/lib/listing-photo';
 
+import { AmazonFields, amazonExtraAttributes } from './amazon-fields';
 import { ListingFee, parseReais, reaisFromAmount, reaisFromTyping } from './listing-fee';
 import { ListingPhotos } from './listing-photos';
 
 const CHANNELS: Record<MarketplaceChannel, string> = {
   MERCADO_LIVRE: 'Mercado Livre',
   SHOPEE: 'Shopee',
+  AMAZON: 'Amazon',
 };
 
 const LISTING_TYPE_HINT = {
@@ -105,7 +107,21 @@ export function ListingForm({
   );
   const [formError, setFormError] = useState<string | null>(null);
   const [loadingFields, setLoadingFields] = useState(false);
-  const titleMax = channel === 'MERCADO_LIVRE' ? 60 : 120;
+  const [bullets, setBullets] = useState(
+    (listing?.attributes ?? [])
+      .filter((attribute) => attribute.id === 'bullet_point')
+      .map((attribute) => attribute.value)
+      .join('\n'),
+  );
+  const [manufacturer, setManufacturer] = useState(
+    listing?.attributes.find((attribute) => attribute.id === 'manufacturer')?.value ?? '',
+  );
+  const [searchTerms, setSearchTerms] = useState(
+    listing?.attributes.find((attribute) => attribute.id === 'generic_keyword')?.value ?? '',
+  );
+  const [color, setColor] = useState(listing?.attributes.find((attribute) => attribute.id === 'color')?.value ?? '');
+  const [size, setSize] = useState(listing?.attributes.find((attribute) => attribute.id === 'size')?.value ?? '');
+  const titleMax = channel === 'MERCADO_LIVRE' ? 60 : channel === 'SHOPEE' ? 120 : 200;
   const fieldId = (name: string) => `${listing?.id ?? 'new'}-${name}`;
 
   useEffect(() => {
@@ -204,6 +220,24 @@ export function ListingForm({
       setFormError('Informe os dias da garantia.');
       return;
     }
+    if (channel === 'AMAZON') {
+      if (!/^[A-Za-z0-9_]{2,80}$/.test(categoryId.trim())) {
+        setFormError('O tipo de produto da Amazon usa letras, números e sublinhado. Exemplo: LUGGAGE.');
+        return;
+      }
+      if (!brand.trim()) {
+        setFormError('A Amazon exige a marca.');
+        return;
+      }
+      if (!/^\d{8,14}$/.test(gtin.trim())) {
+        setFormError('A Amazon exige o EAN, com 8 a 14 dígitos.');
+        return;
+      }
+      if (imageUrls.some((image) => !image.startsWith('https://'))) {
+        setFormError('A Amazon exige foto em endereço https público. O envio interno do Kommex não serve neste canal.');
+        return;
+      }
+    }
     const missing = fields.find((field) => field.required && !attributeValues[field.id]?.trim());
     if (missing) {
       setFormError(`Preencha o campo obrigatório: ${missing.name}.`);
@@ -220,17 +254,20 @@ export function ListingForm({
       brand: brand.trim() || undefined,
       gtin: gtin.trim() || undefined,
       imageUrls,
-      weightKg: channel === 'SHOPEE' ? parsedWeight ?? undefined : undefined,
-      packageLengthCm: channel === 'SHOPEE' ? parsedLength ?? undefined : undefined,
-      packageWidthCm: channel === 'SHOPEE' ? parsedWidth ?? undefined : undefined,
-      packageHeightCm: channel === 'SHOPEE' ? parsedHeight ?? undefined : undefined,
+      weightKg: channel === 'MERCADO_LIVRE' ? undefined : parsedWeight ?? undefined,
+      packageLengthCm: channel === 'MERCADO_LIVRE' ? undefined : parsedLength ?? undefined,
+      packageWidthCm: channel === 'MERCADO_LIVRE' ? undefined : parsedWidth ?? undefined,
+      packageHeightCm: channel === 'MERCADO_LIVRE' ? undefined : parsedHeight ?? undefined,
       listingType: channel === 'MERCADO_LIVRE' ? listingType : undefined,
       warrantyType: channel === 'MERCADO_LIVRE' ? warrantyType : undefined,
       warrantyDays: channel === 'MERCADO_LIVRE' && warrantyType !== 'NONE' && parsedDays != null ? parsedDays : undefined,
       logisticId: channel === 'SHOPEE' && logisticId ? Number(logisticId) : undefined,
-      attributes: fields
-        .map((field) => ({ id: field.id, value: (attributeValues[field.id] ?? '').trim() }))
-        .filter((attribute) => attribute.value),
+      attributes: [
+        ...fields
+          .map((field) => ({ id: field.id, value: (attributeValues[field.id] ?? '').trim() }))
+          .filter((attribute) => attribute.value),
+        ...(channel === 'AMAZON' ? amazonExtraAttributes({ bullets, manufacturer, searchTerms, color, size }) : []),
+      ],
     });
   }
 
@@ -279,6 +316,7 @@ export function ListingForm({
         >
           <option value="MERCADO_LIVRE">Mercado Livre</option>
           <option value="SHOPEE">Shopee</option>
+          <option value="AMAZON">Amazon</option>
         </Select>
       </Field>
       <Field
@@ -286,7 +324,7 @@ export function ListingForm({
         label="Título do anúncio"
         required
         hint={`${title.trim().length} de ${titleMax} caracteres. ${CHANNELS[channel]} exige de 20 a ${titleMax}.`}
-        info="É o nome que o comprador vê na busca. O Mercado Livre aceita de 20 a 60 caracteres. A Shopee aceita de 20 a 120. Abaixo ou acima disso, o canal recusa o anúncio."
+        info="É o nome que o comprador vê na busca. O Mercado Livre aceita de 20 a 60 caracteres. A Shopee aceita de 20 a 120. A Amazon aceita de 20 a 200. Abaixo ou acima disso, o canal recusa o anúncio."
       >
         <Input id={fieldId('title')} value={title} maxLength={titleMax} required onChange={(event) => setTitle(event.target.value)} />
       </Field>
@@ -354,7 +392,8 @@ export function ListingForm({
       <Field
         id={fieldId('brand')}
         label="Marca"
-        hint="Opcional. Se ficar vazio, o anúncio segue sem marca."
+        required={channel === 'AMAZON'}
+        hint={channel === 'AMAZON' ? 'Obrigatório na Amazon.' : 'Opcional. Se ficar vazio, o anúncio segue sem marca.'}
         info="Se ficar vazio, o anúncio segue sem marca. Algumas categorias exigem a marca de outro jeito, no campo que aparece depois de carregar a categoria."
       >
         <Input id={fieldId('brand')} value={brand} maxLength={120} onChange={(event) => setBrand(event.target.value)} />
@@ -362,7 +401,8 @@ export function ListingForm({
       <Field
         id={fieldId('gtin')}
         label="Código de barras (GTIN)"
-        hint="EAN ou GTIN, quando o produto tiver."
+        required={channel === 'AMAZON'}
+        hint={channel === 'AMAZON' ? 'Obrigatório na Amazon: EAN de 8 a 14 dígitos.' : 'EAN ou GTIN, quando o produto tiver.'}
         info="EAN ou GTIN impresso na embalagem. O marketplace usa para achar o produto no catálogo. Sem código, deixe em branco."
       >
         <Input id={fieldId('gtin')} value={gtin} maxLength={20} onChange={(event) => setGtin(event.target.value)} />
@@ -435,7 +475,7 @@ export function ListingForm({
             />
           </Field>
         </>
-      ) : (
+      ) : channel === 'SHOPEE' ? (
         <>
           <Field
             id="shopee-category"
@@ -499,7 +539,32 @@ export function ListingForm({
             </Select>
           </Field>
         </>
+      ) : (
+        <AmazonFields
+          categoryId={categoryId}
+          setCategoryId={setCategoryId}
+          bullets={bullets}
+          setBullets={setBullets}
+          manufacturer={manufacturer}
+          setManufacturer={setManufacturer}
+          searchTerms={searchTerms}
+          setSearchTerms={setSearchTerms}
+          color={color}
+          setColor={setColor}
+          size={size}
+          setSize={setSize}
+          weightKg={weightKg}
+          setWeightKg={setWeightKg}
+          lengthCm={lengthCm}
+          setLengthCm={setLengthCm}
+          widthCm={widthCm}
+          setWidthCm={setWidthCm}
+          heightCm={heightCm}
+          setHeightCm={setHeightCm}
+        />
       )}
+      {channel === 'AMAZON' ? null : (
+      <>
       <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
         <Button type="button" variant="secondary" disabled={loadingFields || !categoryId.trim()} onClick={() => void loadAttributes()}>
           {loadingFields ? 'Consultando...' : 'Carregar campos da categoria'}
@@ -531,6 +596,8 @@ export function ListingForm({
           )}
         </Field>
       ))}
+      </>
+      )}
       {formError ? (
         <p className="text-sm text-danger sm:col-span-2" role="alert">
           {formError}

@@ -23,6 +23,16 @@ const optionalText = (max: number) =>
     z.string().trim().min(1).max(max).nullable().optional(),
   );
 
+const optionalCityCode = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  z
+    .string()
+    .trim()
+    .regex(/^[0-9]{7}$/)
+    .nullable()
+    .optional(),
+);
+
 export const updateOrganizationRequestSchema = z
   .object({
     name: z.string().trim().min(2).max(160).optional(),
@@ -30,6 +40,7 @@ export const updateOrganizationRequestSchema = z
     stateRegistration: optionalText(40),
     municipalRegistration: optionalText(40),
     taxRegime: taxRegimeSchema.nullable().optional(),
+    ibsCbsEmission: z.boolean().optional(),
     email: z.string().trim().toLowerCase().email().nullable().optional(),
     phone: optionalText(40),
     zipCode: optionalText(20),
@@ -38,6 +49,7 @@ export const updateOrganizationRequestSchema = z
     complement: optionalText(120),
     district: optionalText(120),
     city: optionalText(120),
+    cityCode: optionalCityCode,
     state: z
       .string()
       .trim()
@@ -60,6 +72,7 @@ export const updateBranchRequestSchema = z
     complement: optionalText(120),
     district: optionalText(120),
     city: optionalText(120),
+    cityCode: optionalCityCode,
     state: z
       .string()
       .trim()
@@ -71,7 +84,7 @@ export const updateBranchRequestSchema = z
     crt: z
       .string()
       .trim()
-      .regex(/^[123]$/)
+      .regex(/^[1-4]$/)
       .nullable()
       .optional(),
     nfeSeries: z.string().trim().min(1).max(10).optional(),
@@ -155,6 +168,15 @@ export const closeCashSessionRequestSchema = z
   .strict();
 export type CloseCashSessionRequest = z.infer<typeof closeCashSessionRequestSchema>;
 
+export const uploadFiscalCertificateRequestSchema = z
+  .object({
+    branchId: uuidSchema,
+    pfxBase64: z.string().trim().min(32).max(200_000),
+    password: z.string().min(1).max(200),
+  })
+  .strict();
+export type UploadFiscalCertificateRequest = z.infer<typeof uploadFiscalCertificateRequestSchema>;
+
 export const issueFiscalDocumentRequestSchema = z
   .object({
     salesOrderId: uuidSchema,
@@ -175,6 +197,19 @@ export const issueFiscalDocumentRequestSchema = z
   })
   .strict();
 export type IssueFiscalDocumentRequest = z.infer<typeof issueFiscalDocumentRequestSchema>;
+
+export const issueReturnFiscalDocumentRequestSchema = z
+  .object({
+    salesReturnId: uuidSchema.optional(),
+    purchaseReturnId: uuidSchema.optional(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict()
+  .refine(
+    (value) => Number(Boolean(value.salesReturnId)) + Number(Boolean(value.purchaseReturnId)) === 1,
+    'Informe a devolução de venda ou a de compra.',
+  );
+export type IssueReturnFiscalDocumentRequest = z.infer<typeof issueReturnFiscalDocumentRequestSchema>;
 
 export const settleTitleRequestSchema = z
   .object({

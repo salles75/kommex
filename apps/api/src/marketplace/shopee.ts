@@ -420,6 +420,65 @@ export async function shopeeCategoryFields(
   });
 }
 
+export async function listShopeeOrders(
+  config: ShopeeApp,
+  token: string,
+  shopId: string,
+): Promise<Array<{ externalId: string; buyerName: string; lines: Array<{ sku: string; quantity: number; unitPrice: number }> }>> {
+  const now = Math.floor(Date.now() / 1000);
+  const listed = await shopeeJson(config, '/api/v2/order/get_order_list', {
+    shop: { token, shopId },
+    query: {
+      time_range_field: 'create_time',
+      time_from: String(now - 14 * 24 * 60 * 60),
+      time_to: String(now),
+      page_size: '20',
+      order_status: 'READY_TO_SHIP',
+    },
+  });
+  const response = listed.response && typeof listed.response === 'object' ? (listed.response as Record<string, unknown>) : {};
+  const orderList = Array.isArray(response.order_list) ? response.order_list : [];
+  const sns = orderList.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const sn = (item as Record<string, unknown>).order_sn;
+    return typeof sn === 'string' && sn ? [sn] : [];
+  });
+  if (sns.length === 0) return [];
+  const detail = await shopeeJson(config, '/api/v2/order/get_order_detail', {
+    shop: { token, shopId },
+    query: {
+      order_sn_list: sns.join(','),
+      response_optional_fields: 'item_list,buyer_username',
+    },
+  });
+  const detailResponse = detail.response && typeof detail.response === 'object' ? (detail.response as Record<string, unknown>) : {};
+  const orders = Array.isArray(detailResponse.order_list) ? detailResponse.order_list : [];
+  return orders.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const order = item as Record<string, unknown>;
+    const externalId = typeof order.order_sn === 'string' ? order.order_sn : '';
+    if (!externalId) return [];
+    const buyerName = typeof order.buyer_username === 'string' && order.buyer_username.trim()
+      ? order.buyer_username.trim()
+      : 'Comprador Shopee';
+    const rows = Array.isArray(order.item_list) ? order.item_list : [];
+    const lines = rows.flatMap((row) => {
+      if (!row || typeof row !== 'object') return [];
+      const line = row as Record<string, unknown>;
+      const sku = typeof line.item_sku === 'string' && line.item_sku.trim()
+        ? line.item_sku.trim()
+        : typeof line.model_sku === 'string'
+          ? line.model_sku.trim()
+          : '';
+      const quantity = typeof line.model_quantity_purchased === 'number' ? line.model_quantity_purchased : Number(line.model_quantity_purchased);
+      const unitPrice = typeof line.model_discounted_price === 'number' ? line.model_discounted_price : Number(line.model_discounted_price);
+      if (!sku || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice)) return [];
+      return [{ sku, quantity, unitPrice }];
+    });
+    return lines.length > 0 ? [{ externalId, buyerName, lines }] : [];
+  });
+}
+
 export async function unlistShopeeItem(
   config: ShopeeApp,
   token: string,

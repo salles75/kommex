@@ -35,6 +35,7 @@ function applyAddress(form: HTMLFormElement, address: AddressLookup, overwriteSt
   writeField(form, 'complement', address.complement, false);
   writeField(form, 'district', address.district, overwriteStreet);
   writeField(form, 'city', address.city, overwriteStreet);
+  writeField(form, 'cityCode', address.cityCode, true);
   writeField(form, 'state', address.state, overwriteStreet);
   writeField(form, 'country', 'Brasil', false);
   form.dispatchEvent(new CustomEvent('kommex-fill', { detail: { zipCode } }));

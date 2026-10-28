@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -8,7 +9,13 @@ import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import type { FiscalDocument } from '@/lib/screen-data';
 
-export function IssueSaleNote({ salesOrderId }: { salesOrderId: string }): React.ReactNode {
+export function IssueSaleNote({
+  salesOrderId,
+  fiscalHref,
+}: {
+  salesOrderId: string;
+  fiscalHref?: string;
+}): React.ReactNode {
   const issue = usePermission('fiscal.issue');
   const [busy, setBusy] = useState<'NFCE' | 'NFE' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -60,6 +67,11 @@ export function IssueSaleNote({ salesOrderId }: { salesOrderId: string }): React
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
+          {fiscalHref ? (
+            <Button asChild>
+              <Link href={fiscalHref}>Abrir no Fiscal</Link>
+            </Button>
+          ) : null}
           <Button type="button" disabled={busy !== null} onClick={() => void emit('NFCE')}>
             {busy === 'NFCE' ? 'Emitindo...' : 'Emitir NFC-e'}
           </Button>

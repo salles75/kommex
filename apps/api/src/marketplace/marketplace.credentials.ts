@@ -8,6 +8,7 @@ import { marketplaceApps } from '../database/schema';
 import { openSecret } from './marketplace-secret';
 import { mercadoLivreAppFromEnvironment, type MercadoLivreApp } from './mercado-livre';
 import { shopeeAppFromEnvironment, type ShopeeApp } from './shopee';
+import type { AmazonApp } from './amazon';
 
 @Injectable()
 export class MarketplaceCredentials {
@@ -52,6 +53,23 @@ export class MarketplaceCredentials {
       );
     }
     return fallback;
+  }
+
+  async amazonApp(organizationId: string): Promise<AmazonApp> {
+    const row = await this.appRow(organizationId, 'AMAZON');
+    if (!row?.apiHost) {
+      throw domainProblem(
+        'MARKETPLACE_NOT_CONFIGURED',
+        'Cadastre o aplicativo da Amazon em APIs.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    return {
+      clientId: row.clientId,
+      clientSecret: this.readSecret(row.clientSecret),
+      applicationId: row.apiHost,
+      redirectUri: row.redirectUri,
+    };
   }
 
   private async appRow(organizationId: string, channel: MarketplaceChannel) {

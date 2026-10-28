@@ -195,6 +195,8 @@ export function ProductForm({
       icmsRate: optionalNumber(form.get('icmsRate')),
       pisRate: optionalNumber(form.get('pisRate')),
       cofinsRate: optionalNumber(form.get('cofinsRate')),
+      ibsCbsCst: optionalText(form.get('ibsCbsCst')) ?? null,
+      cClassTrib: optionalText(form.get('cClassTrib')) ?? null,
       grossWeight: optionalNumber(form.get('grossWeight')),
       netWeight: optionalNumber(form.get('netWeight')),
       dimensionsLength: optionalNumber(form.get('dimensionsLength')),
@@ -243,6 +245,8 @@ export function ProductForm({
       'icmsRate',
       'pisRate',
       'cofinsRate',
+      'ibsCbsCst',
+      'cClassTrib',
       'status',
       'active',
     ]);
@@ -794,7 +798,7 @@ export function ProductForm({
             description={
               catalogLocked
                 ? 'Sua função não altera custo, estoque mínimo nem dados fiscais do produto.'
-                : 'Estes códigos ficam no produto. Esta tela não envia nota para a SEFAZ.'
+                : 'Estes códigos ficam no produto. IBS e CBS só entram na nota quando a empresa ligar o envio.'
             }
             disabled={catalogLocked}
           >
@@ -971,6 +975,34 @@ export function ProductForm({
                 step="0.01"
                 inputMode="decimal"
                 defaultValue={product?.cofinsRate ?? ''}
+              />
+            </Field>
+            <Field
+              id="product-ibs-cst"
+              label="CST do IBS e da CBS"
+              hint="3 dígitos. Ainda não sai na nota."
+              info="Código de 3 dígitos da tabela nacional do IBS e da CBS. O cClassTrib começa com estes dígitos. Só o CST 000, tributação integral, tem cálculo pronto. Outros códigos ficam gravados, sem o sistema inventar redução ou isenção. A nota não envia este grupo enquanto a empresa não ligar IBS e CBS."
+            >
+              <Input
+                id="product-ibs-cst"
+                name="ibsCbsCst"
+                inputMode="numeric"
+                maxLength={3}
+                defaultValue={product?.ibsCbsCst ?? ''}
+              />
+            </Field>
+            <Field
+              id="product-c-class-trib"
+              label="cClassTrib"
+              hint="6 dígitos da tabela nacional."
+              info="Classificação tributária de 6 dígitos. Os 3 primeiros repetem o CST. Copie o código do contador, da tabela nacional. O Kommex não traz essa tabela e não envia o grupo na nota até a empresa ligar o envio."
+            >
+              <Input
+                id="product-c-class-trib"
+                name="cClassTrib"
+                inputMode="numeric"
+                maxLength={6}
+                defaultValue={product?.cClassTrib ?? ''}
               />
             </Field>
           </FormSection>

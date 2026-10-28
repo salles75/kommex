@@ -53,16 +53,7 @@ export function parseListingHtml(html: string, pageUrl: string): PublicListing {
     metaContent(html, 'twitter:title') ||
     tagText(html, 'title') ||
     '';
-  const price =
-    mercadoLivreShelfPrice(html) ||
-    amazonShelfPrice(html) ||
-    structured.price ||
-    itemPropPrice(html) ||
-    visiblePrice(html) ||
-    normalizePrice(metaContent(html, 'product:price:amount')) ||
-    normalizePrice(metaContent(html, 'og:price:amount')) ||
-    embeddedPrice(html) ||
-    null;
+  const price = publishedPrice(html, structured.price);
   return {
     url: url.toString(),
     site: url.hostname.replace(/^www\./i, ''),
@@ -77,14 +68,18 @@ export function looksLikeListingDocument(contentType: string, body: string): boo
   return /^\s*</.test(body.slice(0, 200));
 }
 
+export function isListingChallenge(title: string, html: string): boolean {
+  const sample = `${title}\n${html.slice(0, 4_000)}`;
+  return /captcha|validateCaptcha|não é possível acessar|acesso negado|cf-browser-verification|radware|bot manager|just a moment|robot check|houve um erro|hubo un error/i.test(
+    sample,
+  );
+}
+
 export async function readPublicListing(rawUrl: string): Promise<PublicListing> {
   const target = productPageUrl(rawUrl);
   let blocked: DomainError | null = null;
   const fetched = await fetchListing(target).catch((error: unknown) => {
-    if (
-      error instanceof DomainError &&
-      (error.message.includes('tela de acesso') || error.message.includes('não é uma página'))
-    ) {
+    if (error instanceof DomainError && recoverableListingError(error)) {
       blocked = error;
       return null;
     }
@@ -92,16 +87,22 @@ export async function readPublicListing(rawUrl: string): Promise<PublicListing> 
   });
   if (fetched?.price) return fetched;
   const rendered = await renderListingHtml(target).catch((error: unknown) => {
-    if (error instanceof DomainError) throw error;
+    if (error instanceof DomainError && !recoverableListingError(error)) throw error;
     return null;
   });
   if (rendered && !ACCESS_WALL.test(`${new URL(rendered.url).pathname}${new URL(rendered.url).search}`)) {
-    const parsed = parseListingHtml(rendered.html, rendered.url);
-    if (parsed.price) return parsed;
-    if (!fetched?.searchName && parsed.searchName) return parsed;
+    if (!isListingChallenge('', rendered.html)) {
+      const parsed = parseListingHtml(rendered.html, rendered.url);
+      if (parsed.price) return parsed;
+      if (!fetched?.searchName && parsed.searchName && !isListingChallenge(parsed.title, rendered.html)) return parsed;
+    }
   }
   if (fetched) return fetched;
   throw blocked ?? new DomainError('A página abriu, mas não mostrou o nome nem o preço do anúncio.');
+}
+
+function recoverableListingError(error: DomainError): boolean {
+  return /tela de acesso|não é uma página|não abriu|verificação|não mostrou o nome|redirecionou/i.test(error.message);
 }
 
 async function renderListingHtml(rawUrl: string): Promise<{ url: string; html: string } | null> {
@@ -142,6 +143,9 @@ async function fetchListing(rawUrl: string): Promise<PublicListing> {
       throw new DomainError('Esse link não é uma página de anúncio.');
     }
     const listing = parseListingHtml(html, current.toString());
+    if (isListingChallenge(listing.title, html)) {
+      throw new DomainError('Esse site pediu uma verificação em vez de mostrar o anúncio.');
+    }
     if (!listing.searchName && !listing.price) {
       throw new DomainError('A página abriu, mas não mostrou o nome nem o preço do anúncio.');
     }
@@ -152,14 +156,14 @@ async function fetchListing(rawUrl: string): Promise<PublicListing> {
 
 async function readListingHtml(response: Response): Promise<string> {
   const reader = response.body?.getReader();
-  if (!reader) return (await response.text()).slice(0, 1_000_000);
+  if (!reader) return (await response.text()).slice(0, 2_000_000);
   const decoder = new TextDecoder();
   let html = '';
-  while (html.length < 1_000_000) {
+  while (html.length < 2_000_000) {
     const { done, value } = await reader.read();
     if (done) break;
     html += decoder.decode(value, { stream: true });
-    if ((amazonShelfPrice(html) || mercadoLivreShelfPrice(html)) && html.includes('</title>')) {
+    if (html.includes('</title>') && confidentPrice(html)) {
       await reader.cancel().catch(() => undefined);
       break;
     }
@@ -253,6 +257,30 @@ function isPrivateAddress(address: string): boolean {
   return false;
 }
 
+function publishedPrice(html: string, structuredPrice: string | null): string | null {
+  return (
+    confidentPrice(html, structuredPrice) ||
+    nextDataPrice(html) ||
+    dataPrice(html) ||
+    labeledPrice(html) ||
+    visibleCurrency(plainText(html))
+  );
+}
+
+function confidentPrice(html: string, structuredPrice: string | null = null): string | null {
+  return (
+    mercadoLivreShelfPrice(html) ||
+    amazonShelfPrice(html) ||
+    splitShelfPrice(html) ||
+    structuredPrice ||
+    jsonLdProduct(html).price ||
+    itemPropPrice(html) ||
+    visiblePrice(html) ||
+    normalizePrice(metaContent(html, 'product:price:amount')) ||
+    normalizePrice(metaContent(html, 'og:price:amount'))
+  );
+}
+
 function mercadoLivreShelfPrice(html: string): string | null {
   const current = html.match(
     /ui-pdp-price__second-line[\s\S]{0,1600}?itemprop=["']price["'][^>]*content=["']([\d.]+)["']/i,
@@ -275,7 +303,8 @@ function amazonShelfPrice(html: string): string | null {
   if (whole?.[1] && whole[2] && (block || html.slice(0, html.indexOf(whole[0]))).includes('apex-pricetopay')) {
     return normalizePrice(`${whole[1].replace(/\./g, '')},${whole[2]}`);
   }
-  return null;
+  const amount = html.match(/"priceAmount"\s*:\s*([\d.]+)/)?.[1];
+  return amount ? normalizePrice(amount) : null;
 }
 
 function itemPropPrice(html: string): string | null {
@@ -284,11 +313,87 @@ function itemPropPrice(html: string): string | null {
   return normalizePrice(attributes(tag).content);
 }
 
-function embeddedPrice(html: string): string | null {
-  const current = html.match(/"price"\s*:\s*\{[^{}]{0,120}"value"\s*:\s*([\d.]+)/);
+function nextDataPrice(html: string): string | null {
+  const raw = html.match(/<script\b[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i)?.[1];
+  if (!raw) return null;
+  try {
+    const found: string[] = [];
+    collectSalePrices(JSON.parse(raw) as unknown, found, 0);
+    const unique = [...new Set(found)];
+    return unique.length === 1 ? unique[0]! : null;
+  } catch {
+    return null;
+  }
+}
+
+function collectSalePrices(node: unknown, found: string[], depth: number): void {
+  if (depth > 7 || found.length > 3) return;
+  if (Array.isArray(node)) {
+    if (node.length > 6) return;
+    for (const item of node) collectSalePrices(item, found, depth + 1);
+    return;
+  }
+  if (!node || typeof node !== 'object') return;
+  const record = node as Record<string, unknown>;
+  const sale =
+    normalizePrice(record.salePrice) ??
+    normalizePrice(record.bestPrice) ??
+    normalizePrice(record.currentPrice) ??
+    normalizePrice(record.sellingPrice) ??
+    normalizePrice(record.price);
+  const named = typeof record.name === 'string' || typeof record.title === 'string' || record.offers != null;
+  if (sale && named && sale !== '0.00') found.push(sale);
+  for (const value of Object.values(record)) {
+    if (value && typeof value === 'object') collectSalePrices(value, found, depth + 1);
+  }
+}
+
+function splitShelfPrice(html: string): string | null {
+  const block = html.match(/data-testid=["'](?:price-value|product-price)["'][\s\S]{0,900}/i)?.[0];
+  if (!block) return null;
+  const integer = block.match(/data-testid=["'][^"']*integer[^"']*["'][^>]*>([\d.]+)/i)?.[1];
+  if (!integer) return null;
+  const cents = block.match(/data-testid=["'][^"']*cents[^"']*["'][^>]*>\s*,?\s*(\d{2})/i)?.[1];
+  return normalizePrice(cents ? `${integer.replace(/\./g, '')},${cents}` : integer.replace(/\./g, ''));
+}
+
+function dataPrice(html: string): string | null {
+  const match = html.match(/\b(?:data-price|data-product-price|data-sale-price)=["']([\d.,]+)["']/i);
+  return match?.[1] ? normalizePrice(match[1]) : null;
+}
+
+function labeledPrice(html: string): string | null {
+  const match = html.match(
+    /(?:itemprop=["']price["']|class=["'][^"']*(?:price|preco|valor)[^"']*["']|data-testid=["'][^"']*price[^"']*["'])[^>]*>([\s\S]{0,400})/i,
+  );
+  if (!match?.[1]) return null;
+  const text = plainText(match[1]);
+  return visibleCurrency(text) ?? normalizePrice(text.match(/(\d{1,3}(?:\.\d{3})*,\d{2}|\d+[.,]\d{2})/)?.[1] ?? '');
+}
+
+function plainText(html: string): string {
+  return decodeText(
+    html
+      .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<(s|del)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<[^>]+>/g, ' '),
+  );
+}
+
+function visibleCurrency(text: string): string | null {
+  const joined = text
+    .replace(/(\d)\s*,\s*(\d{2})\b/g, '$1,$2')
+    .replace(/R\$\s*(\d[\d.]*)\s+(\d{2})\b/g, (_, whole: string, cents: string) => `R$${whole},${cents}`);
+  const current = joined.match(/\bpor\s+R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i);
   if (current?.[1]) return normalizePrice(current[1]);
-  const plain = html.match(/"price"\s*:\s*([\d.]+)/);
-  return plain?.[1] ? normalizePrice(plain[1]) : null;
+  for (const match of joined.matchAll(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/gi)) {
+    const index = match.index ?? 0;
+    const before = joined.slice(Math.max(0, index - 28), index).toLowerCase();
+    if (/\d\s*x\s*de\s*$/.test(before) || /vez(?:es)?\s+de\s*$/.test(before) || /frete\s*$/.test(before)) continue;
+    return normalizePrice(match[1] ?? '');
+  }
+  return null;
 }
 
 function visiblePrice(html: string): string | null {

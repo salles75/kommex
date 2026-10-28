@@ -355,6 +355,38 @@ export async function mercadoLivreListingPrices(input: {
   return parsed;
 }
 
+export async function listMercadoLivreOrders(token: string, sellerId: string): Promise<Array<{
+  externalId: string;
+  buyerName: string;
+  lines: Array<{ sku: string; quantity: number; unitPrice: number }>;
+}>> {
+  const payload = await mlJson(
+    token,
+    `/orders/search?seller=${encodeURIComponent(sellerId)}&order.status=paid&sort=date_desc&limit=20`,
+  );
+  const results = Array.isArray(payload.results) ? payload.results : [];
+  return results.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const order = item as Record<string, unknown>;
+    const externalId = order.id == null ? '' : String(order.id);
+    if (!externalId) return [];
+    const buyer = order.buyer && typeof order.buyer === 'object' ? (order.buyer as Record<string, unknown>) : {};
+    const buyerName = typeof buyer.nickname === 'string' && buyer.nickname.trim() ? buyer.nickname.trim() : 'Comprador Mercado Livre';
+    const rows = Array.isArray(order.order_items) ? order.order_items : [];
+    const lines = rows.flatMap((row) => {
+      if (!row || typeof row !== 'object') return [];
+      const line = row as Record<string, unknown>;
+      const product = line.item && typeof line.item === 'object' ? (line.item as Record<string, unknown>) : {};
+      const sku = typeof product.seller_sku === 'string' ? product.seller_sku.trim() : '';
+      const quantity = typeof line.quantity === 'number' ? line.quantity : Number(line.quantity);
+      const unitPrice = typeof line.unit_price === 'number' ? line.unit_price : Number(line.unit_price);
+      if (!sku || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice)) return [];
+      return [{ sku, quantity, unitPrice }];
+    });
+    return lines.length > 0 ? [{ externalId, buyerName, lines }] : [];
+  });
+}
+
 export async function writeMercadoLivreDescription(
   token: string,
   itemId: string,

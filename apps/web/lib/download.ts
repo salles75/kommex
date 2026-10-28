@@ -1,9 +1,13 @@
-export function downloadBase64(fileName: string, contentBase64: string): void {
+export function downloadBase64(
+  fileName: string,
+  contentBase64: string,
+  mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+): void {
   const binary = atob(contentBase64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   const blob = new Blob([bytes], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    type: mime,
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

@@ -13,6 +13,7 @@ import {
   IconNotes,
   IconBasket,
   IconShoppingCart,
+  IconReceipt,
   IconBuildingStore,
   IconShield,
   IconSun,
@@ -24,6 +25,7 @@ import {
   IconBook,
   IconKey,
   IconChartBar,
+  IconGauge,
   IconWorld,
   IconX,
 } from '@tabler/icons-react';
@@ -32,12 +34,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
 
 import { LogoMark } from '@/components/layout/logo-mark';
+import { NotificationBell } from '@/components/layout/notification-bell';
 import { canSession } from '@/lib/api';
 import { SessionAccessProvider } from '@/lib/access';
 import { initials } from '@/lib/format';
 import { prefetchRoute, warmShell } from '@/lib/preload';
 import { resetResourceCache } from '@/lib/resource-cache';
-import { clearSessionCache, loadSession } from '@/lib/session';
+import { clearSessionCache, loadSession, peekSession } from '@/lib/session';
 import { cn } from '@/lib/styles';
 import type { SessionUserView } from '@/lib/types';
 
@@ -86,6 +89,8 @@ const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
     label: 'Marketplace',
     items: [
       { href: '/marketplace', label: 'Anúncios', icon: IconWorld, permission: 'marketplace.manage' },
+      { href: '/marketplace/vendas', label: 'Vendas', icon: IconReceipt, permission: 'marketplace.manage' },
+      { href: '/marketplace/metricas', label: 'Métricas', icon: IconGauge, permission: 'marketplace.manage' },
       { href: '/marketplace/inteligencia', label: 'Inteligência', icon: IconChartBar, permission: 'marketplace.manage' },
       { href: '/marketplace/apis', label: 'APIs', icon: IconKey, permission: 'marketplace.manage' },
     ],
@@ -116,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [user, setUser] = useState<SessionUserView | null>(null);
+  const [user, setUser] = useState<SessionUserView | null>(() => peekSession());
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -148,14 +153,12 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
   }, [pathname]);
 
   useEffect(() => {
-    const start = () => warmShell(pathname);
-    if (typeof window.requestIdleCallback === 'function') {
-      const idle = window.requestIdleCallback(start);
-      return () => window.cancelIdleCallback(idle);
-    }
-    const timer = window.setTimeout(start, 500);
-    return () => window.clearTimeout(timer);
-  }, [pathname]);
+    if (!user) return;
+    const hrefs = visibleItems(navigation, user, true).map((item) => item.href);
+    warmShell(pathname, hrefs, (href) => {
+      void router.prefetch(href);
+    });
+  }, [pathname, router, user]);
 
   async function logout() {
     setLoggingOut(true);
@@ -169,6 +172,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
     }
   }
 
+  const sessionReady = user != null || sessionError != null;
   const firstName = user?.name?.trim().split(/\s+/)[0];
   const railHrefs = new Set(railNavigation.map((item) => item.href));
   const moreActive = moreNavigation.some((group) =>
@@ -189,7 +193,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
           <LogoMark />
         </Link>
         <nav className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto" aria-label="Módulos">
-          {visibleItems(railNavigation, user).map((item) => (
+          {visibleItems(railNavigation, user, sessionReady).map((item) => (
             <RailLink key={item.href} item={item} pathname={pathname} />
           ))}
           <button
@@ -234,7 +238,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
                 <IconX className="size-5" />
               </button>
             </div>
-            <Navigation pathname={pathname} user={user} onNavigate={() => setMoreOpen(false)} />
+            <Navigation pathname={pathname} user={user} ready={sessionReady} onNavigate={() => setMoreOpen(false)} />
           </aside>
         </div>
       ) : null}
@@ -263,10 +267,11 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
               </button>
             </div>
             <nav className="space-y-1 px-3" aria-label="Módulos">
-              {visibleItems(railNavigation, user).map((item) => (
+              {visibleItems(railNavigation, user, sessionReady).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch
                   onClick={() => setMobileOpen(false)}
                   onMouseEnter={() => void prefetchRoute(item.href)}
                   onFocus={() => void prefetchRoute(item.href)}
@@ -279,7 +284,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
                 </Link>
               ))}
             </nav>
-            <Navigation pathname={pathname} user={user} onNavigate={() => setMobileOpen(false)} />
+            <Navigation pathname={pathname} user={user} ready={sessionReady} onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       ) : null}
@@ -306,6 +311,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
             <p className="truncate text-sm font-medium text-muted">{currentSection}</p>
           </div>
           <div className="flex items-center gap-2">
+            <NotificationBell />
             <ThemeToggle />
             <div className="flex items-center gap-3 rounded-full border border-border bg-surface py-1 pl-1 pr-1.5 shadow-card">
               <span className="grid size-9 place-items-center rounded-full bg-[#0c3f48] text-xs font-semibold text-white">
@@ -352,6 +358,7 @@ function RailLink({
   return (
     <Link
       href={item.href}
+      prefetch
       aria-current={active ? 'page' : undefined}
       aria-label={item.label}
       title={item.label}
@@ -406,7 +413,8 @@ function usePresence(open: boolean, duration: number): { present: boolean; activ
   return { present, active };
 }
 
-function visibleItems<T extends NavItem>(items: T[], user: SessionUserView | null): T[] {
+function visibleItems<T extends NavItem>(items: T[], user: SessionUserView | null, ready: boolean): T[] {
+  if (!ready) return items;
   return items.filter((item) => !item.permission || canSession(user, item.permission));
 }
 
@@ -423,14 +431,16 @@ function isCurrent(pathname: string, href: string): boolean {
 function Navigation({
   pathname,
   user,
+  ready,
   onNavigate,
 }: {
   pathname: string;
   user: SessionUserView | null;
+  ready: boolean;
   onNavigate?: () => void;
 }): React.ReactNode {
   const groups = moreNavigation
-    .map((group) => ({ ...group, items: visibleItems(group.items, user) }))
+    .map((group) => ({ ...group, items: visibleItems(group.items, user, ready) }))
     .filter((group) => group.items.length > 0);
   return (
     <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label="Demais módulos">
@@ -465,6 +475,7 @@ function NavLink({
   return (
     <Link
       href={item.href}
+      prefetch
       aria-current={active ? 'page' : undefined}
       onClick={onNavigate}
       onMouseEnter={() => void prefetchRoute(item.href)}
@@ -482,31 +493,21 @@ function NavLink({
   );
 }
 
-function systemPrefersDark(): boolean {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
-}
-
 function themeIsDark(): boolean {
-  const theme = document.documentElement.dataset.theme;
-  if (theme === 'dark') return true;
-  if (theme === 'light') return false;
-  return systemPrefersDark();
+  return document.documentElement.dataset.theme === 'dark';
 }
 
 function ThemeToggle(): React.ReactNode {
   const dark = useSyncExternalStore(
     (notify) => {
-      const media = window.matchMedia('(prefers-color-scheme: dark)');
       const onStorage = (event: StorageEvent) => {
         if (event.key === 'kommex-theme') notify();
       };
       window.addEventListener('kommex-theme-change', notify);
       window.addEventListener('storage', onStorage);
-      media.addEventListener('change', notify);
       return () => {
         window.removeEventListener('kommex-theme-change', notify);
         window.removeEventListener('storage', onStorage);
-        media.removeEventListener('change', notify);
       };
     },
     themeIsDark,

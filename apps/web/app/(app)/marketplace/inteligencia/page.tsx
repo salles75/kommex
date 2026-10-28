@@ -75,7 +75,7 @@ export default function MarketIntelligencePage(): React.ReactNode {
   const products = catalog.data ?? [];
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5 overflow-x-clip">
+    <div className="flex min-h-full w-full min-w-0 flex-col gap-4 overflow-x-clip">
       <PageHeader
         title="Inteligência de mercado"
         description="Menor, média e maior preço da pesquisa, e a margem do seu preço."
@@ -85,7 +85,11 @@ export default function MarketIntelligencePage(): React.ReactNode {
           </Button>
         }
       />
-      <form autoComplete="off" className="grid min-w-0 gap-3 rounded-2xl border border-border bg-surface p-4 shadow-card sm:grid-cols-2" onSubmit={(event) => void search(event)}>
+      <form
+        autoComplete="off"
+        className={`grid w-full content-start gap-3 rounded-2xl border border-border bg-surface p-4 shadow-card sm:grid-cols-2 xl:grid-cols-4 ${report ? '' : 'min-h-0 flex-1'}`}
+        onSubmit={(event) => void search(event)}
+      >
         <Field id="market-query" label="O que vender" info="Use o nome como o comprador busca. Dois caracteres já consultam a categoria.">
           <Input id="market-query" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ex.: cadeira gamer" />
         </Field>
@@ -117,19 +121,23 @@ export default function MarketIntelligencePage(): React.ReactNode {
         <Field id="market-cost" label="Seu custo" info="O que você paga na mercadoria, sem frete. Sem este valor a tela mostra a tarifa, mas não o lucro.">
           <Input id="market-cost" inputMode="decimal" value={cost} onChange={(event) => setCost(event.target.value)} placeholder="0,00" />
         </Field>
-        <div className="sm:col-span-2">
+        <div className="sm:col-span-2 xl:col-span-4">
           <Field id="market-link" label="Link do anúncio" info="Cole um anúncio de qualquer loja. A leitura pega o nome e o preço publicados na página e pesquisa referências parecidas.">
             <Input id="market-link" inputMode="url" value={link} onChange={(event) => setLink(event.target.value)} placeholder="https://..." />
           </Field>
         </div>
-        <div className="sm:col-span-2">
+        <div className="sm:col-span-2 xl:col-span-4">
           <Button type="submit" disabled={pending || (query.trim().length < 2 && !price.trim() && link.trim().length < 8)}>
             {pending ? 'Consultando...' : 'Analisar'}
           </Button>
         </div>
       </form>
       {failure ? <InlineAlert>{failure}</InlineAlert> : null}
-      {report ? <ReportView report={report} onSuggest={(term) => void search(undefined, term)} /> : null}
+      {report ? (
+        <div className="min-h-0 flex-1">
+          <ReportView report={report} onSuggest={(term) => void search(undefined, term)} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -146,7 +154,7 @@ function ReportView({
 
   return (
     <div className="min-w-0 space-y-3">
-      <Card className="grid min-w-0 gap-6 p-5 lg:grid-cols-[minmax(0,1.15fr)_18rem]">
+      <Card className="grid min-w-0 gap-6 p-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0">
           {report.reference ? (
             <ListingCompare reference={report.reference} />
@@ -302,6 +310,7 @@ function ListingCompare({ reference }: { reference: NonNullable<MarketIntelligen
       <a className="mt-1 block truncate text-sm text-primary" href={reference.url} target="_blank" rel="noreferrer">
         {reference.title}
       </a>
+      <p className="truncate text-xs text-muted">{reference.site}</p>
     </div>
   );
 }

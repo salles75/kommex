@@ -177,7 +177,10 @@ export function fiscalDataMessage(payload: unknown): string {
       return FISCAL_FIELD_LABELS[token] ?? token;
     });
   const unique = [...new Set(names)];
-  if (!unique.length) return PROBLEM_MESSAGES.FISCAL_DATA_MISSING!;
+  if (!unique.length) {
+    if (detail && !detail.startsWith('Fiscal data missing')) return detail;
+    return PROBLEM_MESSAGES.FISCAL_DATA_MISSING!;
+  }
   return `Faltam dados fiscais: ${unique.join(', ')}.`;
 }
 
@@ -488,6 +491,7 @@ function normalizeCustomerRecord(item: unknown): CustomerView {
     complement: customer.complement ?? null,
     district: customer.district ?? null,
     city: customer.city ?? null,
+    cityCode: customer.cityCode ?? null,
     state: customer.state ?? null,
     country: customer.country ?? null,
     creditLimit: customer.creditLimit ?? null,
@@ -546,6 +550,8 @@ function normalizeProductRecord(item: unknown): ProductView {
     icmsRate: product.icmsRate ?? null,
     pisRate: product.pisRate ?? null,
     cofinsRate: product.cofinsRate ?? null,
+    ibsCbsCst: product.ibsCbsCst ?? null,
+    cClassTrib: product.cClassTrib ?? null,
     grossWeight: product.grossWeight ?? null,
     netWeight: product.netWeight ?? null,
     dimensionsLength: product.dimensionsLength ?? null,

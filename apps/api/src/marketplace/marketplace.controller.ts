@@ -4,6 +4,8 @@ import {
   ConnectMarketplaceRequest,
   MarketplaceAttributeQuery,
   MarketplaceFeeQuery,
+  MarketplacePerformanceQuery,
+  MarketplacePricingPreviewRequest,
   MarketIntelligenceQuery,
   PublishListingRequest,
   SaveMarketplaceAppRequest,
@@ -14,6 +16,8 @@ import {
   connectMarketplaceRequestSchema,
   marketplaceAttributeQuerySchema,
   marketplaceFeeQuerySchema,
+  marketplacePerformanceQuerySchema,
+  marketplacePricingPreviewSchema,
   marketIntelligenceQuerySchema,
   publishListingRequestSchema,
   saveMarketplaceAppRequestSchema,
@@ -26,6 +30,8 @@ import { ZodValidationPipe } from '../common/http';
 import { assertPermission, AuthenticatedUser } from '../identity/identity.module';
 import { CurrentTenant } from '../tenants/tenants.module';
 import { MarketplaceMedia } from './marketplace-media';
+import { MarketplaceOrdersService } from './marketplace-orders';
+import { MarketplacePerformanceService } from './marketplace-performance';
 import { MarketplaceService } from './marketplace.service';
 import { MarketIntelligenceService } from './market-intelligence.service';
 
@@ -35,7 +41,39 @@ export class MarketplaceController {
     private readonly marketplace: MarketplaceService,
     private readonly media: MarketplaceMedia,
     private readonly intelligence: MarketIntelligenceService,
+    private readonly orders: MarketplaceOrdersService,
+    private readonly performance: MarketplacePerformanceService,
   ) {}
+
+  @Get('performance')
+  performanceReport(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Query(new ZodValidationPipe(marketplacePerformanceQuerySchema)) query: MarketplacePerformanceQuery,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.performance.performance(principal.organizationId, query.days);
+  }
+
+  @Post('pricing-preview')
+  pricingPreview(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(marketplacePricingPreviewSchema)) input: MarketplacePricingPreviewRequest,
+  ) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.performance.preview(input);
+  }
+
+  @Get('orders')
+  ordersList(@CurrentTenant() principal: AuthenticatedUser) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.orders.list(principal.organizationId);
+  }
+
+  @Post('orders/sync')
+  ordersSync(@CurrentTenant() principal: AuthenticatedUser) {
+    assertPermission(principal, 'marketplace.manage');
+    return this.orders.sync(principal);
+  }
 
   @Post('media')
   upload(

@@ -166,14 +166,10 @@ export default function SaleDetailPage(): React.ReactNode {
             <RailAction href={`/vendas/${data.id}/editar`} icon={IconPencil} label="Editar pedido" />
           ) : null}
           {confirmable ? (
-            <button
-              type="button"
-              className="flex min-h-11 items-center gap-3 rounded-xl bg-primary px-3 text-sm font-semibold text-on-primary"
-              onClick={() => setConfirmOpen(true)}
-            >
+            <Button className="w-full justify-start" onClick={() => setConfirmOpen(true)}>
               <IconCircleCheck className="size-5" />
               Confirmar venda
-            </button>
+            </Button>
           ) : null}
           {data && ['CONFIRMED', 'PICKING', 'SHIPPED'].includes(data.status.toUpperCase()) ? (
             <div className="px-2 py-2">
@@ -190,14 +186,14 @@ export default function SaleDetailPage(): React.ReactNode {
             <RailAction href="/devolucoes/nova" icon={IconArrowBackUp} label="Devolver" />
           ) : null}
           {(confirmable || voidable) && cancelSale.allowed ? (
-            <button
-              type="button"
-              className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-danger hover:bg-danger-soft"
+            <Button
+              variant="ghost"
+              className="w-full justify-start text-danger hover:bg-danger-soft hover:text-danger"
               onClick={() => setCancelOpen(true)}
             >
               <IconBan className="size-5" />
               {voidable ? 'Cancelar venda' : 'Cancelar rascunho'}
-            </button>
+            </Button>
           ) : null}
         </div>
       </aside>
@@ -263,7 +259,7 @@ function RailAction({
   return (
     <Link
       href={href}
-      className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-surface-subtle"
+      className="flex min-h-11 items-center gap-3 rounded-full px-3 text-sm font-semibold text-foreground hover:bg-surface-subtle"
     >
       <Icon className="size-5 text-muted" />
       {label}

@@ -12,7 +12,8 @@ function callbackProblem(search: string): string | null {
   const params = new URLSearchParams(search);
   const providerError = params.get('error_description') ?? params.get('error');
   if (providerError) return providerError;
-  if (!params.get('code') || !params.get('state')) {
+  const code = params.get('code') ?? params.get('spapi_oauth_code');
+  if (!code || !params.get('state')) {
     return 'A autorização voltou sem o código da conta.';
   }
   return null;
@@ -33,12 +34,18 @@ export default function MarketplaceCallbackPage(): React.ReactNode {
     if (search == null || started.current || callbackProblem(search)) return;
     started.current = true;
     const params = new URLSearchParams(search);
-    const code = params.get('code') ?? '';
+    const code = params.get('code') ?? params.get('spapi_oauth_code') ?? '';
     const state = params.get('state') ?? '';
     const shopId = params.get('shop_id') ?? undefined;
+    const sellerId = params.get('selling_partner_id') ?? undefined;
     void apiFetch('marketplace/connect', {
       method: 'POST',
-      body: JSON.stringify({ code, state, ...(shopId ? { shopId } : {}) }),
+      body: JSON.stringify({
+        code,
+        state,
+        ...(shopId ? { shopId } : {}),
+        ...(sellerId ? { sellerId } : {}),
+      }),
     })
       .then(() => router.replace('/marketplace'))
       .catch((caught: unknown) => {

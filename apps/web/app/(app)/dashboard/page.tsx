@@ -59,17 +59,19 @@ export default function DashboardPage(): React.ReactNode {
 
   return (
     <div className="space-y-6">
-      <section className="overflow-hidden rounded-3xl bg-[#0c3f48] px-6 py-7 text-white sm:px-8">
-        <p className="text-sm text-white/70">{firstName ? `Olá, ${firstName}.` : 'Olá.'}</p>
+      <section>
+        <p className="text-sm text-muted">{firstName ? `Olá, ${firstName}.` : 'Olá.'}</p>
         <h1 className="mt-1 text-3xl font-semibold tracking-[-0.04em]">Em que vamos trabalhar hoje?</h1>
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
           {modules.map((module) => (
             <Link
               key={module.href}
               href={module.href}
-              className={`flex min-h-28 flex-col justify-between rounded-2xl p-4 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25)] transition hover:-translate-y-0.5 ${module.tone}`}
+              className="flex min-h-28 flex-col justify-between rounded-2xl border border-border bg-surface p-4 shadow-card transition hover:-translate-y-0.5"
             >
-              <module.icon className="size-6" stroke={1.75} aria-hidden="true" />
+              <span className={`grid size-10 place-items-center rounded-xl ${module.tone}`}>
+                <module.icon className="size-5" stroke={1.75} aria-hidden="true" />
+              </span>
               <span className="text-sm font-semibold leading-tight">{module.label}</span>
             </Link>
           ))}
@@ -186,12 +188,12 @@ export default function DashboardPage(): React.ReactNode {
 }
 
 const modules = [
-  { href: '/vendas', label: 'Vendas e pedidos', icon: IconShoppingCart, tone: 'bg-[#ff9f1c]' },
-  { href: '/pdv', label: 'PDV', icon: IconBuildingStore, tone: 'bg-[#14b8a6]' },
-  { href: '/estoque', label: 'Estoque', icon: IconBoxMultiple, tone: 'bg-[#ff6b6b]' },
-  { href: '/financeiro', label: 'Finanças', icon: IconCreditCard, tone: 'bg-[#57c46d]' },
-  { href: '/clientes', label: 'Clientes', icon: IconUsers, tone: 'bg-[#3d9be9]' },
-  { href: '/compras', label: 'Compras', icon: IconBasket, tone: 'bg-[#f0734a]' },
+  { href: '/vendas', label: 'Vendas e pedidos', icon: IconShoppingCart, tone: 'bg-primary-soft text-primary' },
+  { href: '/pdv', label: 'PDV', icon: IconBuildingStore, tone: 'bg-success-soft text-success' },
+  { href: '/estoque', label: 'Estoque', icon: IconBoxMultiple, tone: 'bg-warning-soft text-warning' },
+  { href: '/financeiro', label: 'Finanças', icon: IconCreditCard, tone: 'bg-primary-soft text-primary' },
+  { href: '/clientes', label: 'Clientes', icon: IconUsers, tone: 'bg-success-soft text-success' },
+  { href: '/compras', label: 'Compras', icon: IconBasket, tone: 'bg-warning-soft text-warning' },
 ] as const;
 
 function Metric({
@@ -219,7 +221,7 @@ function Metric({
         </span>
         <p className="text-xs font-medium text-muted">{label}</p>
       </div>
-      <p className="mt-3 text-2xl font-semibold tracking-tight">{value}</p>
+      <p className="mt-4 text-3xl font-semibold tracking-[-0.04em]">{value}</p>
     </Card>
   );
 }

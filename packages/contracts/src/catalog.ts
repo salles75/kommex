@@ -92,6 +92,10 @@ const productRequestFields = {
   icmsRate: decimalInputSchema.min(0).max(100).nullable().optional(),
   pisRate: decimalInputSchema.min(0).max(100).nullable().optional(),
   cofinsRate: decimalInputSchema.min(0).max(100).nullable().optional(),
+  ibsCbsCst: optionalNullableString(z.string().trim().regex(/^\d{3}$/, 'CST do IBS/CBS must contain 3 digits')),
+  cClassTrib: optionalNullableString(
+    z.string().trim().regex(/^\d{6}$/, 'cClassTrib must contain 6 digits'),
+  ),
   grossWeight: optionalNullableDecimalSchema,
   netWeight: optionalNullableDecimalSchema,
   dimensionsLength: optionalNullableDecimalSchema,
@@ -111,6 +115,8 @@ interface ProductCoherenceInput {
   grossWeight?: number | null | undefined;
   status?: ProductStatus | undefined;
   active?: boolean | undefined;
+  ibsCbsCst?: string | null | undefined;
+  cClassTrib?: string | null | undefined;
 }
 
 function validateProductCoherence(value: ProductCoherenceInput, context: z.RefinementCtx): void {
@@ -137,6 +143,13 @@ function validateProductCoherence(value: ProductCoherenceInput, context: z.Refin
       code: z.ZodIssueCode.custom,
       path: ['netWeight'],
       message: 'netWeight must be less than or equal to grossWeight',
+    });
+  }
+  if (value.ibsCbsCst && value.cClassTrib && !value.cClassTrib.startsWith(value.ibsCbsCst)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['cClassTrib'],
+      message: 'O cClassTrib precisa começar com o CST do IBS e da CBS.',
     });
   }
   if (
@@ -219,6 +232,8 @@ export const productSchema = z.object({
   icmsRate: z.number().min(0).max(100).nullable().optional(),
   pisRate: z.number().min(0).max(100).nullable().optional(),
   cofinsRate: z.number().min(0).max(100).nullable().optional(),
+  ibsCbsCst: z.string().nullable().optional(),
+  cClassTrib: z.string().nullable().optional(),
   grossWeight: z.number().nonnegative().nullable().optional(),
   netWeight: z.number().nonnegative().nullable().optional(),
   dimensionsLength: z.number().nonnegative().nullable().optional(),

@@ -339,8 +339,11 @@ export interface FiscalDocument {
   status: string;
   number: number | null;
   providerProtocol: string | null;
+  accessKey: string | null;
   rejectionReason: string | null;
-  salesOrderId: string;
+  salesOrderId: string | null;
+  purpose?: string;
+  referencedAccessKey?: string | null;
   taxBaseTotal: string | null;
   icmsTotal: string | null;
   pisTotal: string | null;
@@ -357,12 +360,14 @@ export interface OrganizationProfile {
     document: string | null;
     stateRegistration: string | null;
     taxRegime: string | null;
+    ibsCbsEmission?: boolean;
     city: string | null;
     state: string | null;
     street: string | null;
     number: string | null;
     district: string | null;
     zipCode: string | null;
+    cityCode: string | null;
   } | null;
   branches: Array<{
     id: string;
@@ -370,8 +375,11 @@ export interface OrganizationProfile {
     city: string | null;
     state: string | null;
     fiscalEnvironment: string;
+    crt: string | null;
     nfceSeries: string;
     nfeSeries: string;
+    nfceCscId: string | null;
+    nfceCscToken: string | null;
   }>;
 }
 

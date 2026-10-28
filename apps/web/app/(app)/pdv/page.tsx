@@ -293,11 +293,11 @@ export default function PdvPage(): React.ReactNode {
         <section className="rounded-xl border border-border bg-surface p-4">
           <p className="text-sm font-medium">Emitir a nota desta venda</p>
           <p className="mt-1 text-sm text-muted">
+            O Fiscal abre com este pedido. Lá dá para ver o espelho e validar antes de emitir.
             NFC-e é o cupom de quem acabou de comprar. NF-e é a nota quando a venda tem cliente.
-            Homologação ainda não é a nota oficial da SEFAZ.
           </p>
           <div className="mt-3">
-            <IssueSaleNote salesOrderId={lastSaleId} />
+            <IssueSaleNote salesOrderId={lastSaleId} fiscalHref={`/fiscal?pedido=${lastSaleId}`} />
           </div>
         </section>
       ) : null}

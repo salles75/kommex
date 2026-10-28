@@ -6,11 +6,7 @@ const themeKey = 'kommex-theme';
 
 export function applyStoredTheme(): void {
   const saved = localStorage.getItem(themeKey);
-  if (saved === 'dark' || saved === 'light') {
-    document.documentElement.dataset.theme = saved;
-    return;
-  }
-  delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
 }
 
 export function ThemeSync(): null {

@@ -24,6 +24,7 @@ function listingBody(draft: ListingDraft): Omit<ListingDraft, 'productId' | 'cha
 const CHANNELS: Record<MarketplaceChannel, string> = {
   MERCADO_LIVRE: 'Mercado Livre',
   SHOPEE: 'Shopee',
+  AMAZON: 'Amazon',
 };
 
 export default function MarketplacePage(): React.ReactNode {
@@ -49,16 +50,6 @@ export default function MarketplacePage(): React.ReactNode {
     }
   }
 
-  async function connect(channel: MarketplaceChannel) {
-    await run(`connect:${channel}`, async () => {
-      const started = await apiFetch<{ url: string }>('marketplace/connect/start', {
-        method: 'POST',
-        body: JSON.stringify({ channel }),
-      });
-      window.location.assign(started.url);
-    }, 'Abrindo a autorização.');
-  }
-
   if (!access.ready || (access.allowed && loading && !data)) return <LoadingState />;
   if (!access.allowed) {
     return <ErrorState message="Sua função não administra os marketplaces." />;
@@ -69,9 +60,12 @@ export default function MarketplacePage(): React.ReactNode {
     <div className="space-y-4">
       <PageHeader
         title="Marketplace"
-        description="Anuncie o mesmo produto no Mercado Livre e na Shopee. O estoque disponível do Kommex segue para os dois depois de cada venda, reserva ou recebimento."
+        description="Anuncie o mesmo produto no Mercado Livre, na Shopee e na Amazon. O estoque disponível do Kommex segue para os canais conectados depois de cada venda, reserva ou recebimento."
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" asChild>
+              <Link href="/marketplace/vendas">Vendas do marketplace</Link>
+            </Button>
             <Button type="button" variant="secondary" asChild>
               <Link href="/marketplace/inteligencia">Inteligência de mercado</Link>
             </Button>
@@ -86,52 +80,6 @@ export default function MarketplacePage(): React.ReactNode {
       />
       {failure ? <InlineAlert>{failure}</InlineAlert> : null}
       {saved ? <InlineAlert tone="success">{saved}</InlineAlert> : null}
-      <section className="grid gap-3 lg:grid-cols-2">
-        {data?.channels.map((channel) => (
-          <article key={channel.channel} className="space-y-3 rounded-xl border border-border bg-surface p-4">
-            <div>
-              <h2 className="text-base font-semibold">{CHANNELS[channel.channel]}</h2>
-              <p className="mt-1 text-sm text-muted">
-                {channel.account?.active
-                  ? `Conectado${channel.account.sellerName ? `: ${channel.account.sellerName}` : ''}`
-                  : 'Nenhuma conta conectada'}
-              </p>
-              {!channel.configured ? (
-                <p className="mt-2 text-sm text-muted">
-                  O aplicativo ainda não está cadastrado. Configure em <Link className="text-primary" href="/marketplace/apis">APIs</Link>.
-                </p>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                disabled={!channel.configured || pending !== null}
-                onClick={() => void connect(channel.channel)}
-              >
-                {channel.account?.active ? 'Reconectar' : 'Conectar'}
-              </Button>
-              {channel.account?.active ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={pending !== null}
-                  onClick={() =>
-                    void run(
-                      `disconnect:${channel.account?.id}`,
-                      async () => {
-                        await apiFetch(`marketplace/accounts/${channel.account?.id}/disconnect`, { method: 'POST' });
-                      },
-                      'Conta desconectada. Os anúncios param de receber estoque até conectar de novo.',
-                    )
-                  }
-                >
-                  Desconectar
-                </Button>
-              ) : null}
-            </div>
-          </article>
-        ))}
-      </section>
       <ListingWizard
         products={data?.products ?? []}
         disabled={pending !== null}

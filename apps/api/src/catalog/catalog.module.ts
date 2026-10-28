@@ -66,6 +66,8 @@ const protectedProductFields = [
   'icmsRate',
   'pisRate',
   'cofinsRate',
+  'ibsCbsCst',
+  'cClassTrib',
   'status',
   'active',
 ] as const;

@@ -8,7 +8,6 @@ import type {
   MarketplaceLogisticOption,
   MarketplaceProductView,
 } from '@kommex/contracts';
-import Image from 'next/image';
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -19,6 +18,8 @@ import { ListingPhotos, ListingPreview } from './listing-photos';
 import { apiFetch } from '@/lib/api';
 import { formatCurrency } from '@/lib/format';
 import { searchProducts } from '@/lib/product-search';
+import { AmazonFields, amazonExtraAttributes } from './amazon-fields';
+import { ChannelLogo } from './channel-logo';
 import type { ListingDraft } from './listing-form';
 
 const STEPS = ['Canal', 'Produto', 'Título', 'Preço', 'Detalhes', 'Revisão'] as const;
@@ -43,22 +44,6 @@ function parseDecimal(value: string): number | null {
   if (!normalized) return null;
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-function ChannelMark({ channel }: { channel: MarketplaceChannel }): React.ReactNode {
-  const shopee = channel === 'SHOPEE';
-  return (
-    <span className="flex h-20 w-full items-center justify-center">
-      <Image
-        src={shopee ? '/brands/shopee.png' : '/brands/mercado-livre.png'}
-        alt=""
-        width={200}
-        height={80}
-        className={shopee ? 'h-[4.25rem] w-auto' : 'h-[3.25rem] w-auto'}
-        style={{ width: 'auto', height: shopee ? '4.25rem' : '3.25rem' }}
-      />
-    </span>
-  );
 }
 
 export function ListingWizard({
@@ -86,6 +71,11 @@ export function ListingWizard({
   const [lengthCm, setLengthCm] = useState('');
   const [widthCm, setWidthCm] = useState('');
   const [heightCm, setHeightCm] = useState('');
+  const [bullets, setBullets] = useState('');
+  const [manufacturer, setManufacturer] = useState('');
+  const [searchTerms, setSearchTerms] = useState('');
+  const [color, setColor] = useState('');
+  const [size, setSize] = useState('');
   const [listingType, setListingType] = useState<'gold_special' | 'gold_pro' | 'free'>('gold_special');
   const [shipping, setShipping] = useState<keyof typeof SHIPPING>('drop_off');
   const [warrantyType, setWarrantyType] = useState<'NONE' | 'SELLER' | 'FACTORY'>('NONE');
@@ -99,7 +89,7 @@ export function ListingWizard({
   const [formError, setFormError] = useState<string | null>(null);
 
   const selected = products.find((item) => item.id === productId) ?? null;
-  const titleMax = channel === 'SHOPEE' ? 120 : 60;
+  const titleMax = channel === 'SHOPEE' ? 120 : channel === 'AMAZON' ? 200 : 60;
 
   useEffect(() => {
     if (!channel) return;
@@ -203,6 +193,16 @@ export function ListingWizard({
       const parsedDays = warrantyDays.trim() ? parseDecimal(warrantyDays) : null;
       if (warrantyType !== 'NONE' && (parsedDays == null || parsedDays < 1)) return 'Informe os dias da garantia.';
     }
+    if (channel === 'AMAZON') {
+      if (!/^[A-Za-z0-9_]{2,80}$/.test(categoryId.trim())) {
+        return 'O tipo de produto da Amazon usa letras, números e sublinhado. Exemplo: LUGGAGE.';
+      }
+      if (!brand.trim()) return 'A Amazon exige a marca.';
+      if (!/^\d{8,14}$/.test(gtin.trim())) return 'A Amazon exige o EAN, com 8 a 14 dígitos.';
+      if (imageUrls.some((image) => !image.startsWith('https://'))) {
+        return 'A Amazon exige foto em endereço https público. O envio interno do Kommex não serve neste canal.';
+      }
+    }
     const missing = fields.find((field) => field.required && !attributeValues[field.id]?.trim());
     if (missing) return `Preencha o campo obrigatório: ${missing.name}.`;
     return null;
@@ -246,9 +246,12 @@ export function ListingWizard({
     const parsedHeight = parseDecimal(heightCm);
     const parsedDays = warrantyDays.trim() ? parseDecimal(warrantyDays) : null;
     if (parsedPrice == null) return;
-    const attributes: ListingAttribute[] = fields
-      .map((field) => ({ id: field.id, value: (attributeValues[field.id] ?? '').trim() }))
-      .filter((attribute) => attribute.value);
+    const attributes: ListingAttribute[] = [
+      ...fields
+        .map((field) => ({ id: field.id, value: (attributeValues[field.id] ?? '').trim() }))
+        .filter((attribute) => attribute.value),
+      ...(channel === 'AMAZON' ? amazonExtraAttributes({ bullets, manufacturer, searchTerms, color, size }) : []),
+    ];
     onSubmit({
       productId: selected.id,
       channel,
@@ -260,10 +263,10 @@ export function ListingWizard({
       brand: brand.trim() || undefined,
       gtin: gtin.trim() || undefined,
       imageUrls: images.map((image) => image.trim()).filter(Boolean),
-      weightKg: channel === 'SHOPEE' ? parsedWeight ?? undefined : undefined,
-      packageLengthCm: channel === 'SHOPEE' ? parsedLength ?? undefined : undefined,
-      packageWidthCm: channel === 'SHOPEE' ? parsedWidth ?? undefined : undefined,
-      packageHeightCm: channel === 'SHOPEE' ? parsedHeight ?? undefined : undefined,
+      weightKg: channel === 'MERCADO_LIVRE' ? undefined : parsedWeight ?? undefined,
+      packageLengthCm: channel === 'MERCADO_LIVRE' ? undefined : parsedLength ?? undefined,
+      packageWidthCm: channel === 'MERCADO_LIVRE' ? undefined : parsedWidth ?? undefined,
+      packageHeightCm: channel === 'MERCADO_LIVRE' ? undefined : parsedHeight ?? undefined,
       listingType: channel === 'MERCADO_LIVRE' ? listingType : undefined,
       warrantyType: channel === 'MERCADO_LIVRE' ? warrantyType : undefined,
       warrantyDays: channel === 'MERCADO_LIVRE' && warrantyType !== 'NONE' && parsedDays != null ? parsedDays : undefined,
@@ -302,11 +305,12 @@ export function ListingWizard({
       </ol>
 
       {step === 0 ? (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-3">
           {(
             [
               ['MERCADO_LIVRE', 'Mercado Livre'],
               ['SHOPEE', 'Shopee'],
+              ['AMAZON', 'Amazon'],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -317,7 +321,7 @@ export function ListingWizard({
               }`}
               onClick={() => chooseChannel(value)}
             >
-              <ChannelMark channel={value} />
+              <ChannelLogo channel={value} />
               <span className="text-sm font-semibold">{label}</span>
             </button>
           ))}
@@ -450,14 +454,16 @@ export function ListingWizard({
           <Field
             id="listing-brand"
             label="Marca"
-            info="Se ficar vazio, o anúncio segue sem marca. Algumas categorias pedem a marca em outro campo, que aparece depois de carregar a categoria."
+            required={channel === 'AMAZON'}
+            info={channel === 'AMAZON' ? 'A Amazon exige a marca.' : 'Se ficar vazio, o anúncio segue sem marca. Algumas categorias pedem a marca em outro campo, que aparece depois de carregar a categoria.'}
           >
             <Input id="listing-brand" value={brand} maxLength={120} onChange={(event) => setBrand(event.target.value)} />
           </Field>
           <Field
             id="listing-gtin"
             label="Código de barras"
-            info="É o EAN ou GTIN impresso na embalagem. O marketplace usa para achar o produto no catálogo. Se não tiver, deixe em branco."
+            required={channel === 'AMAZON'}
+            info={channel === 'AMAZON' ? 'A Amazon exige o EAN, com 8 a 14 dígitos.' : 'É o EAN ou GTIN impresso na embalagem. O marketplace usa para achar o produto no catálogo. Se não tiver, deixe em branco.'}
           >
             <Input id="listing-gtin" value={gtin} maxLength={20} onChange={(event) => setGtin(event.target.value)} />
           </Field>
@@ -531,7 +537,7 @@ export function ListingWizard({
                 <Input id="ml-days" inputMode="numeric" value={warrantyDays} disabled={warrantyType === 'NONE'} onChange={(event) => setWarrantyDays(event.target.value)} />
               </Field>
             </>
-          ) : (
+          ) : channel === 'SHOPEE' ? (
             <>
               <Field
                 id="shopee-category"
@@ -579,6 +585,29 @@ export function ListingWizard({
               </Field>
               <ListingFee channel={channel} price={price} productId={productId} />
             </>
+          ) : (
+            <AmazonFields
+              categoryId={categoryId}
+              setCategoryId={setCategoryId}
+              bullets={bullets}
+              setBullets={setBullets}
+              manufacturer={manufacturer}
+              setManufacturer={setManufacturer}
+              searchTerms={searchTerms}
+              setSearchTerms={setSearchTerms}
+              color={color}
+              setColor={setColor}
+              size={size}
+              setSize={setSize}
+              weightKg={weightKg}
+              setWeightKg={setWeightKg}
+              lengthCm={lengthCm}
+              setLengthCm={setLengthCm}
+              widthCm={widthCm}
+              setWidthCm={setWidthCm}
+              heightCm={heightCm}
+              setHeightCm={setHeightCm}
+            />
           )}
           <ListingPhotos images={images} onChange={setImages} />
           <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
@@ -617,7 +646,7 @@ export function ListingWizard({
         <dl className="grid gap-3 rounded-xl bg-surface-subtle p-4 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-muted">Canal</dt>
-            <dd className="font-semibold">{channel === 'MERCADO_LIVRE' ? 'Mercado Livre' : 'Shopee'}</dd>
+            <dd className="font-semibold">{channel === 'MERCADO_LIVRE' ? 'Mercado Livre' : channel === 'SHOPEE' ? 'Shopee' : 'Amazon'}</dd>
           </div>
           <div>
             <dt className="text-muted">Produto</dt>

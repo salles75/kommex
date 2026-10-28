@@ -4,6 +4,7 @@ export interface AddressLookup {
   complement: string;
   district: string;
   city: string;
+  cityCode: string;
   state: string;
 }
 
@@ -24,6 +25,11 @@ function digits(value: unknown): string {
   return text(value).replace(/\D/g, '');
 }
 
+function cityCode(value: unknown): string {
+  const raw = typeof value === 'number' ? String(value) : digits(value);
+  return /^[0-9]{7}$/.test(raw) ? raw : '';
+}
+
 export function parseZipPayload(payload: unknown): AddressLookup | null {
   if (!payload || typeof payload !== 'object') return null;
   const row = payload as Record<string, unknown>;
@@ -38,6 +44,7 @@ export function parseZipPayload(payload: unknown): AddressLookup | null {
     complement: text(row.complemento),
     district: text(row.bairro),
     city,
+    cityCode: cityCode(row.ibge),
     state,
   };
 }
@@ -60,6 +67,7 @@ export function parseCnpjPayload(payload: unknown): CompanyLookup | null {
     complement: text(row.complemento),
     district: text(row.bairro),
     city: text(row.municipio),
+    cityCode: cityCode(row.codigo_municipio_ibge),
     state: text(row.uf).toUpperCase(),
   };
 }

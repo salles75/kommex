@@ -88,3 +88,58 @@ export function orderFiscalStatus(
 export function sandboxProtocol(documentId: string): string {
   return `SANDBOX-${documentId}`;
 }
+
+export const SANDBOX_DOCUMENT = '99999999000191';
+export const SANDBOX_STATE = 'SP';
+export const SANDBOX_CITY = 'Homologacao';
+export const SANDBOX_NCM = '00000000';
+const SANDBOX_CFOP_INTERNAL = '5102';
+const SANDBOX_CFOP_INTERSTATE = '6102';
+
+export function applySandboxStandIn(input: {
+  kind: 'NFCE' | 'NFE';
+  organizationDocument: string | null;
+  branchState: string | null;
+  branchCity: string | null;
+  customerDocument: string | null;
+  interstate: boolean;
+  lines: Array<{ ncm: string | null; cfop: string | null; name: string }>;
+}): {
+  organizationDocument: string | null;
+  branchState: string | null;
+  branchCity: string | null;
+  customerDocument: string | null;
+  lines: Array<{ ncm: string | null; cfop: string | null; name: string }>;
+  filled: string[];
+} {
+  const filled: string[] = [];
+  const fill = (path: string, current: string | null, fallback: string): string => {
+    if (current) return current;
+    filled.push(path);
+    return fallback;
+  };
+  const organizationDocument = fill('organization.document', input.organizationDocument, SANDBOX_DOCUMENT);
+  const branchState = fill('branch.state', input.branchState, SANDBOX_STATE);
+  const branchCity = fill('branch.city', input.branchCity, SANDBOX_CITY);
+  const customerDocument =
+    input.kind === 'NFE'
+      ? fill('customer.document', input.customerDocument, SANDBOX_DOCUMENT)
+      : input.customerDocument;
+  const lines = input.lines.map((line, index) => ({
+    ...line,
+    ncm: fill(`items.${index}.ncm`, line.ncm, SANDBOX_NCM),
+    cfop: fill(
+      `items.${index}.cfop`,
+      line.cfop,
+      input.interstate ? SANDBOX_CFOP_INTERSTATE : SANDBOX_CFOP_INTERNAL,
+    ),
+  }));
+  return {
+    organizationDocument,
+    branchState,
+    branchCity,
+    customerDocument,
+    lines,
+    filled,
+  };
+}

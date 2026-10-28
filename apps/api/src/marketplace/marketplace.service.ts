@@ -51,7 +51,16 @@ import {
   type RemoteListing,
 } from './mercado-livre';
 import { applyChannelProfit } from '../pricing/profit';
-import { mercadoLivreFeeFromPayload, mercadoLivrePublishedFee, shopeePublishedFee } from './channel-fees';
+import { emptyFee, mercadoLivreFeeFromPayload, mercadoLivrePublishedFee, shopeePublishedFee } from './channel-fees';
+import {
+  amazonAuthUrl,
+  createAmazonListing,
+  exchangeAmazonCode,
+  refreshAmazonToken,
+  updateAmazonListing,
+  updateAmazonStock,
+  type AmazonListingInput,
+} from './amazon';
 import { mediaId } from './marketplace-image';
 import { MarketplaceMedia } from './marketplace-media';
 import { MarketplaceCredentials } from './marketplace.credentials';
@@ -184,7 +193,9 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
           saved.has(channel) ||
           (channel === 'MERCADO_LIVRE'
             ? mercadoLivreAppFromEnvironment() != null
-            : shopeeAppFromEnvironment() != null),
+            : channel === 'SHOPEE'
+              ? shopeeAppFromEnvironment() != null
+              : false),
         account: this.accountView(accounts.find((account) => account.channel === channel) ?? null),
       })),
       products: productRows.map((product) => ({
@@ -249,7 +260,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
         clientId: input.clientId,
         clientSecret,
         redirectUri: input.redirectUri,
-        apiHost: input.channel === 'SHOPEE' ? input.apiHost ?? null : null,
+        apiHost: input.channel === 'MERCADO_LIVRE' ? null : input.apiHost ?? null,
       })
       .onConflictDoUpdate({
         target: [marketplaceApps.organizationId, marketplaceApps.channel],
@@ -257,7 +268,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
           clientId: input.clientId,
           clientSecret,
           redirectUri: input.redirectUri,
-          apiHost: input.channel === 'SHOPEE' ? input.apiHost ?? null : null,
+          apiHost: input.channel === 'MERCADO_LIVRE' ? null : input.apiHost ?? null,
           updatedAt: new Date(),
         },
       });
@@ -292,6 +303,12 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
         const message = error instanceof DomainError ? error.message : 'Não foi possível consultar a categoria.';
         return { fields: [], notice: message };
       }
+    }
+    if (channel === 'AMAZON') {
+      return {
+        fields: [],
+        notice: 'Os campos obrigatórios, recomendados e opcionais da Amazon estão no formulário do anúncio.',
+      };
     }
     const [account] = await this.database.db
       .select()
@@ -338,6 +355,15 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       ...applyChannelProfit(quote.receives, await this.productCost(organizationId, query.productId)),
     });
     if (query.channel === 'SHOPEE') return finish(shopeePublishedFee(price));
+    if (query.channel === 'AMAZON') {
+      return finish(
+        emptyFee(
+          'AMAZON',
+          price,
+          'A tarifa da Amazon depende da categoria no Seller Central. O Kommex não estima esse percentual.',
+        ),
+      );
+    }
     const listingType = query.listingType ?? 'gold_special';
     const published = () => mercadoLivrePublishedFee(price, listingType);
     const [account] = await this.database.db
@@ -420,6 +446,9 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     if (channel === 'MERCADO_LIVRE') {
       return { url: mercadoLivreAuthUrl(state, await this.credentials.mercadoLivreApp(principal.organizationId)) };
     }
+    if (channel === 'AMAZON') {
+      return { url: amazonAuthUrl(state, await this.credentials.amazonApp(principal.organizationId)) };
+    }
     return { url: shopeeAuthUrl(state, await this.credentials.shopeeApp(principal.organizationId)) };
   }
 
@@ -448,11 +477,17 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     const seller =
       state.channel === 'MERCADO_LIVRE'
         ? await exchangeMercadoLivreCode(input.code, await this.credentials.mercadoLivreApp(principal.organizationId))
-        : await exchangeShopeeCode(
-            await this.credentials.shopeeApp(principal.organizationId),
-            input.code,
-            this.requireShop(input.shopId),
-          );
+        : state.channel === 'AMAZON'
+          ? await exchangeAmazonCode(
+              input.code,
+              this.requireSeller(input.sellerId),
+              await this.credentials.amazonApp(principal.organizationId),
+            )
+          : await exchangeShopeeCode(
+              await this.credentials.shopeeApp(principal.organizationId),
+              input.code,
+              this.requireShop(input.shopId),
+            );
     await this.database.db.transaction(async (tx) => {
       const [account] = await tx
         .insert(marketplaceAccounts)
@@ -585,7 +620,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     const account = await this.freshAccount(loaded.account);
     const product = await this.requireProduct(principal.organizationId, loaded.listing.productId);
     this.assertStockedProduct(product);
-    const channel = account.channel === 'SHOPEE' ? 'SHOPEE' : 'MERCADO_LIVRE';
+    const channel = this.asChannel(account.channel);
     const announcement = this.storedAnnouncement(loaded.listing, product, channel);
     const units = await this.availableUnits(principal.organizationId, product.id);
     const paused = !this.forSale(product) || loaded.listing.status === 'PAUSED';
@@ -612,6 +647,15 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     const account = await this.freshAccount(loaded.account);
     if (account.channel === 'MERCADO_LIVRE') {
       await updateMercadoLivreStatus(account.accessToken, loaded.listing.externalId, paused);
+    } else if (account.channel === 'AMAZON') {
+      const units = paused ? 0 : await this.availableUnits(principal.organizationId, loaded.listing.productId);
+      await updateAmazonStock(
+        account.accessToken,
+        account.externalSellerId,
+        loaded.listing.externalId,
+        loaded.listing.categoryId,
+        units,
+      );
     } else {
       await unlistShopeeItem(
         await this.credentials.shopeeApp(account.organizationId),
@@ -746,7 +790,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     const loaded = await this.loadListing(principal.organizationId, listingId);
     const product = await this.requireProduct(principal.organizationId, loaded.listing.productId);
     this.assertStockedProduct(product);
-    const channel = loaded.account.channel === 'SHOPEE' ? 'SHOPEE' : 'MERCADO_LIVRE';
+    const channel = this.asChannel(loaded.account.channel);
     const announcement = this.announcement(channel, input, product);
     const account = await this.freshAccount(loaded.account);
     const units = await this.availableUnits(principal.organizationId, product.id);
@@ -801,6 +845,14 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
         return { externalId, lastError: message };
       }
     }
+    if (account.channel === 'AMAZON') {
+      const externalId = await createAmazonListing(
+        account.accessToken,
+        account.externalSellerId,
+        this.amazonInput(announcement, units),
+      );
+      return { externalId, lastError: null };
+    }
     const app = await this.credentials.shopeeApp(account.organizationId);
     const externalId = await createShopeeItem(
       app,
@@ -834,6 +886,14 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       await writeMercadoLivreDescription(account.accessToken, listing.externalId, announcement.description);
       return;
     }
+    if (account.channel === 'AMAZON') {
+      await updateAmazonListing(
+        account.accessToken,
+        account.externalSellerId,
+        this.amazonInput(announcement, paused ? 0 : units),
+      );
+      return;
+    }
     const app = await this.credentials.shopeeApp(account.organizationId);
     const input = await this.shopeeInput(account.organizationId, announcement, units);
     await updateShopeeItem(app, account.accessToken, account.externalSellerId, listing.externalId, input);
@@ -845,6 +905,16 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
   private async pushStock(account: Account, listing: Listing, units: number): Promise<void> {
     if (account.channel === 'MERCADO_LIVRE') {
       await updateMercadoLivreStock(account.accessToken, listing.externalId, units);
+      return;
+    }
+    if (account.channel === 'AMAZON') {
+      await updateAmazonStock(
+        account.accessToken,
+        account.externalSellerId,
+        listing.externalId,
+        listing.categoryId,
+        units,
+      );
       return;
     }
     await updateShopeeStock(
@@ -891,6 +961,22 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     return shopId;
   }
 
+  private requireSeller(sellerId: string | undefined): string {
+    if (!sellerId?.trim()) {
+      throw domainProblem(
+        'MARKETPLACE_SHOP',
+        'A Amazon não devolveu o vendedor. Autorize novamente.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    return sellerId.trim();
+  }
+
+  private asChannel(value: string): MarketplaceChannel {
+    if (value === 'SHOPEE' || value === 'AMAZON') return value;
+    return 'MERCADO_LIVRE';
+  }
+
   private async requireProduct(organizationId: string, productId: string): Promise<ProductRow> {
     const [product] = await this.database.db
       .select()
@@ -931,11 +1017,13 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     const next =
       account.channel === 'MERCADO_LIVRE'
         ? await refreshMercadoLivreToken(account.refreshToken, await this.credentials.mercadoLivreApp(account.organizationId))
-        : await refreshShopeeToken(
-            await this.credentials.shopeeApp(account.organizationId),
-            account.refreshToken,
-            account.externalSellerId,
-          );
+        : account.channel === 'AMAZON'
+          ? await refreshAmazonToken(account.refreshToken, await this.credentials.amazonApp(account.organizationId))
+          : await refreshShopeeToken(
+              await this.credentials.shopeeApp(account.organizationId),
+              account.refreshToken,
+              account.externalSellerId,
+            );
     const [saved] = await this.database.db
       .update(marketplaceAccounts)
       .set({
@@ -1005,7 +1093,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     if (!account) return null;
     return {
       id: account.id,
-      channel: account.channel === 'SHOPEE' ? 'SHOPEE' : 'MERCADO_LIVRE',
+      channel: this.asChannel(account.channel),
       sellerName: account.sellerName,
       externalSellerId: account.externalSellerId,
       active: account.active,
@@ -1014,7 +1102,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
   }
 
   private listingView(listing: Listing, channel: string): MarketplaceListingView {
-    const resolved = channel === 'SHOPEE' ? 'SHOPEE' : 'MERCADO_LIVRE';
+    const resolved = this.asChannel(channel);
     const images = listing.imageUrls.length > 0 ? listing.imageUrls : [listing.imageUrl];
     return {
       id: listing.id,
@@ -1054,7 +1142,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     input: AnnouncementInput,
     product: ProductRow,
   ): Announcement {
-    const title = marketplaceTitle(input.title, channel === 'MERCADO_LIVRE' ? 60 : 120);
+    const title = marketplaceTitle(input.title, channel === 'MERCADO_LIVRE' ? 60 : channel === 'SHOPEE' ? 120 : 200);
     const description = marketplaceDescription(input.description);
     const price = marketplacePrice(input.price);
     if (channel === 'SHOPEE') {
@@ -1078,7 +1166,7 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
     const packageWidth = input.packageWidthCm == null ? null : String(packageCentimeters(input.packageWidthCm));
     const packageHeight = input.packageHeightCm == null ? null : String(packageCentimeters(input.packageHeightCm));
     return {
-      categoryId: input.categoryId.trim(),
+      categoryId: channel === 'AMAZON' ? input.categoryId.trim().toUpperCase() : input.categoryId.trim(),
       title,
       description,
       price,
@@ -1153,6 +1241,49 @@ export class MarketplaceService implements OnModuleInit, OnModuleDestroy {
       warrantyDays: announcement.warrantyDays,
       logisticId: announcement.logisticId,
       attributes: announcement.attributes,
+    };
+  }
+
+  private amazonInput(announcement: Announcement, units: number): AmazonListingInput {
+    const image = announcement.imageUrls.find((url) => url.startsWith('https://'));
+    if (!image) {
+      throw domainProblem(
+        'MARKETPLACE_IMAGE',
+        'A Amazon exige uma foto em endereço https público. O envio interno do Kommex não serve para a Amazon.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    if (!announcement.brand?.trim() || !announcement.gtin) {
+      throw domainProblem(
+        'MARKETPLACE_LISTING',
+        'A Amazon exige marca e EAN.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    const value = (id: string) => announcement.attributes.find((item) => item.id === id)?.value ?? null;
+    return {
+      sku: announcement.sku,
+      productType: announcement.categoryId,
+      title: announcement.title,
+      description: announcement.description,
+      brand: announcement.brand,
+      gtin: announcement.gtin,
+      price: announcement.price,
+      condition: announcement.condition,
+      imageUrl: image,
+      units,
+      bullets: announcement.attributes
+        .filter((item) => item.id === 'bullet_point')
+        .map((item) => item.value)
+        .slice(0, 5),
+      manufacturer: value('manufacturer'),
+      searchTerms: value('generic_keyword'),
+      color: value('color'),
+      size: value('size'),
+      weightKg: announcement.weightKg,
+      packageLengthCm: announcement.packageLength,
+      packageWidthCm: announcement.packageWidth,
+      packageHeightCm: announcement.packageHeight,
     };
   }
 

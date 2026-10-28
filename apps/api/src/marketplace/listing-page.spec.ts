@@ -83,6 +83,40 @@ describe('public listing page', () => {
     expect(productPageUrl('https://www.mercadolivre.com.br/up/MLBU1')).toBe('https://www.mercadolivre.com.br/up/MLBU1');
   });
 
+  it('reads the sale price from a store that is not Mercado Livre', () => {
+    const magazine = `
+      <title>Lâmpada Osram H4 | Magazine Luiza</title>
+      <p>7x de R$ 15,81 sem juros</p>
+      <div class="price-template__price">R$ 110,67</div>
+    `;
+    expect(parseListingHtml(magazine, 'https://www.magazineluiza.com.br/lampada/p/abc123').price).toBe('110.67');
+
+    const split = `
+      <h1>Lâmpada Osram</h1>
+      <div data-testid="price-value">
+        <span data-testid="price-value-integer">110</span>
+        <span data-testid="price-value-split-cents-decimal">67</span>
+      </div>
+      <span data-testid="price-original">150,00</span>
+    `;
+    expect(parseListingHtml(split, 'https://www.magazineluiza.com.br/lampada/p/abc123').price).toBe('110.67');
+
+    const discount = `
+      <h1>Fone Pulse</h1>
+      <span class="price">de R$ 150,00 por R$ 89,90</span>
+    `;
+    expect(parseListingHtml(discount, 'https://www.lojaexemplo.com.br/fone-pulse').price).toBe('89.90');
+    expect(parseListingHtml(discount, 'https://www.lojaexemplo.com.br/fone-pulse').site).toBe('lojaexemplo.com.br');
+
+    const nextData = `
+      <title>SSD Kingston</title>
+      <script id="__NEXT_DATA__" type="application/json">
+        {"props":{"pageProps":{"product":{"name":"SSD Kingston","price":"199.90","listPrice":"249.90"}}}}
+      </script>
+    `;
+    expect(parseListingHtml(nextData, 'https://www.americanas.com.br/ssd/p').price).toBe('199.90');
+  });
+
   it('accepts an ad page when the site omits the html content type', () => {
     expect(looksLikeListingDocument('', '<!doctype html><html></html>')).toBe(true);
     expect(looksLikeListingDocument('text/html;charset=UTF-8', 'plain')).toBe(true);

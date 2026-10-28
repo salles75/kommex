@@ -107,6 +107,7 @@ export const organizations = pgTable(
     stateRegistration: varchar('state_registration', { length: 40 }),
     municipalRegistration: varchar('municipal_registration', { length: 40 }),
     taxRegime: varchar('tax_regime', { length: 32 }),
+    ibsCbsEmission: boolean('ibs_cbs_emission').notNull().default(false),
     email: varchar('email', { length: 254 }),
     phone: varchar('phone', { length: 40 }),
     zipCode: varchar('zip_code', { length: 20 }),
@@ -115,6 +116,7 @@ export const organizations = pgTable(
     complement: varchar('complement', { length: 120 }),
     district: varchar('district', { length: 120 }),
     city: varchar('city', { length: 120 }),
+    cityCode: varchar('city_code', { length: 7 }),
     state: varchar('state', { length: 2 }),
     ...timestamps,
   },
@@ -145,6 +147,7 @@ export const branches = pgTable(
     complement: varchar('complement', { length: 120 }),
     district: varchar('district', { length: 120 }),
     city: varchar('city', { length: 120 }),
+    cityCode: varchar('city_code', { length: 7 }),
     state: varchar('state', { length: 2 }),
     defaultWarehouseId: uuid('default_warehouse_id'),
     fiscalEnvironment: varchar('fiscal_environment', { length: 20 })
@@ -257,6 +260,7 @@ export const customers = pgTable(
     complement: varchar('complement', { length: 120 }),
     district: varchar('district', { length: 120 }),
     city: varchar('city', { length: 120 }),
+    cityCode: varchar('city_code', { length: 7 }),
     state: varchar('state', { length: 80 }),
     country: varchar('country', { length: 80 }).notNull().default('Brasil'),
     creditLimit: numeric('credit_limit', { precision: 19, scale: 4 }),
@@ -371,6 +375,8 @@ export const products = pgTable(
     icmsRate: numeric('icms_rate', { precision: 7, scale: 4 }),
     pisRate: numeric('pis_rate', { precision: 7, scale: 4 }),
     cofinsRate: numeric('cofins_rate', { precision: 7, scale: 4 }),
+    ibsCbsCst: varchar('ibs_cbs_cst', { length: 3 }),
+    cClassTrib: varchar('c_class_trib', { length: 6 }),
     grossWeight: numeric('gross_weight', { precision: 19, scale: 4 }),
     netWeight: numeric('net_weight', { precision: 19, scale: 4 }),
     dimensionsLength: numeric('dimensions_length', { precision: 19, scale: 4 }),
@@ -1496,6 +1502,26 @@ export const storeVouchers = pgTable(
   ],
 );
 
+export const fiscalCertificates = pgTable(
+  'fiscal_certificates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    branchId: uuid('branch_id').notNull(),
+    pfxSealed: text('pfx_sealed').notNull(),
+    passwordSealed: text('password_sealed').notNull(),
+    subject: text('subject').notNull(),
+    notAfter: timestamp('not_after', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('fiscal_certificates_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('fiscal_certificates_branch_uq').on(table.organizationId, table.branchId),
+  ],
+);
+
 export const fiscalDocuments = pgTable(
   'fiscal_documents',
   {
@@ -1504,7 +1530,11 @@ export const fiscalDocuments = pgTable(
       .notNull()
       .references(() => organizations.id),
     branchId: uuid('branch_id').notNull(),
-    salesOrderId: uuid('sales_order_id').notNull(),
+    salesOrderId: uuid('sales_order_id'),
+    purpose: varchar('purpose', { length: 20 }).notNull().default('SALE'),
+    referencedAccessKey: varchar('referenced_access_key', { length: 44 }),
+    salesReturnId: uuid('sales_return_id'),
+    purchaseReturnId: uuid('purchase_return_id'),
     kind: varchar('kind', { length: 10 }).notNull(),
     status: varchar('status', { length: 20 }).notNull().default('DRAFT'),
     environment: varchar('environment', { length: 20 }).notNull(),
@@ -1512,12 +1542,18 @@ export const fiscalDocuments = pgTable(
     number: integer('number'),
     accessKey: varchar('access_key', { length: 44 }),
     providerProtocol: varchar('provider_protocol', { length: 60 }),
+    cancelProtocol: varchar('cancel_protocol', { length: 60 }),
+    signedXml: text('signed_xml'),
     rejectionReason: text('rejection_reason'),
     payload: jsonb('payload').notNull().default({}),
     taxBaseTotal: numeric('tax_base_total', { precision: 19, scale: 2 }),
     icmsTotal: numeric('icms_total', { precision: 19, scale: 2 }),
     pisTotal: numeric('pis_total', { precision: 19, scale: 2 }),
     cofinsTotal: numeric('cofins_total', { precision: 19, scale: 2 }),
+    ibsCbsBaseTotal: numeric('ibs_cbs_base_total', { precision: 19, scale: 2 }),
+    ibsUfTotal: numeric('ibs_uf_total', { precision: 19, scale: 2 }),
+    ibsMunTotal: numeric('ibs_mun_total', { precision: 19, scale: 2 }),
+    cbsTotal: numeric('cbs_total', { precision: 19, scale: 2 }),
     idempotencyKey: varchar('idempotency_key', { length: 120 }).notNull(),
     authorizedAt: timestamp('authorized_at', { withTimezone: true }),
     canceledAt: timestamp('canceled_at', { withTimezone: true }),
@@ -1555,6 +1591,15 @@ export const fiscalDocumentItems = pgTable('fiscal_document_items', {
   cofinsCst: varchar('cofins_cst', { length: 2 }),
   cofinsRate: numeric('cofins_rate', { precision: 7, scale: 4 }),
   cofinsAmount: numeric('cofins_amount', { precision: 19, scale: 2 }),
+  ibsCbsCst: varchar('ibs_cbs_cst', { length: 3 }),
+  cClassTrib: varchar('c_class_trib', { length: 6 }),
+  ibsCbsBase: numeric('ibs_cbs_base', { precision: 19, scale: 2 }),
+  ibsUfRate: numeric('ibs_uf_rate', { precision: 7, scale: 4 }),
+  ibsUfAmount: numeric('ibs_uf_amount', { precision: 19, scale: 2 }),
+  ibsMunRate: numeric('ibs_mun_rate', { precision: 7, scale: 4 }),
+  ibsMunAmount: numeric('ibs_mun_amount', { precision: 19, scale: 2 }),
+  cbsRate: numeric('cbs_rate', { precision: 7, scale: 4 }),
+  cbsAmount: numeric('cbs_amount', { precision: 19, scale: 2 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1687,7 +1732,7 @@ export const marketplaceAccounts = pgTable(
   (table) => [
     uniqueIndex('marketplace_accounts_org_id_uq').on(table.organizationId, table.id),
     uniqueIndex('marketplace_accounts_org_channel_uq').on(table.organizationId, table.channel),
-    check('marketplace_accounts_channel_ck', sql`${table.channel} in ('MERCADO_LIVRE', 'SHOPEE')`),
+    check('marketplace_accounts_channel_ck', sql`${table.channel} in ('MERCADO_LIVRE', 'SHOPEE', 'AMAZON')`),
   ],
 );
 
@@ -1708,7 +1753,7 @@ export const marketplaceApps = pgTable(
   (table) => [
     uniqueIndex('marketplace_apps_org_id_uq').on(table.organizationId, table.id),
     uniqueIndex('marketplace_apps_org_channel_uq').on(table.organizationId, table.channel),
-    check('marketplace_apps_channel_ck', sql`${table.channel} in ('MERCADO_LIVRE', 'SHOPEE')`),
+    check('marketplace_apps_channel_ck', sql`${table.channel} in ('MERCADO_LIVRE', 'SHOPEE', 'AMAZON')`),
     check(
       'marketplace_apps_redirect_ck',
       sql`${table.redirectUri} ~ '^https?://[^ ]+/marketplace/callback$'`,
@@ -1749,10 +1794,10 @@ export const marketplaceListings = pgTable(
     accountId: uuid('account_id').notNull(),
     productId: uuid('product_id').notNull(),
     externalId: varchar('external_id', { length: 80 }).notNull(),
-    categoryId: varchar('category_id', { length: 40 }).notNull(),
+    categoryId: varchar('category_id', { length: 80 }).notNull(),
     imageUrl: text('image_url').notNull(),
     imageUrls: jsonb('image_urls').$type<string[]>().notNull().default([]),
-    title: varchar('title', { length: 120 }).notNull().default(''),
+    title: varchar('title', { length: 200 }).notNull().default(''),
     description: text('description').notNull().default(''),
     price: numeric('price', { precision: 19, scale: 4 }).notNull().default('0'),
     condition: varchar('condition', { length: 10 }).notNull().default('NEW'),
@@ -1830,6 +1875,55 @@ export const marketplaceStockOutbox = pgTable(
       columns: [table.organizationId, table.productId],
       foreignColumns: [products.organizationId, products.id],
     }),
+  ],
+);
+
+export const marketplaceOrderImports = pgTable(
+  'marketplace_order_imports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    channel: varchar('channel', { length: 20 }).notNull(),
+    externalOrderId: varchar('external_order_id', { length: 80 }).notNull(),
+    salesOrderId: uuid('sales_order_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('marketplace_order_imports_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('marketplace_order_imports_external_uq').on(
+      table.organizationId,
+      table.channel,
+      table.externalOrderId,
+    ),
+    check(
+      'marketplace_order_imports_channel_ck',
+      sql`${table.channel} in ('MERCADO_LIVRE', 'SHOPEE', 'AMAZON')`,
+    ),
+    foreignKey({
+      name: 'marketplace_order_imports_order_fk',
+      columns: [table.organizationId, table.salesOrderId],
+      foreignColumns: [salesOrders.organizationId, salesOrders.id],
+    }),
+  ],
+);
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    title: varchar('title', { length: 160 }).notNull(),
+    body: varchar('body', { length: 500 }).notNull(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('notifications_org_id_uq').on(table.organizationId, table.id),
+    index('notifications_org_created_idx').on(table.organizationId, table.createdAt),
   ],
 );
 

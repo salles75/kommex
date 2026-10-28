@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
+import { EmitReturnNote } from '@/components/fiscal/emit-return-note';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
@@ -140,6 +141,12 @@ export default function SalesReturnDetailPage(): React.ReactNode {
                 <dd className="mt-1 text-2xl font-semibold">{formatCurrency(data.total)}</dd>
               </div>
             </dl>
+            {data.status === 'CONFIRMED' ? (
+              <EmitReturnNote
+                salesReturnId={id}
+                hint="A nota de devolução de venda é de entrada e usa CFOP 1.202 no mesmo estado ou 2.202 para outro estado. Ela referencia a chave da nota original."
+              />
+            ) : null}
           </Card>
         </div>
       ) : null}

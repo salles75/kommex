@@ -36,6 +36,15 @@ const customerRequestFields = {
   complement: optionalNullableString(z.string().trim().min(1).max(120)),
   district: optionalNullableString(z.string().trim().min(1).max(120)),
   city: optionalNullableString(z.string().trim().min(1).max(120)),
+  cityCode: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    z
+      .string()
+      .trim()
+      .regex(/^[0-9]{7}$/)
+      .nullable()
+      .optional(),
+  ),
   state: optionalNullableString(z.string().trim().min(1).max(80)),
   country: z.string().trim().min(2).max(80).optional(),
   creditLimit: optionalNullableDecimalSchema,
@@ -106,6 +115,7 @@ export const customerSchema = z.object({
   complement: z.string().nullable().optional(),
   district: z.string().nullable().optional(),
   city: z.string().nullable().optional(),
+  cityCode: z.string().nullable().optional(),
   state: z.string().nullable().optional(),
   country: z.string().optional(),
   creditLimit: z.number().nonnegative().nullable().optional(),
