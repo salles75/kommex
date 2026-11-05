@@ -10,13 +10,15 @@ export function Modal({
   onClose,
   children,
   footer,
+  wide = false,
 }: {
   open: boolean;
-  title: string;
+  title: React.ReactNode;
   description?: string;
   onClose: () => void;
   children?: React.ReactNode;
   footer?: React.ReactNode;
+  wide?: boolean;
 }): React.ReactNode {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -32,7 +34,7 @@ export function Modal({
       ref={dialogRef}
       aria-labelledby="modal-title"
       aria-describedby={description ? 'modal-description' : undefined}
-      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-xl border border-border bg-surface p-0 text-foreground shadow-2xl backdrop:bg-slate-950/55"
+      className={`m-auto max-h-[90dvh] w-[calc(100%-2rem)] overflow-hidden rounded-xl border border-border bg-surface p-0 text-foreground shadow-2xl backdrop:bg-slate-950/55 ${wide ? 'max-w-4xl' : 'max-w-2xl'}`}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

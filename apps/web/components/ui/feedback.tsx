@@ -1,4 +1,4 @@
-import { IconAlertCircle, IconInbox, IconLoader2 } from '@tabler/icons-react';
+import { IconAlertCircle, IconInbox } from '@tabler/icons-react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/styles';
@@ -10,19 +10,54 @@ export function LoadingState({
   label?: string;
   compact?: boolean;
 }): React.ReactNode {
+  const rows = compact ? 2 : 5;
   return (
-    <div
-      className={cn(
-        'flex items-center gap-2 text-sm text-muted',
-        compact ? 'py-2' : 'py-6',
-      )}
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
-      <IconLoader2 className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-      <span>{label}</span>
+    <div role="status" aria-live="polite" aria-busy="true" aria-label={label} className="grid gap-3">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: rows }, (_, index) => (
+        <div
+          key={index}
+          className={cn(
+            'rounded-2xl border border-border bg-surface shadow-card',
+            compact ? 'px-4 py-3' : 'px-4 py-4',
+          )}
+        >
+          <div className="flex items-center gap-3">
+            <div className="size-10 shrink-0 animate-pulse rounded-xl bg-surface-subtle motion-reduce:animate-none" />
+            <div className="grid min-w-0 flex-1 gap-2">
+              <div className="h-3 w-1/3 animate-pulse rounded-full bg-surface-subtle motion-reduce:animate-none" />
+              <div className="h-3 w-1/2 animate-pulse rounded-full bg-surface-subtle motion-reduce:animate-none" />
+            </div>
+          </div>
+        </div>
+      ))}
     </div>
+  );
+}
+
+export function CountLabel({
+  loading,
+  value,
+  singular,
+  plural,
+}: {
+  loading: boolean;
+  value: number;
+  singular: string;
+  plural: string;
+}): React.ReactNode {
+  if (loading) {
+    return (
+      <span
+        className="inline-block h-3 w-16 animate-pulse rounded-full bg-surface-subtle align-middle motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+    );
+  }
+  return (
+    <span aria-live="polite">
+      {value} {value === 1 ? singular : plural}
+    </span>
   );
 }
 

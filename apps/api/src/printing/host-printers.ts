@@ -1,3 +1,4 @@
+import { connect } from 'node:net';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -28,6 +29,41 @@ export function assertSystemPrinterName(name: string): string {
     throw new Error('Invalid system printer name');
   }
   return trimmed;
+}
+
+const HOST =
+  /^(?:(?:\d{1,3}\.){3}\d{1,3}|[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)$/;
+
+export function assertNetworkHost(host: string): string {
+  const trimmed = host.trim();
+  if (!HOST.test(trimmed) || trimmed.length > 80) throw new Error('Invalid printer host');
+  return trimmed;
+}
+
+export async function printOnNetworkPrinter(host: string, port: number, content: string): Promise<void> {
+  const address = assertNetworkHost(host);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid printer port');
+  const payload = Buffer.concat([
+    Buffer.from('\u001b@', 'ascii'),
+    Buffer.from(content.replace(/\n/g, '\r\n'), 'latin1'),
+    Buffer.from('\r\n\r\n\r\n\u001dV\u0000', 'ascii'),
+  ]);
+  await new Promise<void>((resolve, reject) => {
+    const socket = connect({ host: address, port, timeout: 5000 });
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      if (error) reject(error);
+      else resolve();
+    };
+    socket.on('error', (error) => finish(error));
+    socket.on('timeout', () => finish(new Error('A impressora de rede não respondeu.')));
+    socket.on('connect', () => {
+      socket.write(payload, (error) => finish(error ?? undefined));
+    });
+  });
 }
 
 export async function listHostPrinters(): Promise<HostPrinter[]> {

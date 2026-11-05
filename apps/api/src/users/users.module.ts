@@ -150,6 +150,21 @@ export class UsersController {
       nextRoleId = assigned.id;
       nextRole = 'MEMBER';
     }
+    if (input.password) {
+      await this.database.db
+        .update(users)
+        .set({ passwordHash: await hash(input.password), updatedAt: new Date() })
+        .where(eq(users.id, userId));
+      await this.database.db.insert(auditEvents).values(
+        this.audit.event({
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'user.password_reset',
+          entityType: 'user',
+          entityId: userId,
+        }),
+      );
+    }
     const [updated] = await this.database.db
       .update(organizationMemberships)
       .set({

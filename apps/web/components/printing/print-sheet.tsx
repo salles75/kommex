@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { ApiError, apiFetch } from '@/lib/api';
+import { spoolReceipt } from '@/lib/silent-print';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
 
 export interface PrintSheetData {
@@ -30,6 +31,8 @@ export interface PrintSheetData {
     lineTotal: number;
   }>;
   discountTotal: number;
+  surchargeTotal?: number;
+  operatorName?: string | null;
   total: number;
   payments: Array<{ method: string; amount: number }>;
   changeAmount: number;
@@ -39,12 +42,40 @@ export interface PrintSheetData {
   note: string;
 }
 
-const METHODS: Record<string, string> = {
-  CASH: 'Dinheiro',
-  PIX: 'PIX',
-  CARD: 'Cartão',
-  STORE_CREDIT: 'Crédito da loja',
-};
+const PAYMENT_ROWS = [
+  ['Dinheiro', 'CASH'],
+  ['Cartão débito', 'DEBIT'],
+  ['Cartão crédito', 'CARD'],
+  ['Cheque', 'CHEQUE'],
+  ['Pix', 'PIX'],
+] as const;
+
+function formatSlipDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return formatDate(value);
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(date);
+}
+
+function paymentRows(payments: Array<{ method: string; amount: number }>) {
+  const known = new Set<string>(PAYMENT_ROWS.map(([, method]) => method));
+  const rows: Array<{ label: string; amount: number }> = PAYMENT_ROWS.map(([label, method]) => ({
+    label,
+    amount: payments.filter((payment) => payment.method === method).reduce((sum, payment) => sum + payment.amount, 0),
+  }));
+  for (const payment of payments) {
+    if (!known.has(payment.method)) {
+      rows.push({ label: payment.method === 'STORE_CREDIT' ? 'Crédito da loja' : payment.method, amount: payment.amount });
+    }
+  }
+  return rows;
+}
 
 export function PrintSheet({
   document,
@@ -68,11 +99,12 @@ export function PrintSheet({
         @page { size: ${pageSize}; margin: 4mm; }
         .print-sheet { width: ${width}; }
         .print-sheet + .print-sheet { break-before: page; }
+        .print-sheet, .print-sheet * { overflow-wrap: anywhere; word-break: break-word; }
         @media print {
           aside, header, nav, .print-toolbar { display: none !important; }
-          .lg\\:pl-64 { padding-left: 0 !important; }
-          main { max-width: none !important; padding: 0 !important; }
-          .print-sheet { width: auto; }
+          .lg\\:pl-64, .lg\\:pl-\\[84px\\] { padding-left: 0 !important; }
+          main { max-width: none !important; padding: 0 !important; overflow: visible !important; }
+          .print-sheet { width: auto; height: auto; }
         }
       `}</style>
       <div className="print-toolbar mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -91,23 +123,30 @@ export function PrintSheet({
           type="button"
           disabled={printing}
           onClick={() => {
-            if (document.systemName && saleId && kind) {
-              setPrinting(true);
-              setNotice(null);
-              setPrintError(null);
-              void apiFetch(`printing/sales/${encodeURIComponent(saleId)}/print?kind=${kind}`, {
-                method: 'POST',
-              })
-                .then(() => setNotice(`Nota enviada para ${document.systemName}.`))
-                .catch((caught: unknown) =>
-                  setPrintError(
-                    caught instanceof ApiError ? caught.message : 'Não foi possível imprimir.',
-                  ),
-                )
-                .finally(() => setPrinting(false));
-              return;
-            }
-            window.print();
+            setPrinting(true);
+            setNotice(null);
+            setPrintError(null);
+            void (async () => {
+              if (saleId && kind === 'RECEIPT') {
+                const printed = await spoolReceipt(saleId);
+                if (printed.printed) {
+                  setNotice(`Nota enviada para ${printed.where}.`);
+                  return;
+                }
+              }
+              if (document.systemName && saleId && kind) {
+                await apiFetch(`printing/sales/${encodeURIComponent(saleId)}/print?kind=${kind}`, {
+                  method: 'POST',
+                });
+                setNotice(`Nota enviada para ${document.systemName}.`);
+                return;
+              }
+              window.print();
+            })()
+              .catch((caught: unknown) =>
+                setPrintError(caught instanceof ApiError ? caught.message : 'Não foi possível imprimir.'),
+              )
+              .finally(() => setPrinting(false));
           }}
         >
           {printing ? 'Enviando...' : document.systemName ? 'Imprimir na impressora' : 'Imprimir'}
@@ -119,12 +158,24 @@ export function PrintSheet({
             <h1 className={thermal ? 'text-sm font-bold' : 'text-xl font-semibold'}>{document.issuerName}</h1>
             {document.issuerDocument ? <p>CNPJ {document.issuerDocument}</p> : null}
             {document.issuerAddress ? <p>{document.issuerAddress}</p> : null}
-            <p className="mt-2 font-bold">{document.title}</p>
-            <p>
-              {document.number ? `Nº ${document.number} · ` : ''}
-              {formatDate(document.issuedAt)}
-              {copies > 1 ? ` · Via ${copy + 1}/${copies}` : ''}
-            </p>
+            {thermal ? (
+              <p className="mt-2 flex justify-between gap-3 text-left font-bold">
+                <span>{document.number ? `Venda Nº ${document.number}` : document.title}</span>
+                <span>
+                  {formatSlipDate(document.issuedAt)}
+                  {copies > 1 ? ` · Via ${copy + 1}/${copies}` : ''}
+                </span>
+              </p>
+            ) : (
+              <>
+                <p className="mt-2 font-bold">{document.title}</p>
+                <p>
+                  {document.number ? `Nº ${document.number} · ` : ''}
+                  {formatDate(document.issuedAt)}
+                  {copies > 1 ? ` · Via ${copy + 1}/${copies}` : ''}
+                </p>
+              </>
+            )}
           </header>
           {document.customerName ? (
             <p className="mt-3">
@@ -132,23 +183,28 @@ export function PrintSheet({
               {document.customerName}
               {document.customerDocument ? ` · ${document.customerDocument}` : ''}
             </p>
-          ) : (
+          ) : thermal ? null : (
             <p className="mt-3">Consumidor</p>
           )}
           {thermal ? (
-            <ul className="mt-3 space-y-2 border-t border-dashed border-black pt-2">
-              {document.items.map((item, index) => (
-                <li key={`${item.name}-${index}`}>
-                  <p>{item.name}</p>
-                  <p className="flex justify-between gap-2">
-                    <span>
-                      {formatNumber(item.quantity)} x {formatCurrency(item.unitPrice)}
-                    </span>
-                    <span>{formatCurrency(item.lineTotal)}</span>
-                  </p>
-                </li>
-              ))}
-            </ul>
+            <div className="mt-3 border-t border-dashed border-black pt-2">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-2 text-[10px] font-bold uppercase">
+                <span>Descrição</span>
+                <span className="text-right">Vl un</span>
+                <span className="text-right">Qtd</span>
+                <span className="text-right">Sub total</span>
+              </div>
+              <ul className="mt-1 space-y-2">
+                {document.items.map((item, index) => (
+                  <li key={`${item.name}-${index}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-2">
+                    <span>{item.name}</span>
+                    <span className="whitespace-nowrap text-right tabular-nums">{formatCurrency(item.unitPrice)}</span>
+                    <span className="whitespace-nowrap text-right tabular-nums">{formatNumber(item.quantity)}</span>
+                    <span className="whitespace-nowrap text-right tabular-nums">{formatCurrency(item.lineTotal)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : (
             <table className="mt-4 w-full border-collapse text-left">
               <thead>
@@ -162,7 +218,7 @@ export function PrintSheet({
               <tbody>
                 {document.items.map((item, index) => (
                   <tr key={`${item.sku ?? item.name}-${index}`} className="border-b">
-                    <td className="py-1">
+                    <td className="max-w-0 py-1">
                       {item.name}
                       {item.sku ? <span className="block text-xs">{item.sku}</span> : null}
                     </td>
@@ -175,28 +231,39 @@ export function PrintSheet({
             </table>
           )}
           <footer className="mt-3 space-y-1 border-t border-black pt-2">
-            {document.discountTotal > 0 ? (
-              <p className="flex justify-between">
-                <span>Desconto</span>
-                <span>{formatCurrency(document.discountTotal)}</span>
-              </p>
-            ) : null}
-            <p className="flex justify-between font-bold">
-              <span>Total</span>
-              <span>{formatCurrency(document.total)}</span>
+            <p className="flex justify-between gap-3">
+              <span>Total compra</span>
+              <span className="tabular-nums">
+                {formatCurrency(document.total + document.discountTotal - (document.surchargeTotal ?? 0))}
+              </span>
             </p>
-            {document.payments.map((payment, index) => (
-              <p key={`${payment.method}-${index}`} className="flex justify-between">
-                <span>{METHODS[payment.method] ?? payment.method}</span>
-                <span>{formatCurrency(payment.amount)}</span>
+            <p className="flex justify-between gap-3">
+              <span>Desconto</span>
+              <span className="tabular-nums">{formatCurrency(document.discountTotal)}</span>
+            </p>
+            <p className="flex justify-between gap-3">
+              <span>Acréscimo</span>
+              <span className="tabular-nums">{formatCurrency(document.surchargeTotal ?? 0)}</span>
+            </p>
+            <p className="flex justify-between gap-3 font-bold">
+              <span>Total pagar</span>
+              <span className="tabular-nums">{formatCurrency(document.total)}</span>
+            </p>
+            <p className="pt-1 font-bold">Formas de pagamentos</p>
+            {paymentRows(document.payments).map((payment) => (
+              <p key={payment.label} className="flex justify-between gap-3">
+                <span>{payment.label}</span>
+                <span className="tabular-nums">{payment.amount > 0 ? formatCurrency(payment.amount) : ''}</span>
               </p>
             ))}
-            {document.changeAmount > 0 ? (
-              <p className="flex justify-between">
-                <span>Troco</span>
-                <span>{formatCurrency(document.changeAmount)}</span>
-              </p>
+            <p className="flex justify-between gap-3">
+              <span>Troco</span>
+              <span className="tabular-nums">{formatCurrency(document.changeAmount)}</span>
+            </p>
+            {document.operatorName ? (
+              <p className="pt-1">Operador: {document.operatorName}</p>
             ) : null}
+            {thermal ? <p className="pt-2 text-center font-bold">{document.title}</p> : null}
             {document.fiscalNumber || document.fiscalProtocol ? (
               <p>
                 Fiscal {document.fiscalNumber ?? ''} {document.fiscalStatus ?? ''}{' '}

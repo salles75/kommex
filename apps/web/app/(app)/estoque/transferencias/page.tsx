@@ -62,6 +62,7 @@ export default function TransfersPage(): React.ReactNode {
         }
       />
       <InventoryNav />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <Card>
         <div className="grid items-end gap-3 border-b p-4 sm:p-5 lg:grid-cols-[minmax(16rem,1fr)_14rem_auto]">
           <Field id="transfer-search" label="Buscar">
@@ -140,6 +141,15 @@ export default function TransfersPage(): React.ReactNode {
           </article>
         ))}
       </Card>
+      <Card className="h-fit border-primary/30 bg-primary-soft p-5">
+        <h2 className="font-semibold">Como funciona</h2>
+        <div className="mt-3 space-y-3 text-sm leading-relaxed text-muted">
+          <p>1. O rascunho guarda origem, destino e quantidades. O saldo não muda.</p>
+          <p>2. Concluir tira da origem e coloca no destino de uma vez.</p>
+          <p>3. Cancelar o rascunho não movimenta estoque.</p>
+        </div>
+      </Card>
+      </div>
     </div>
   );
 }

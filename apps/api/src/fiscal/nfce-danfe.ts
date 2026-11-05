@@ -41,6 +41,7 @@ export type NfceReceipt = {
   accessKey: string | null;
   protocol: string | null;
   authorized: boolean;
+  contingency?: boolean;
   testDocument: boolean;
   consultUrl: string | null;
   qrPayload: string | null;
@@ -60,8 +61,8 @@ const MARGIN = 10;
 const CONTENT = WIDTH - MARGIN * 2;
 
 export function renderNfceDanfe(model: NfceReceipt): Promise<Buffer> {
-  const height =
-    700 + model.items.length * 32 + model.payments.length * 12 + (model.qrPayload ? 160 : 24);
+  const itemsHeight = model.items.reduce((sum, item) => sum + estimateItemHeight(item), 28);
+  const height = 760 + itemsHeight + model.payments.length * 14 + (model.qrPayload ? 170 : 24);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: [WIDTH, height], margin: 0, compress: false });
     const chunks: Buffer[] = [];
@@ -115,6 +116,10 @@ function draw(doc: Pdf, model: NfceReceipt): void {
   y = block(doc, `${formatDate(model.emittedAt)} ${formatTime(model.emittedAt)}  -  Via Consumidor`, y, { size: 6.5 });
   y = block(doc, 'PROTOCOLO DE AUTORIZAÇÃO', y + 2, { size: 6.5, bold: true });
   y = block(doc, protocolLine(model), y, { size: 6.5 });
+  if (model.contingency && !model.authorized) {
+    y = block(doc, 'EMITIDA EM CONTINGÊNCIA OFFLINE', y + 4, { size: 6.5, bold: true });
+    y = block(doc, 'PENDENTE DE TRANSMISSÃO À SEFAZ', y, { size: 6.5, bold: true });
+  }
   if (model.qrPayload) {
     y = block(doc, 'Consulta via leitor de QR Code', y + 2, { size: 6 });
     y = drawQr(doc, model.qrPayload, y + 2);
@@ -142,6 +147,10 @@ function items(doc: Pdf, model: NfceReceipt, y: number): number {
   y += 9;
   const source = model.items.length ? model.items : [];
   for (const item of source) {
+    const nameWidth = (columns[1] ?? 74) - 1;
+    doc.font('Helvetica').fontSize(6);
+    const nameHeight = Math.max(8, doc.heightOfString(item.name, { width: nameWidth }));
+    const rowHeight = nameHeight + 1;
     const cells = [
       item.code,
       item.name,
@@ -151,20 +160,25 @@ function items(doc: Pdf, model: NfceReceipt, y: number): number {
       money(item.lineTotal),
     ];
     x = MARGIN;
-    doc.font('Helvetica').fontSize(6).fillColor('#111');
+    doc.fillColor('#111');
     cells.forEach((cell, index) => {
       const width = columns[index] ?? 20;
       const align = index >= 4 ? 'right' : 'left';
-      doc.text(cell, x, y, { width: width - 1, height: 8, ellipsis: true, lineBreak: false, align });
+      doc.text(cell, x, y, { width: width - 1, height: rowHeight, align });
       x += width;
     });
-    y += 9;
+    y += rowHeight;
     if (item.ean) {
-      doc.font('Helvetica').fontSize(5.5).text(`EAN ${item.ean}`, MARGIN, y, { width: CONTENT, lineBreak: false });
-      y += 8;
+      doc.font('Helvetica').fontSize(5.5).text(`EAN ${item.ean}`, MARGIN, y, { width: CONTENT });
+      y += doc.heightOfString(`EAN ${item.ean}`, { width: CONTENT }) + 1;
     }
   }
   return y + 2;
+}
+
+function estimateItemHeight(item: NfceItem): number {
+  const nameLines = Math.max(1, Math.ceil(item.name.length / 18));
+  return 10 + nameLines * 8 + (item.ean ? 10 : 0);
 }
 
 function drawQr(doc: Pdf, payload: string, y: number): number {
@@ -223,9 +237,11 @@ function block(
 
 function pair(doc: Pdf, left: string, right: string, y: number, bold = false): number {
   doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(6.5).fillColor('#111');
-  doc.text(left, MARGIN, y, { width: CONTENT * 0.68, height: 8, ellipsis: true, lineBreak: false });
-  doc.text(right, MARGIN, y, { width: CONTENT, align: 'right', lineBreak: false });
-  return y + 10;
+  const leftWidth = CONTENT * 0.62;
+  const height = Math.max(8, doc.heightOfString(left, { width: leftWidth }));
+  doc.text(left, MARGIN, y, { width: leftWidth });
+  doc.text(right, MARGIN + leftWidth, y, { width: CONTENT - leftWidth, align: 'right' });
+  return y + height + 2;
 }
 
 function rule(doc: Pdf, y: number): number {

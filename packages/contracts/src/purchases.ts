@@ -60,11 +60,42 @@ export const updatePurchaseOrderRequestSchema =
   purchaseOrderRequestBaseSchema.superRefine(enforceUniqueProducts);
 export type UpdatePurchaseOrderRequest = z.infer<typeof updatePurchaseOrderRequestSchema>;
 
+export const receivePurchaseRequestSchema = z
+  .object({
+    placements: z
+      .array(
+        z
+          .object({
+            productId: uuidSchema,
+            locationCode: z.string().trim().min(1).max(40),
+          })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const seen = new Set<string>();
+    value.placements?.forEach((placement, index) => {
+      if (seen.has(placement.productId)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['placements', index, 'productId'],
+          message: 'Each product may be placed only once',
+        });
+      }
+      seen.add(placement.productId);
+    });
+  });
+export type ReceivePurchaseRequest = z.infer<typeof receivePurchaseRequestSchema>;
+
 export const purchaseOrderItemSchema = z.object({
   id: uuidSchema,
   productId: uuidSchema,
   productName: z.string(),
   sku: z.string(),
+  barcode: z.string().nullable().optional(),
   quantity: z.number().positive(),
   unitCost: z.number().nonnegative(),
   lineTotal: z.number().nonnegative(),

@@ -11,7 +11,7 @@ import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { apiFetch, normalizeLocations, normalizeWarehouses } from '@/lib/api';
-import { composeLocationCode } from '@/lib/form-utils';
+import { codigoEndereco } from '@/lib/form-utils';
 import { formatLocationOccupancy, humanizeStatus } from '@/lib/format';
 import type { WarehouseLocationView, WarehouseView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
@@ -230,7 +230,7 @@ function LocationForm({
     setShelf(parts.shelf);
     setBin(parts.bin);
     if (!codeTouched) {
-      setCode(composeLocationCode(parts.aisle, parts.rack, parts.shelf, parts.bin));
+      setCode(codigoEndereco(parts.aisle, parts.rack, parts.shelf, parts.bin));
     }
   }
 
@@ -272,7 +272,7 @@ function LocationForm({
     <Modal
       open={open}
       title={location ? 'Editar localização' : 'Nova localização'}
-      description="O código segue corredor-estante-prateleira, por exemplo A-01-01. Picking é o tipo de uso, não o endereço."
+      description="O código da etiqueta sai de rua, bloco, prateleira e nível. Exemplo: RUA-01-A-03-N2."
       onClose={onClose}
       footer={
         <>
@@ -287,6 +287,9 @@ function LocationForm({
     >
       <form id="location-form" className="space-y-5" onSubmit={submit}>
         {error ? <InlineAlert>{error}</InlineAlert> : null}
+        <section className="grid gap-5 rounded-xl border border-border p-3 sm:grid-cols-2">
+          <h3 className="text-sm font-semibold sm:col-span-2">Identificação</h3>
+        <div className="sm:col-span-2">
         <Field id="location-warehouse-field" label="Depósito" required>
           <Select
             id="location-warehouse-field"
@@ -303,18 +306,18 @@ function LocationForm({
             ))}
           </Select>
         </Field>
-        <div className="grid gap-5 sm:grid-cols-2">
+        </div>
           <Field
             id="location-code"
             label="Código"
             required
-            hint="Gerado pelo endereço. Você pode editar."
+            hint="É o código de barras da etiqueta colada na prateleira."
           >
             <Input
               id="location-code"
               name="code"
               required
-              placeholder="A-01-01"
+              placeholder="RUA-01-A-03-N2"
               value={code}
               onChange={(event) => {
                 setCodeTouched(true);
@@ -331,7 +334,9 @@ function LocationForm({
               defaultValue={location?.name ?? ''}
             />
           </Field>
-        </div>
+        </section>
+        <section className="grid gap-5 rounded-xl border border-border p-3">
+          <h3 className="text-sm font-semibold">Guarda</h3>
         <Field id="location-type" label="Tipo de estocagem" required>
           <Select
             id="location-type"
@@ -385,21 +390,23 @@ function LocationForm({
             />
           </Field>
         ) : null}
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field id="location-aisle" label="Corredor">
+        </section>
+        <section className="grid gap-5 rounded-xl border border-border p-3 sm:grid-cols-2">
+          <h3 className="text-sm font-semibold sm:col-span-2">Posição no depósito</h3>
+          <Field id="location-aisle" label="Rua">
             <Input
               id="location-aisle"
               name="aisle"
-              placeholder="A"
+              placeholder="01"
               value={aisle}
               onChange={(event) => updateAddress({ aisle: event.target.value })}
             />
           </Field>
-          <Field id="location-rack" label="Estante">
+          <Field id="location-rack" label="Bloco">
             <Input
               id="location-rack"
               name="rack"
-              placeholder="01"
+              placeholder="A"
               value={rack}
               onChange={(event) => updateAddress({ rack: event.target.value })}
             />
@@ -408,21 +415,21 @@ function LocationForm({
             <Input
               id="location-shelf"
               name="shelf"
-              placeholder="01"
+              placeholder="03"
               value={shelf}
               onChange={(event) => updateAddress({ shelf: event.target.value })}
             />
           </Field>
-          <Field id="location-bin" label="Posição">
+          <Field id="location-bin" label="Nível">
             <Input
               id="location-bin"
               name="bin"
-              placeholder="opcional"
+              placeholder="2"
               value={bin}
               onChange={(event) => updateAddress({ bin: event.target.value })}
             />
           </Field>
-        </div>
+        </section>
         <label className="flex min-h-11 items-center gap-3 rounded-lg border px-3 text-sm font-medium">
           <input
             name="isDefault"

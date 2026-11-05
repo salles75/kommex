@@ -222,6 +222,7 @@ export default function WarehousesPage(): React.ReactNode {
           onSubmit={(event) => void save(event)}
         >
           {failure ? <div className="sm:col-span-2"><InlineAlert tone="danger">{failure}</InlineAlert></div> : null}
+          <h3 className="text-sm font-semibold sm:col-span-2">Identificação</h3>
           {editing === 'new' ? (
             <Field id="warehouse-branch" label="Filial" required>
               <Select id="warehouse-branch" name="branchId" required defaultValue={data?.branches[0]?.id}>

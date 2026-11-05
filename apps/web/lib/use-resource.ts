@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { pageResumeGeneration, subscribePageResume } from '@/lib/page-resume';
 import {
   loadResource,
   readResourceSnapshot,
@@ -28,6 +29,12 @@ export function useResource<T>(
     () => (cacheKey ? readResourceSnapshot(cacheKey) : null),
     () => null,
   );
+  const resume = useSyncExternalStore(subscribePageResume, pageResumeGeneration, () => 0);
+  const loaderRef = useRef(loader);
+  const localRef = useRef<T | null>(null);
+  const seenResume = useRef(resume);
+  loaderRef.current = loader;
+
   const [local, setLocal] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -41,32 +48,39 @@ export function useResource<T>(
 
   useEffect(() => {
     let active = true;
-    const force = forceRef.current;
+    const resumed = seenResume.current !== resume;
+    seenResume.current = resume;
+    const force = forceRef.current || resumed;
     forceRef.current = false;
     const tags = tagsIdentity ? tagsIdentity.split('\0') : cacheKey ? tagsFromKey(cacheKey) : undefined;
     const hit = cacheKey ? readResourceSnapshot(cacheKey) : null;
     if (cacheKey && resourceIsFresh(hit) && !force) return;
 
     const request =
-      cacheKey && tags ? loadResource(cacheKey, loader, { force, tags }) : loader();
+      cacheKey && tags ? loadResource(cacheKey, () => loaderRef.current(), { force, tags }) : loaderRef.current();
 
     request
       .then((value) => {
         if (!active) return;
-        if (!cacheKey) setLocal(value);
+        if (!cacheKey) {
+          localRef.current = value;
+          setLocal(value);
+        }
         setError(null);
       })
       .catch((caught: unknown) => {
         if (!active) return;
+        const visible = cacheKey ? readResourceSnapshot(cacheKey) : localRef.current;
+        if (visible) return;
         setError(caught instanceof Error ? caught.message : 'Não foi possível carregar os dados.');
       });
 
     return () => {
       active = false;
     };
-  }, [cacheKey, loader, reloadToken, tagsIdentity]);
+  }, [cacheKey, entry, reloadToken, resume, tagsIdentity]);
 
   const data = cacheKey ? (entry ? (entry.data as T) : null) : local;
-  const loading = cacheKey ? entry == null && error == null : data == null && error == null;
+  const loading = data == null && error == null;
   return { data, error, loading, reload };
 }

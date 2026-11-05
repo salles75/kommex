@@ -21,7 +21,7 @@ import {
 } from '@kommex/contracts';
 import { hash } from 'argon2';
 import { and, eq } from 'drizzle-orm';
-import { DomainError, ZodValidationPipe } from '../common/http';
+import { DomainError, ZodValidationPipe, domainProblem } from '../common/http';
 import { environment } from '../config/environment';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -198,9 +198,33 @@ export class OrganizationController {
     @Body(new ZodValidationPipe(updateBranchRequestSchema)) input: UpdateBranchRequest,
   ) {
     assertPermission(principal, 'organization.write');
+    if (input.nfceSeries !== undefined || input.nfeSeries !== undefined) {
+      const current = await this.database.db.query.branches.findFirst({
+        columns: { nfceSeries: true, nfeSeries: true },
+        where: and(eq(branches.organizationId, principal.organizationId), eq(branches.id, branchId)),
+      });
+      if (!current) throw new DomainError('Branch not found', HttpStatus.NOT_FOUND);
+      const nfceSeries = input.nfceSeries ?? current.nfceSeries;
+      const nfeSeries = input.nfeSeries ?? current.nfeSeries;
+      if (nfceSeries === nfeSeries) {
+        throw domainProblem(
+          'FISCAL_SERIES',
+          'A série da NFC-e e a da NF-e precisam ser diferentes. A numeração de cada modelo fica na sua própria série.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
+    }
+    const { nfceMaxAmount, nfceContingencyMaxAmount, ...branchInput } = input;
     const [updated] = await this.database.db
       .update(branches)
-      .set({ ...input, updatedAt: new Date() })
+      .set({
+        ...branchInput,
+        ...(nfceMaxAmount !== undefined ? { nfceMaxAmount: nfceMaxAmount.toFixed(2) } : {}),
+        ...(nfceContingencyMaxAmount !== undefined
+          ? { nfceContingencyMaxAmount: nfceContingencyMaxAmount.toFixed(2) }
+          : {}),
+        updatedAt: new Date(),
+      })
       .where(and(eq(branches.organizationId, principal.organizationId), eq(branches.id, branchId)))
       .returning();
     if (!updated) throw new DomainError('Branch not found', HttpStatus.NOT_FOUND);

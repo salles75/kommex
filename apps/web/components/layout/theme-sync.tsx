@@ -5,8 +5,9 @@ import { useEffect } from 'react';
 const themeKey = 'kommex-theme';
 
 export function applyStoredTheme(): void {
-  const saved = localStorage.getItem(themeKey);
-  document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
+  const theme = localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
 }
 
 export function ThemeSync(): null {

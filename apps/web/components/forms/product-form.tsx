@@ -193,6 +193,7 @@ export function ProductForm({
       pisCst: optionalText(form.get('pisCst')),
       cofinsCst: optionalText(form.get('cofinsCst')),
       icmsRate: optionalNumber(form.get('icmsRate')),
+      icmsDestinationRate: optionalNumber(form.get('icmsDestinationRate')),
       pisRate: optionalNumber(form.get('pisRate')),
       cofinsRate: optionalNumber(form.get('cofinsRate')),
       ibsCbsCst: optionalText(form.get('ibsCbsCst')) ?? null,
@@ -243,6 +244,7 @@ export function ProductForm({
       'pisCst',
       'cofinsCst',
       'icmsRate',
+      'icmsDestinationRate',
       'pisRate',
       'cofinsRate',
       'ibsCbsCst',
@@ -943,6 +945,22 @@ export function ProductForm({
                 step="0.01"
                 inputMode="decimal"
                 defaultValue={product?.icmsRate ?? ''}
+              />
+            </Field>
+            <Field
+              id="product-icms-destination-rate"
+              label="ICMS interno de destino (%)"
+              info="Alíquota interna do estado de destino. Entra só no DIFAL da NF-e interestadual para consumidor final. Vazio impede essa nota real até o contador preencher."
+            >
+              <Input
+                id="product-icms-destination-rate"
+                name="icmsDestinationRate"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                inputMode="decimal"
+                defaultValue={product?.icmsDestinationRate ?? ''}
               />
             </Field>
             <Field

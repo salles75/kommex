@@ -20,6 +20,7 @@ import {
   normalizeSession,
   normalizeWarehouses,
 } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import { formatDate, formatNumber } from '@/lib/format';
 import { findProductByCode } from '@/lib/product-code';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
@@ -113,7 +114,7 @@ export default function CountsPage(): React.ReactNode {
         method: 'POST',
         body: JSON.stringify({
           warehouseId: selectedWarehouse,
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: createIdempotencyKey(),
           items: items.map((item) => {
             const countedQuantity = parseLocalizedDecimal(item.countedQuantity);
             if (countedQuantity == null || countedQuantity < 0) {
@@ -265,6 +266,8 @@ export default function CountsPage(): React.ReactNode {
             <InlineAlert>O mesmo produto não pode aparecer duas vezes.</InlineAlert>
           ) : null}
           <CodeCapture label="Ler código" onCode={countCode} />
+          <section className="grid gap-5 sm:grid-cols-2">
+          <h3 className="text-sm font-semibold sm:col-span-2">Onde contar</h3>
           <Field id="count-warehouse" label="Depósito" required>
             <Select
               id="count-warehouse"
@@ -279,6 +282,7 @@ export default function CountsPage(): React.ReactNode {
               ))}
             </Select>
           </Field>
+          </section>
           <div className="overflow-hidden rounded-2xl border">
             {items.map((item, index) => (
               <LineEditor

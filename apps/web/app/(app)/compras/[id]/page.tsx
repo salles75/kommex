@@ -18,6 +18,7 @@ import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback'
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import { apiFetch, normalizePurchaseOrder } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import type { PurchaseOrderView } from '@/lib/types';
@@ -36,11 +37,11 @@ const actionContent: Record<
     pending: 'Aprovando...',
   },
   receive: {
-    title: 'Receber compra',
+    title: 'Dar entrada com a nota',
     description:
-      'Recebe a quantidade inteira, soma no depósito e atualiza o custo do produto. O preço de venda não muda aqui.',
-    confirm: 'Receber integralmente',
-    pending: 'Recebendo...',
+      'Registra a mercadoria pela nota do fornecedor e soma o estoque. A nota de entrada da empresa é gerada depois, nesta mesma compra.',
+    confirm: 'Dar entrada',
+    pending: 'Registrando entrada...',
   },
   cancel: {
     title: 'Cancelar compra',
@@ -53,10 +54,13 @@ const actionContent: Record<
 export default function PurchaseDetailPage(): React.ReactNode {
   const { id } = useParams<{ id: string }>();
   const purchaseStatus = usePermission('purchases.status');
+  const issueFiscal = usePermission('fiscal.issue');
   const router = useRouter();
   const [action, setAction] = useState<PurchaseAction | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [entryId, setEntryId] = useState<string | null>(null);
+  const [entryBusy, setEntryBusy] = useState(false);
   const loader = useCallback(
     async () =>
       normalizePurchaseOrder(await apiFetch(`purchases/orders/${encodeURIComponent(id)}`)),
@@ -120,7 +124,32 @@ export default function PurchaseDetailPage(): React.ReactNode {
             {data?.status === 'APPROVED' && purchaseStatus.allowed ? (
               <Button onClick={() => setAction('receive')}>
                 <IconPackageExport className="size-4" />
-                Receber estoque
+                Dar entrada com a nota
+              </Button>
+            ) : null}
+            {data?.status === 'RECEIVED' && issueFiscal.allowed ? (
+              <Button
+                disabled={entryBusy}
+                onClick={() => {
+                  setEntryBusy(true);
+                  setSubmitError(null);
+                  void apiFetch<{ id: string }>(`purchases/orders/${encodeURIComponent(id)}/entry-note`, {
+                    method: 'POST',
+                    body: JSON.stringify({ idempotencyKey: createIdempotencyKey() }),
+                  })
+                    .then((document) => {
+                      setEntryId(document.id);
+                      window.open(`/imprimir/fiscal/${document.id}`, '_blank', 'noopener');
+                    })
+                    .catch((caught: unknown) => {
+                      setSubmitError(
+                        caught instanceof Error ? caught.message : 'Não foi possível gerar a nota de entrada.',
+                      );
+                    })
+                    .finally(() => setEntryBusy(false));
+                }}
+              >
+                {entryBusy ? 'Gerando nota...' : 'Gerar nota de entrada'}
               </Button>
             ) : null}
             {data && purchaseStatus.allowed && ['DRAFT', 'APPROVED'].includes(data.status) ? (
@@ -133,6 +162,15 @@ export default function PurchaseDetailPage(): React.ReactNode {
         }
       />
 
+      {submitError && !action ? <InlineAlert tone="danger">{submitError}</InlineAlert> : null}
+      {entryId ? (
+        <InlineAlert tone="success">
+          Nota de entrada gerada. A impressão abriu em outra aba.
+        </InlineAlert>
+      ) : null}
+      {data?.nfeNumber ? (
+        <p className="text-sm text-muted">Nota do fornecedor nº {data.nfeNumber}. A entrada no estoque usa essa nota; a nota da empresa sai no passo seguinte.</p>
+      ) : null}
       {loading ? <LoadingState label="Carregando compra..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {data ? (

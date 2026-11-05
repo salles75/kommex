@@ -11,6 +11,7 @@ import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback'
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { Card, PageHeader } from '@/components/ui/page';
 import { apiFetch, normalizeOrders, normalizePurchaseOrders } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import { formatCurrency } from '@/lib/format';
 import type { OrderView, PurchaseOrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
@@ -67,7 +68,7 @@ export default function NewReturnPage(): React.ReactNode {
           body: JSON.stringify({
             salesOrderId: sourceId,
             notes: notes.trim() || null,
-            idempotencyKey: crypto.randomUUID(),
+            idempotencyKey: createIdempotencyKey(),
             items: items.map((item) => ({
               productId: item.productId,
               quantity: Number(item.quantity),
@@ -81,7 +82,7 @@ export default function NewReturnPage(): React.ReactNode {
           body: JSON.stringify({
             purchaseOrderId: sourceId,
             notes: notes.trim() || null,
-            idempotencyKey: crypto.randomUUID(),
+            idempotencyKey: createIdempotencyKey(),
             items: items.map((item) => ({
               productId: item.productId,
               quantity: Number(item.quantity),

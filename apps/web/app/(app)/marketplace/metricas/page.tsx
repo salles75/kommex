@@ -1,6 +1,14 @@
 'use client';
 
 import type { MarketplaceChannel, MarketplacePerformance, MarketplacePricingPreview } from '@kommex/contracts';
+import {
+  IconCash,
+  IconChartBar,
+  IconPackage,
+  IconPercentage,
+  IconReceipt,
+  IconShoppingCart,
+} from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -10,6 +18,7 @@ import { Card, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatCurrency, formatNumber } from '@/lib/format';
+import { cn } from '@/lib/styles';
 import { useResource } from '@/lib/use-resource';
 
 import { ChannelLogo } from '../channel-logo';
@@ -47,53 +56,91 @@ export default function MarketplaceMetricsPage(): React.ReactNode {
         title="Métricas da operação"
         description="Vendas que já entraram no Kommex, custo do cadastro e tarifa da tabela publicada. Sem reputação, anúncio pago ou posição de busca inventados."
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="inline-flex flex-wrap rounded-full border border-border bg-surface p-1">
             {PERIODS.map((period) => (
-              <Button
+              <button
                 key={period.days}
                 type="button"
-                variant={days === period.days ? 'primary' : 'secondary'}
+                className={cn(
+                  'min-h-9 rounded-full px-3 text-sm font-semibold',
+                  days === period.days ? 'bg-primary text-on-primary' : 'text-muted hover:text-foreground',
+                )}
                 onClick={() => setDays(period.days)}
               >
                 {period.label}
-              </Button>
+              </button>
             ))}
           </div>
         }
       />
 
-      <div className="grid gap-3 lg:grid-cols-4">
-        <Card className="bg-primary-soft p-5 lg:col-span-2">
-          <p className="text-sm font-medium text-muted">Faturamento</p>
-          <p className="mt-2 text-3xl font-semibold tracking-[-0.04em]">{money(data.revenue)}</p>
-          <p className="mt-2 text-sm text-muted">
-            {data.revenueChangePercent == null
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <Metric
+          icon={IconCash}
+          label="Faturamento"
+          value={money(data.revenue)}
+          hint={
+            data.revenueChangePercent == null
               ? 'O período anterior não teve venda para comparar.'
-              : `${signed(data.revenueChangePercent)} em relação ao período anterior (${money(data.previousRevenue)}).`}
-          </p>
+              : `${signed(data.revenueChangePercent)} em relação ao período anterior (${money(data.previousRevenue)}).`
+          }
+        />
+        <Card className="p-4">
+          <div className="flex items-center gap-2 text-sm text-muted">
+            <span className="grid size-8 place-items-center rounded-lg bg-primary-soft text-primary">
+              <IconShoppingCart className="size-4" />
+            </span>
+            Pedidos e ticket médio
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div>
+              <p className="text-xs text-muted">Pedidos</p>
+              <p className="text-2xl font-semibold tracking-[-0.03em]">{formatNumber(data.orders)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted">Ticket médio</p>
+              <p className="text-2xl font-semibold tracking-[-0.03em]">
+                {data.averageTicket == null ? '—' : money(data.averageTicket)}
+              </p>
+            </div>
+          </div>
         </Card>
-        <Stat label="Pedidos" value={formatNumber(data.orders)} hint={`Ticket médio ${data.averageTicket == null ? '—' : money(data.averageTicket)}`} />
-        <Stat label="Itens vendidos" value={formatNumber(Number(data.units))} hint={`${data.listingsActive} anúncios ativos · ${data.productsListed} produtos`} />
-        <Stat
+        <Metric
+          icon={IconPackage}
+          label="Itens vendidos"
+          value={formatNumber(Number(data.units))}
+          hint={`${data.listingsActive} anúncios ativos · ${data.productsListed} produtos`}
+        />
+        <Metric
+          icon={IconReceipt}
           label="Custo da mercadoria"
           value={data.cost == null ? 'Incompleto' : money(data.cost)}
-          hint={data.costMissingLines > 0 ? `${data.costMissingLines} linha(s) sem custo no cadastro.` : 'Custo do cadastro de produto.'}
+          hint={
+            data.costMissingLines > 0
+              ? `${data.costMissingLines} linha(s) sem custo no cadastro.`
+              : 'Custo do cadastro de produto.'
+          }
         />
-        <Stat
+        <Metric
+          icon={IconPercentage}
           label="Tarifa estimada"
           value={data.estimatedFees == null ? 'Incompleta' : money(data.estimatedFees)}
-          hint={data.feesComplete ? 'Tabela publicada, no total do pedido.' : 'Há pedido da Amazon, sem tarifa nesta conta.'}
+          hint={
+            data.feesComplete
+              ? 'Tabela publicada, no total do pedido.'
+              : 'Há pedido da Amazon, sem tarifa nesta conta.'
+          }
         />
-        <Card className="bg-success-soft p-5 lg:col-span-2">
-          <p className="text-sm font-medium text-muted">Margem de contribuição</p>
-          <p className="mt-2 text-3xl font-semibold tracking-[-0.04em]">
-            {data.contribution == null ? 'Ainda não fecha' : money(data.contribution)}
-          </p>
-          <p className="mt-2 text-sm text-muted">Faturamento menos custo e tarifa estimada, quando os dois estão completos.</p>
-        </Card>
-      </div>
+        <Metric
+          icon={IconChartBar}
+          label="Margem de contribuição"
+          value={data.contribution == null ? 'Ainda não fecha' : money(data.contribution)}
+          hint="Faturamento menos custo e tarifa estimada, quando os dois estão completos."
+          tone="success"
+        />
+      </section>
 
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid items-start gap-3 lg:grid-cols-2">
         <Card className="p-5">
           <h2 className="text-lg font-semibold">Anúncios sem venda no período</h2>
           <p className="mt-1 text-sm text-muted">
@@ -102,9 +149,12 @@ export default function MarketplaceMetricsPage(): React.ReactNode {
               : `${data.quietListings.length} anúncio(s) ativo(s) sem item vendido nesta janela.`}
           </p>
           {data.quietListings.length > 0 ? (
-            <ul className="mt-4 divide-y">
+            <ul className="mt-4 max-h-96 space-y-2 overflow-y-auto pr-1">
               {data.quietListings.map((listing) => (
-                <li key={listing.id} className="flex items-center justify-between gap-3 py-3">
+                <li
+                  key={listing.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5"
+                >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{listing.title || listing.sku}</p>
                     <p className="text-xs text-muted">
@@ -124,11 +174,36 @@ export default function MarketplaceMetricsPage(): React.ReactNode {
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint: string }): React.ReactNode {
+function Metric({
+  icon: Icon,
+  label,
+  value,
+  hint,
+  tone = 'default',
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  value: string;
+  hint: string;
+  tone?: 'default' | 'success';
+}): React.ReactNode {
+  const success = tone === 'success';
   return (
-    <Card className="p-5">
-      <p className="text-sm font-medium text-muted">{label}</p>
-      <p className="mt-2 text-2xl font-semibold tracking-[-0.03em]">{value}</p>
+    <Card className={cn('p-4', success && 'bg-success-soft')}>
+      <div className="flex items-center gap-2 text-sm text-muted">
+        <span
+          className={cn(
+            'grid size-8 place-items-center rounded-lg',
+            success ? 'bg-surface text-success' : 'bg-primary-soft text-primary',
+          )}
+        >
+          <Icon className="size-4" />
+        </span>
+        {label}
+      </div>
+      <p className={cn('mt-3 text-2xl font-semibold tracking-[-0.03em]', success && value !== 'Ainda não fecha' && 'text-success')}>
+        {value}
+      </p>
       <p className="mt-2 text-xs text-muted">{hint}</p>
     </Card>
   );
@@ -173,7 +248,7 @@ function Pricer(): React.ReactNode {
   }
 
   return (
-    <Card className="p-5">
+    <Card className="border-primary/30 bg-primary-soft p-5">
       <h2 className="text-lg font-semibold">Precificador</h2>
       <p className="mt-1 text-sm text-muted">Preço, custo e alíquota. A tarifa sai da tabela publicada, no servidor.</p>
       <form className="mt-4 space-y-3" onSubmit={(event) => void submit(event)}>
@@ -207,12 +282,12 @@ function Pricer(): React.ReactNode {
           <Input id="pricer-tax" inputMode="decimal" value={taxPercent} onChange={(event) => setTaxPercent(event.target.value)} />
         </Field>
         {failure ? <InlineAlert>{failure}</InlineAlert> : null}
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" className="w-full" disabled={pending}>
           {pending ? 'Calculando...' : 'Simular'}
         </Button>
       </form>
       {result ? (
-        <dl className="mt-4 space-y-2 text-sm">
+        <dl className="mt-4 space-y-2 rounded-xl border border-border bg-surface p-3 text-sm">
           <Row label="Imposto" value={money(result.taxAmount)} />
           <Row label="Tarifa" value={result.feeAmount == null ? 'Não estimada' : money(result.feeAmount)} />
           <Row label={result.beforeFee ? 'Lucro antes da tarifa' : 'Lucro'} value={money(result.profit)} />

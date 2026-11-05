@@ -1,10 +1,15 @@
 import { HttpStatus } from '@nestjs/common';
+import { fiscalScenario, type FiscalChannel } from '@kommex/contracts';
+import Decimal from 'decimal.js';
 
 import { domainProblem } from '../common/http';
 
 export const FISCAL_DATA_MISSING = 'FISCAL_DATA_MISSING';
 export const FISCAL_PROVIDER_NOT_CONFIGURED = 'FISCAL_PROVIDER_NOT_CONFIGURED';
 export const FISCAL_CANCEL_WINDOW = 'FISCAL_CANCEL_WINDOW';
+export const FISCAL_KIND_MISMATCH = 'FISCAL_KIND_MISMATCH';
+export const FISCAL_CCE_FORBIDDEN = 'FISCAL_CCE_FORBIDDEN';
+export const FISCAL_NFCE_LIMIT = 'FISCAL_NFCE_LIMIT';
 
 export type FiscalStatus =
   | 'DRAFT'
@@ -68,6 +73,88 @@ export function assertFiscalData(input: Parameters<typeof missingFiscalFields>[0
 
 export function withinCancelWindow(authorizedAt: Date, minutes: number, now: Date): boolean {
   return now.getTime() - authorizedAt.getTime() <= minutes * 60_000;
+}
+
+export function assertFiscalKind(input: {
+  kind: 'NFCE' | 'NFE';
+  channel: FiscalChannel;
+  carrierName: string | null;
+  customer: { taxPayerType: 'CONTRIBUTOR' | 'EXEMPT' | 'NON_CONTRIBUTOR' | null } | null;
+  customerState?: string | null;
+  issuerState?: string | null;
+}): void {
+  const scenario = fiscalScenario({
+    channel: input.channel,
+    carrierName: input.carrierName,
+    customer: input.customer,
+    customerState: input.customerState,
+    issuerState: input.issuerState,
+  });
+  if (input.kind === scenario.kind) return;
+  throw domainProblem(FISCAL_KIND_MISMATCH, scenario.reason, HttpStatus.CONFLICT);
+}
+
+export function assertNfceAmount(input: {
+  kind: 'NFCE' | 'NFE';
+  total: Decimal.Value;
+  maxAmount: Decimal.Value;
+  contingencyMaxAmount: Decimal.Value;
+  contingency: boolean;
+}): void {
+  if (input.kind !== 'NFCE') return;
+  const total = new Decimal(input.total);
+  const limit = new Decimal(input.contingency ? input.contingencyMaxAmount : input.maxAmount);
+  if (total.lessThanOrEqualTo(limit)) return;
+  throw domainProblem(
+    FISCAL_NFCE_LIMIT,
+    input.contingency
+      ? `O valor passa do limite de contingência da NFC-e (${limit.toFixed(2)}). Emita NF-e.`
+      : `O valor passa do limite da NFC-e deste estado (${limit.toFixed(2)}). Emita NF-e.`,
+    HttpStatus.CONFLICT,
+  );
+}
+
+export function nfeOperationGaps(input: {
+  channel: FiscalChannel;
+  carrierName: string | null;
+  interstate: boolean;
+  customer: {
+    taxPayerType: 'CONTRIBUTOR' | 'EXEMPT' | 'NON_CONTRIBUTOR' | null;
+    stateRegistration: string | null;
+  } | null;
+  lines: Array<{ icmsRate: string | null; icmsDestinationRate: string | null }>;
+}): string[] {
+  const missing: string[] = [];
+  if (input.customer?.taxPayerType === 'CONTRIBUTOR' && !input.customer.stateRegistration?.trim()) {
+    missing.push('inscrição estadual do destinatário');
+  }
+  if (input.channel === 'ORDER' && !input.carrierName?.trim()) missing.push('transportadora');
+  const consumer = input.customer?.taxPayerType !== 'CONTRIBUTOR';
+  if (
+    input.interstate &&
+    consumer &&
+    input.lines.some((line) => !line.icmsRate || !line.icmsDestinationRate)
+  ) {
+    missing.push('alíquotas de DIFAL (ICMS de origem e ICMS interno de destino)');
+  }
+  return missing;
+}
+
+export function assertCorrectionAllowed(kind: 'NFCE' | 'NFE', status: string): void {
+  if (kind !== 'NFE') {
+    throw domainProblem(
+      FISCAL_CCE_FORBIDDEN,
+      'NFC-e não aceita carta de correção eletrônica.',
+      HttpStatus.CONFLICT,
+    );
+  }
+  if (status !== 'AUTHORIZED') {
+    throw domainProblem(
+      'FISCAL_TRANSITION',
+      'A carta de correção só entra em NF-e autorizada.',
+      HttpStatus.CONFLICT,
+    );
+  }
 }
 
 export function orderFiscalStatus(

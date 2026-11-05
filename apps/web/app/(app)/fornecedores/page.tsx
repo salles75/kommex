@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
+import { CountLabel, EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { useRenderWindow } from '@/components/ui/render-window';
@@ -83,11 +83,7 @@ export default function SuppliersPage(): React.ReactNode {
               ],
             },
           ]}
-          count={
-            <span aria-live="polite">
-              {filtered.length} {filtered.length === 1 ? 'fornecedor' : 'fornecedores'}
-            </span>
-          }
+          count={<CountLabel loading={loading} value={filtered.length} singular="fornecedor" plural="fornecedores" />}
         />
       }
     >

@@ -44,3 +44,14 @@ export function calculateTaxSnapshot(input: TaxSnapshotInput): TaxSnapshot {
     cofinsAmount: cofins.amount,
   };
 }
+
+export function calculateDifal(input: {
+  taxBase: Decimal.Value;
+  originRate: OptionalRate;
+  destinationRate: OptionalRate;
+}): Decimal | null {
+  if (input.originRate == null || input.destinationRate == null) return null;
+  const spread = unitDecimal(input.destinationRate).minus(unitDecimal(input.originRate));
+  if (spread.lessThanOrEqualTo(0)) return money(0);
+  return percentageOf(input.taxBase, spread);
+}

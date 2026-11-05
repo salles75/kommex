@@ -13,19 +13,26 @@ import {
   CreatePurchaseOrderRequest,
   UpdatePurchaseOrderRequest,
   createPurchaseOrderRequestSchema,
+  receivePurchaseRequestSchema,
   updatePurchaseOrderRequestSchema,
   uuidSchema,
 } from '@kommex/contracts';
-import { AuditModule } from '../audit/audit.module';
+import { AuditModule, AuditService } from '../audit/audit.module';
 import { ZodValidationPipe } from '../common/http';
+import { DatabaseService } from '../database/database.service';
 import { AuthenticatedUser } from '../identity/identity.module';
 import { CurrentTenant } from '../tenants/tenants.module';
+import { issuePurchaseEntryNote } from './entry-note';
 import { NfeController, NfeService } from './purchases.nfe';
 import { PurchasesService } from './purchases.service';
 
 @Controller('purchases/orders')
 export class PurchasesController {
-  constructor(private readonly purchases: PurchasesService) {}
+  constructor(
+    private readonly purchases: PurchasesService,
+    private readonly database: DatabaseService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Get()
   list(@CurrentTenant() principal: AuthenticatedUser) {
@@ -68,13 +75,31 @@ export class PurchasesController {
     return this.purchases.approve(principal, orderId);
   }
 
+  @Post(':id/entry-note')
+  @HttpCode(HttpStatus.OK)
+  entryNote(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(uuidSchema)) orderId: string,
+    @Body() body: { idempotencyKey?: string },
+  ) {
+    const idempotencyKey =
+      typeof body?.idempotencyKey === 'string' && body.idempotencyKey.trim()
+        ? body.idempotencyKey.trim()
+        : `purchase-entry:${orderId}`;
+    return issuePurchaseEntryNote(this.database, this.audit, principal, orderId, idempotencyKey);
+  }
+
   @Post(':id/receive')
   @HttpCode(HttpStatus.OK)
   receive(
     @CurrentTenant() principal: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(uuidSchema)) orderId: string,
+    @Body() body: unknown,
   ) {
-    return this.purchases.receive(principal, orderId);
+    const parsed = receivePurchaseRequestSchema.parse(
+      body && typeof body === 'object' ? body : {},
+    );
+    return this.purchases.receive(principal, orderId, parsed.placements);
   }
 
   @Post(':id/cancel')

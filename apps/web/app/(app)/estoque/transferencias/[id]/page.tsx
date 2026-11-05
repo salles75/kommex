@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
+import { InventoryNav } from '@/components/layout/inventory-nav';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
@@ -80,6 +81,7 @@ export default function TransferDetailPage(): React.ReactNode {
           </>
         }
       />
+      <InventoryNav />
       {loading ? <LoadingState label="Carregando transferência..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {data ? (

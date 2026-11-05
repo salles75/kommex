@@ -2336,6 +2336,7 @@ describe('Kommex API integration', () => {
         warehouseId: warehouseA,
         branchId: branchA,
         status: 'CONFIRMED',
+        channel: 'COUNTER',
         idempotencyKey: 'fiscal-snapshot-order',
         total: '59.9900',
         createdBy: owner!.id,

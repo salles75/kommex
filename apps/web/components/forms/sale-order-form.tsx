@@ -18,6 +18,7 @@ import {
   normalizeStock,
   normalizeWarehouses,
 } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import type { CreateSalesOrderRequest } from '@/lib/contract-types';
 import { formatCurrency, formatNumber } from '@/lib/format';
 import { parseLocalizedDecimal, unmask } from '@/lib/form-utils';
@@ -102,6 +103,7 @@ export function SaleOrderForm({ order }: { order?: OrderView }): React.ReactNode
   const [priceListId, setPriceListId] = useState(order?.priceListId ?? '');
   const [orderDiscount, setOrderDiscount] = useState('');
   const [freightAmount, setFreightAmount] = useState('');
+  const [carrierName, setCarrierName] = useState(order?.carrierName ?? '');
   const [installmentCount, setInstallmentCount] = useState('1');
   const [resolvedPrices, setResolvedPrices] = useState<Record<number, ResolvedPriceView>>({});
   const [priceErrors, setPriceErrors] = useState<Record<number, string>>({});
@@ -266,9 +268,10 @@ export function SaleOrderForm({ order }: { order?: OrderView }): React.ReactNode
       warehouseId: String(form.get('warehouseId') ?? ''),
       priceListId: priceListId || undefined,
       ...(freight != null ? { freightAmount: freight } : {}),
+      ...(carrierName.trim() ? { carrierName: carrierName.trim() } : {}),
       ...(discount != null ? { discountPercent: discount } : {}),
       installmentCount: installments,
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: createIdempotencyKey(),
       items: parsedItems.map(({ item, quantity, unitPrice, discountPercent }) => {
         return {
           productId: item.productId,
@@ -309,8 +312,8 @@ export function SaleOrderForm({ order }: { order?: OrderView }): React.ReactNode
         title={order ? `Editar pedido ${order.number}` : 'Novo pedido'}
         description={
           order
-            ? 'Ao salvar, a reserva anterior é trocada pela nova de uma vez.'
-            : 'O pedido reserva o estoque na hora. O caixa entra só na confirmação.'
+            ? 'Ao salvar, a reserva anterior é trocada pela nova de uma vez. Pedido do backoffice emite NF-e: o cliente precisa de documento e endereço; contribuinte precisa de inscrição estadual; despacho precisa da transportadora.'
+            : 'Pedido do backoffice. Reserva o estoque na hora e, depois de confirmado, emite NF-e. Cliente com documento e endereço; contribuinte com inscrição estadual; despacho com transportadora.'
         }
         actions={
           <Button variant="secondary" asChild>
@@ -420,6 +423,18 @@ export function SaleOrderForm({ order }: { order?: OrderView }): React.ReactNode
                       placeholder="0"
                       value={orderDiscount}
                       onChange={(event) => setOrderDiscount(event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    id="sale-carrier"
+                    label="Transportadora"
+                    info="Correio ou transportadora torna a venda uma NF-e. Entrega local, sem despacho, não preenche este campo."
+                  >
+                    <Input
+                      id="sale-carrier"
+                      maxLength={160}
+                      value={carrierName}
+                      onChange={(event) => setCarrierName(event.target.value)}
                     />
                   </Field>
                   <Field id="sale-freight" label="Frete">

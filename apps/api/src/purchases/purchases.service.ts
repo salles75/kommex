@@ -1,5 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { CreatePurchaseOrderRequest, UpdatePurchaseOrderRequest } from '@kommex/contracts';
+import {
+  CreatePurchaseOrderRequest,
+  ReceivePurchaseRequest,
+  UpdatePurchaseOrderRequest,
+} from '@kommex/contracts';
 import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.module';
 import { createPayable } from '../finance/record-titles';
@@ -38,6 +42,7 @@ type PurchaseOrderWithNames = typeof purchaseOrders.$inferSelect & {
 type PurchaseOrderItemWithProduct = typeof purchaseOrderItems.$inferSelect & {
   productName: string;
   sku: string;
+  barcode: string | null;
 };
 
 function assertCanChangeStatus(principal: AuthenticatedUser): void {
@@ -113,6 +118,7 @@ export class PurchasesService {
         ...getTableColumns(purchaseOrderItems),
         productName: products.name,
         sku: products.sku,
+        barcode: products.barcode,
       })
       .from(purchaseOrderItems)
       .innerJoin(
@@ -342,7 +348,11 @@ export class PurchasesService {
     return { ...(await this.detail(principal.organizationId, orderId)), idempotent };
   }
 
-  async receive(principal: AuthenticatedUser, orderId: string) {
+  async receive(
+    principal: AuthenticatedUser,
+    orderId: string,
+    placements: ReceivePurchaseRequest['placements'] = [],
+  ) {
     assertCanChangeStatus(principal);
     const idempotent = await this.database.db.transaction(async (tx) => {
       await this.lockOrder(tx, principal.organizationId, orderId);
@@ -394,9 +404,20 @@ export class PurchasesService {
         principal.organizationId,
         order.warehouseId,
       );
-      const productIds = items.map((item) => item.productId);
-      const velocity = await loadSalesVelocity(tx, principal.organizationId, productIds);
-      const selectedProducts = productIds.length
+      const productIds = new Set(items.map((item) => item.productId));
+      const placementByProduct = new Map<string, string>();
+      for (const placement of placements ?? []) {
+        if (!productIds.has(placement.productId)) {
+          throw new DomainError(
+            'O endereço informado não corresponde a um item deste pedido.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        placementByProduct.set(placement.productId, placement.locationCode.trim());
+      }
+      const productIdList = [...productIds];
+      const velocity = await loadSalesVelocity(tx, principal.organizationId, productIdList);
+      const selectedProducts = productIdList.length
         ? await tx
             .select({
               id: products.id,
@@ -407,12 +428,12 @@ export class PurchasesService {
             .where(
               and(
                 eq(products.organizationId, principal.organizationId),
-                inArray(products.id, productIds),
+                inArray(products.id, productIdList),
               ),
             )
         : [];
       const productById = new Map(selectedProducts.map((product) => [product.id, product]));
-      const currentBalances = productIds.length
+      const currentBalances = productIdList.length
         ? await tx
             .select()
             .from(stockBalances)
@@ -420,7 +441,7 @@ export class PurchasesService {
               and(
                 eq(stockBalances.organizationId, principal.organizationId),
                 eq(stockBalances.warehouseId, order.warehouseId),
-                inArray(stockBalances.productId, productIds),
+                inArray(stockBalances.productId, productIdList),
               ),
             )
         : [];
@@ -432,8 +453,31 @@ export class PurchasesService {
         const product = productById.get(item.productId);
         const current = balanceByProduct.get(item.productId);
         const quantityToPlace = Number(current?.quantity ?? 0) + Number(item.quantity);
+        const placedCode = placementByProduct.get(item.productId);
         let locationId = current?.locationId ?? null;
-        if (locationId) {
+        if (placedCode) {
+          const confirmed = locations.find(
+            (location) => location.code.localeCompare(placedCode, 'pt-BR', { sensitivity: 'accent' }) === 0,
+          );
+          if (!confirmed) {
+            throw new DomainError(
+              `Endereço ${placedCode} não existe neste depósito.`,
+              HttpStatus.CONFLICT,
+            );
+          }
+          locationId = confirmed.id;
+          const onShelf =
+            occupancy.get(confirmed.id)?.find((occupant) => occupant.productId === item.productId)
+              ?.quantity ?? 0;
+          await assertLocationAccepts(
+            tx,
+            principal.organizationId,
+            order.warehouseId,
+            locationId,
+            item.productId,
+            onShelf + Number(item.quantity),
+          );
+        } else if (locationId) {
           await assertLocationAccepts(
             tx,
             principal.organizationId,
@@ -490,10 +534,14 @@ export class PurchasesService {
           const existingOccupant = occupants.find(
             (occupant) => occupant.productId === item.productId,
           );
+          const recordedQuantity = placedCode
+            ? (occupants.find((occupant) => occupant.productId === item.productId)?.quantity ?? 0) +
+              Number(item.quantity)
+            : quantityToPlace;
           if (existingOccupant) {
-            existingOccupant.quantity = quantityToPlace;
+            existingOccupant.quantity = recordedQuantity;
           } else {
-            occupants.push({ productId: item.productId, quantity: quantityToPlace });
+            occupants.push({ productId: item.productId, quantity: recordedQuantity });
           }
           occupancy.set(locationId, occupants);
         }

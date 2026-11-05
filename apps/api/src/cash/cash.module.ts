@@ -25,11 +25,11 @@ import { AuditModule, AuditService } from '../audit/audit.module';
 import { DomainError, ZodValidationPipe, domainProblem } from '../common/http';
 import { databaseDecimal, toDecimal } from '../common/numeric';
 import { DatabaseService } from '../database/database.service';
-import { auditEvents, cashMovements, cashRegisters, cashSessions } from '../database/schema';
+import { auditEvents, cashMovements, cashRegisters, cashSessions, users } from '../database/schema';
 import { assertPermission, type AuthenticatedUser } from '../identity/identity.module';
 import { CurrentTenant } from '../tenants/tenants.module';
 import { expectedDrawerCash } from './settle';
-import { assertOwnCashSession, sessionCashPosition } from './record-payments';
+import { assertOwnCashSession, sessionCashPosition, sessionSalesSummary } from './record-payments';
 
 @Controller('cash')
 export class CashController {
@@ -72,6 +72,38 @@ export class CashController {
       .from(cashSessions)
       .where(eq(cashSessions.organizationId, principal.organizationId))
       .orderBy(desc(cashSessions.openedAt));
+  }
+
+  @Get('sessions/:id/summary')
+  async summary(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(uuidSchema)) sessionId: string,
+  ) {
+    const session = await this.database.db.query.cashSessions.findFirst({
+      where: and(
+        eq(cashSessions.organizationId, principal.organizationId),
+        eq(cashSessions.id, sessionId),
+      ),
+    });
+    if (!session) throw new DomainError('Cash session not found', HttpStatus.NOT_FOUND);
+    const [operator] = session.openedBy
+      ? await this.database.db
+          .select({ name: users.name })
+          .from(users)
+          .where(eq(users.id, session.openedBy))
+          .limit(1)
+      : [];
+    const numbers = await this.database.db.transaction((tx) =>
+      sessionSalesSummary(tx, principal.organizationId, session),
+    );
+    return {
+      operatorName: operator?.name ?? null,
+      openingAmount: session.openingAmount,
+      cashSales: numbers.cashSales.toFixed(4),
+      pixSales: numbers.pixSales.toFixed(4),
+      cardSales: numbers.cardSales.toFixed(4),
+      salesTotal: numbers.salesTotal.toFixed(4),
+    };
   }
 
   @Post('sessions')

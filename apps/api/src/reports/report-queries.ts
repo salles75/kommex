@@ -2,32 +2,57 @@ import Decimal from 'decimal.js';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { DatabaseService } from '../database/database.service';
+import { toDecimal } from '../common/numeric';
 import { products, salesOrders, stockBalances } from '../database/schema';
-import { commissionAmount } from './report-calculations';
+import { averageTicket, commissionAmount, periodChangePercent } from './report-calculations';
 
 function asNumber(value: string | number | null | undefined): number {
   return Number(value ?? 0);
 }
 
-export async function loadSalesDay(database: DatabaseService, organizationId: string, date: string) {
+function shiftIsoDate(iso: string, days: number): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(year!, (month ?? 1) - 1, day));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export async function loadSalesDay(
+  database: DatabaseService,
+  organizationId: string,
+  date: string,
+  span: 1 | 7 = 1,
+) {
   const [row] = await database.db
     .select({
-      confirmedCount: sql<number>`count(*) filter (where ${salesOrders.status} in ('CONFIRMED', 'RESERVED', 'PICKING', 'SHIPPED'))::int`,
-      canceledCount: sql<number>`count(*) filter (where ${salesOrders.status} = 'CANCELED')::int`,
-      total: sql<string>`coalesce(sum(${salesOrders.total}) filter (where ${salesOrders.status} in ('CONFIRMED', 'RESERVED', 'PICKING', 'SHIPPED')), 0)`,
+      confirmedCount: sql<number>`count(*) filter (where ${salesOrders.status} in ('CONFIRMED', 'RESERVED', 'PICKING', 'SHIPPED') and ${salesOrders.confirmedAt}::date between ${date}::date - (${span}::int - 1) and ${date}::date)::int`,
+      canceledCount: sql<number>`count(*) filter (where ${salesOrders.status} = 'CANCELED' and ${salesOrders.confirmedAt}::date between ${date}::date - (${span}::int - 1) and ${date}::date)::int`,
+      total: sql<string>`coalesce(sum(${salesOrders.total}) filter (where ${salesOrders.status} in ('CONFIRMED', 'RESERVED', 'PICKING', 'SHIPPED') and ${salesOrders.confirmedAt}::date between ${date}::date - (${span}::int - 1) and ${date}::date), 0)`,
+      previousTotal: sql<string>`coalesce(sum(${salesOrders.total}) filter (where ${salesOrders.status} in ('CONFIRMED', 'RESERVED', 'PICKING', 'SHIPPED') and ${salesOrders.confirmedAt}::date between ${date}::date - (${span}::int * 2 - 1) and ${date}::date - ${span}::int), 0)`,
     })
     .from(salesOrders)
     .where(
       and(
         eq(salesOrders.organizationId, organizationId),
-        sql`${salesOrders.confirmedAt}::date = ${date}::date`,
+        sql`${salesOrders.confirmedAt}::date between ${date}::date - (${span}::int * 2 - 1) and ${date}::date`,
       ),
     );
+  const total = toDecimal(row?.total ?? 0);
+  const previousTotal = toDecimal(row?.previousTotal ?? 0);
+  const confirmedCount = row?.confirmedCount ?? 0;
+  const ticket = averageTicket(total, confirmedCount);
+  const change = periodChangePercent(total, previousTotal);
   return {
     date,
-    confirmedCount: row?.confirmedCount ?? 0,
+    span,
+    from: shiftIsoDate(date, -(span - 1)),
+    to: date,
+    confirmedCount,
     canceledCount: row?.canceledCount ?? 0,
-    total: asNumber(row?.total),
+    total: total.toNumber(),
+    averageTicket: ticket ? ticket.toNumber() : null,
+    previousTotal: previousTotal.toNumber(),
+    changePercent: change ? change.toNumber() : null,
   };
 }
 

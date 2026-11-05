@@ -105,5 +105,35 @@ export function composeLocationCode(...parts: Array<string | null | undefined>):
     .join('-');
 }
 
+function mioloEndereco(valor: string, completarNumero: boolean): string {
+  const limpo = valor.trim();
+  if (!limpo) return '';
+  if (completarNumero && /^\d+$/.test(limpo)) return limpo.padStart(2, '0');
+  return limpo.toUpperCase();
+}
+
+/** Código da etiqueta: RUA-01-A-03-N2 a partir de rua, bloco, prateleira e nível. */
+export function codigoEndereco(
+  rua: string | null | undefined,
+  bloco: string | null | undefined,
+  prateleira: string | null | undefined,
+  nivel: string | null | undefined,
+): string {
+  const partes: string[] = [];
+  const ruaLimpa = String(rua ?? '').trim();
+  if (ruaLimpa) {
+    partes.push(/^RUA-/i.test(ruaLimpa) ? ruaLimpa.toUpperCase() : `RUA-${mioloEndereco(ruaLimpa, true)}`);
+  }
+  const blocoLimpo = mioloEndereco(String(bloco ?? ''), false);
+  if (blocoLimpo) partes.push(blocoLimpo);
+  const prateleiraLimpa = mioloEndereco(String(prateleira ?? ''), true);
+  if (prateleiraLimpa) partes.push(prateleiraLimpa);
+  const nivelLimpo = String(nivel ?? '').trim();
+  if (nivelLimpo) {
+    partes.push(/^N/i.test(nivelLimpo) ? nivelLimpo.toUpperCase() : `N${nivelLimpo.toUpperCase()}`);
+  }
+  return partes.join('-');
+}
+
 export type CustomerPayload = CreateCustomerRequest;
 export type ProductPayload = CreateProductRequest;

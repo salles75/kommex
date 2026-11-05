@@ -6,11 +6,13 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
 import { LineEditor } from '@/components/forms/line-editor';
+import { InventoryNav } from '@/components/layout/inventory-nav';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { Card, PageHeader } from '@/components/ui/page';
 import { apiFetch, normalizeProducts, normalizeStock, normalizeWarehouses } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import type { CreateInventoryTransferRequest } from '@/lib/contract-types';
 import { formatNumber } from '@/lib/format';
 import { searchProducts } from '@/lib/product-search';
@@ -67,7 +69,7 @@ export default function NewTransferPage(): React.ReactNode {
       fromWarehouseId,
       toWarehouseId,
       notes: notes.trim() || null,
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: createIdempotencyKey(),
       items: items.map((item) => ({ productId: item.productId, quantity: Number(item.quantity) })),
     };
     try {
@@ -100,6 +102,7 @@ export default function NewTransferPage(): React.ReactNode {
           </Button>
         }
       />
+      <InventoryNav />
       {loading ? <LoadingState label="Carregando depósitos..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {data ? (
@@ -253,8 +256,8 @@ export default function NewTransferPage(): React.ReactNode {
               </div>
             </Card>
           </div>
-          <Card className="h-fit p-5 sm:p-6">
-            <h2 className="text-lg font-semibold">Criar rascunho</h2>
+          <Card className="h-fit border-primary/30 bg-primary-soft p-5 sm:p-6">
+            <h2 className="text-lg font-semibold">Como funciona</h2>
             <p className="mt-2 text-sm text-muted">
               Criar deixa o rascunho parado. Concluir, na tela seguinte, tira da origem e coloca no destino.
             </p>

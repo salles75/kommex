@@ -35,7 +35,7 @@ export async function recordSalePayments(
   },
   input: {
     sessionId?: string;
-    tenders?: Array<TenderLine & { voucherId?: string }>;
+    tenders?: Array<TenderLine & { voucherId?: string; authorizationCode?: string }>;
   },
 ): Promise<{ change: Decimal; financed: Decimal }> {
   const tenders = input.tenders ?? [];
@@ -118,6 +118,10 @@ export async function recordSalePayments(
       method: tender.method,
       amount: databaseDecimal(tender.amount, 'amount'),
       voucherId: tender.voucherId,
+      authorizationCode:
+        tender.method === 'CARD' && tender.authorizationCode?.trim()
+          ? tender.authorizationCode.trim().slice(0, 40)
+          : null,
       createdBy: principal.userId,
     });
   }
@@ -164,5 +168,37 @@ export async function sessionCashPosition(
     withdrawals: toDecimal(row?.withdrawals ?? 0),
     cashTendered: toDecimal(row?.cash_tendered ?? 0),
     changeGiven: toDecimal(row?.change_given ?? 0),
+  };
+}
+
+export async function sessionSalesSummary(
+  tx: AppTransaction,
+  organizationId: string,
+  session: { id: string; openingAmount: string },
+): Promise<{
+  cashSales: Decimal;
+  pixSales: Decimal;
+  cardSales: Decimal;
+  salesTotal: Decimal;
+}> {
+  const position = await sessionCashPosition(tx, organizationId, session.id);
+  const tenders = await tx.execute<{ pix: string; card: string; credit: string }>(sql`
+    select
+      coalesce(sum(amount) filter (where method = 'PIX'), 0) as pix,
+      coalesce(sum(amount) filter (where method = 'CARD'), 0) as card,
+      coalesce(sum(amount) filter (where method = 'STORE_CREDIT'), 0) as credit
+    from sale_payments
+    where organization_id = ${organizationId} and cash_session_id = ${session.id}
+  `);
+  const row = tenders.rows[0];
+  const cashSales = position.cashTendered.minus(position.changeGiven);
+  const pixSales = toDecimal(row?.pix ?? 0);
+  const cardSales = toDecimal(row?.card ?? 0);
+  const creditSales = toDecimal(row?.credit ?? 0);
+  return {
+    cashSales,
+    pixSales,
+    cardSales,
+    salesTotal: cashSales.plus(pixSales).plus(cardSales).plus(creditSales),
   };
 }

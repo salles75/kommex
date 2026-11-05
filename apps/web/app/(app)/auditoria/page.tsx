@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
+import { CountLabel, EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { describeAuditEvent } from '@/lib/audit-label';
@@ -62,11 +62,7 @@ export default function AuditPage(): React.ReactNode {
               className: 'w-[13.5rem] max-w-full shrink-0',
             },
           ]}
-          count={
-            <span aria-live="polite">
-              {filtered.length} {filtered.length === 1 ? 'evento' : 'eventos'}
-            </span>
-          }
+          count={<CountLabel loading={loading} value={filtered.length} singular="evento" plural="eventos" />}
         />
       }
     >

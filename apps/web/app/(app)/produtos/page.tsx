@@ -8,7 +8,7 @@ import { DeleteProductButton } from '@/components/catalog/delete-product-button'
 import { ProductImportPanel } from '@/components/catalog/product-import-panel';
 import { Button } from '@/components/ui/button';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
+import { CountLabel, EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { useRenderWindow } from '@/components/ui/render-window';
@@ -118,11 +118,7 @@ export default function ProductsPage(): React.ReactNode {
               ],
             },
           ]}
-          count={
-            <span aria-live="polite">
-              {filtered.length} {filtered.length === 1 ? 'item' : 'itens'}
-            </span>
-          }
+          count={<CountLabel loading={loading} value={filtered.length} singular="item" plural="itens" />}
         />
       }
     >

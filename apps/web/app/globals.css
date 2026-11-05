@@ -115,6 +115,18 @@ html {
   background: var(--background);
 }
 
+.theme-when-dark {
+  display: none;
+}
+
+html[data-theme='dark'] .theme-when-dark {
+  display: block;
+}
+
+html[data-theme='dark'] .theme-when-light {
+  display: none;
+}
+
 body {
   min-height: 100vh;
   background: var(--background);

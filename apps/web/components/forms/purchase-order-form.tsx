@@ -12,6 +12,7 @@ import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback'
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { Card, PageHeader } from '@/components/ui/page';
 import { apiFetch, normalizeProducts, normalizeSuppliers, normalizeWarehouses } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import { formatCurrency } from '@/lib/format';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
 import { findProductByCode } from '@/lib/product-code';
@@ -42,7 +43,7 @@ export default function NewPurchasePage(): React.ReactNode {
 
 export function PurchaseOrderForm({ order }: { order?: PurchaseOrderView }): React.ReactNode {
   const router = useRouter();
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey] = useState(() => createIdempotencyKey());
   const [items, setItems] = useState<EditableItem[]>(
     order?.items.length
       ? order.items.map((item, index) => ({

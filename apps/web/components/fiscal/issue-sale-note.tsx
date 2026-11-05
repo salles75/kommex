@@ -3,18 +3,42 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { fiscalScenario, type FiscalDocumentKind } from '@kommex/contracts';
+
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import type { FiscalDocument } from '@/lib/screen-data';
+
+export function saleFiscalScenario(order: {
+  channel?: string | null;
+  carrierName?: string | null;
+  customerTaxPayerType?: 'CONTRIBUTOR' | 'EXEMPT' | 'NON_CONTRIBUTOR' | null;
+  customerState?: string | null;
+  issuerState?: string | null;
+}): { kind: FiscalDocumentKind; reason: string } {
+  const channel = order.channel === 'COUNTER' || order.channel === 'FIELD' ? order.channel : 'ORDER';
+  return fiscalScenario({
+    channel,
+    carrierName: order.carrierName,
+    customer: { taxPayerType: order.customerTaxPayerType ?? null },
+    customerState: order.customerState,
+    issuerState: order.issuerState,
+  });
+}
 
 export function IssueSaleNote({
   salesOrderId,
   fiscalHref,
+  kind,
+  reason,
 }: {
   salesOrderId: string;
   fiscalHref?: string;
+  kind?: FiscalDocumentKind;
+  reason?: string;
 }): React.ReactNode {
   const issue = usePermission('fiscal.issue');
   const [busy, setBusy] = useState<'NFCE' | 'NFE' | null>(null);
@@ -32,7 +56,7 @@ export function IssueSaleNote({
         body: JSON.stringify({
           salesOrderId,
           kind,
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: createIdempotencyKey(),
         }),
       });
       setDone(document);
@@ -42,8 +66,6 @@ export function IssueSaleNote({
       setBusy(null);
     }
   }
-
-  const printKind = done?.kind === 'NFE' ? 'INVOICE' : 'RECEIPT';
 
   return (
     <div className="space-y-2">
@@ -59,30 +81,37 @@ export function IssueSaleNote({
             type="button"
             variant="secondary"
             onClick={() =>
-              window.open(`/imprimir/venda/${salesOrderId}?kind=${printKind}`, '_blank', 'noopener')
+              window.open(`/imprimir/fiscal/${done.id}`, '_blank', 'noopener')
             }
           >
             Imprimir
           </Button>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2">
-          {fiscalHref ? (
-            <Button asChild>
-              <Link href={fiscalHref}>Abrir no Fiscal</Link>
-            </Button>
-          ) : null}
-          <Button type="button" disabled={busy !== null} onClick={() => void emit('NFCE')}>
-            {busy === 'NFCE' ? 'Emitindo...' : 'Emitir NFC-e'}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy !== null}
-            onClick={() => void emit('NFE')}
-          >
-            {busy === 'NFE' ? 'Emitindo...' : 'Emitir NF-e'}
-          </Button>
+        <div className="space-y-2">
+          {reason ? <p className="text-xs text-muted">{reason}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            {fiscalHref ? (
+              <Button asChild>
+                <Link href={fiscalHref}>Abrir no Fiscal</Link>
+              </Button>
+            ) : null}
+            {!kind || kind === 'NFCE' ? (
+              <Button type="button" disabled={busy !== null} onClick={() => void emit('NFCE')}>
+                {busy === 'NFCE' ? 'Emitindo...' : 'Emitir NFC-e'}
+              </Button>
+            ) : null}
+            {!kind || kind === 'NFE' ? (
+              <Button
+                type="button"
+                variant={kind === 'NFE' ? 'primary' : 'secondary'}
+                disabled={busy !== null}
+                onClick={() => void emit('NFE')}
+              >
+                {busy === 'NFE' ? 'Emitindo...' : 'Emitir NF-e'}
+              </Button>
+            ) : null}
+          </div>
         </div>
       )}
     </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  codigoEndereco,
   composeLocationCode,
   maskCurrency,
   maskDocument,
@@ -26,6 +27,12 @@ describe('form visual helpers', () => {
   it('builds warehouse codes from aisle / rack / shelf', () => {
     expect(composeLocationCode('A', '01', '01')).toBe('A-01-01');
     expect(composeLocationCode('A', '', '02', 'B')).toBe('A-02-B');
+  });
+
+  it('builds the shelf label from rua, bloco, prateleira and nível', () => {
+    expect(codigoEndereco('01', 'A', '03', '2')).toBe('RUA-01-A-03-N2');
+    expect(codigoEndereco('RUA-01', 'A', '3', 'N2')).toBe('RUA-01-A-03-N2');
+    expect(codigoEndereco('2', '', '', '')).toBe('RUA-02');
   });
 
   it('round-trips visual currency', () => {

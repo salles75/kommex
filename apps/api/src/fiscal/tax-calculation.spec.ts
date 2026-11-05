@@ -1,4 +1,4 @@
-import { calculateTaxSnapshot } from './tax-calculation';
+import { calculateDifal, calculateTaxSnapshot } from './tax-calculation';
 
 describe('fiscal tax snapshot', () => {
   it('calculates explicit rates over the net merchandise line', () => {
@@ -21,5 +21,12 @@ describe('fiscal tax snapshot', () => {
     expect(snapshot.icmsAmount?.toFixed(2)).toBe('0.00');
     expect(snapshot.pisRate).toBeNull();
     expect(snapshot.pisAmount).toBeNull();
+  });
+
+  it('calculates DIFAL as the spread between destination and origin rates', () => {
+    expect(calculateDifal({ taxBase: '100', originRate: '7', destinationRate: '18' })?.toFixed(2)).toBe(
+      '11.00',
+    );
+    expect(calculateDifal({ taxBase: '100', originRate: '18', destinationRate: null })).toBeNull();
   });
 });

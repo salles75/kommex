@@ -1,6 +1,6 @@
 'use client';
 
-import { IconPencil, IconPlus, IconShield, IconTrash } from '@tabler/icons-react';
+import { IconPencil, IconPlus, IconSearch, IconShield, IconTrash } from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -75,63 +75,60 @@ export default function JobFunctionsPage(): React.ReactNode {
         />
       ) : null}
       {data?.length ? (
-        <Card>
-          <div className="divide-y">
-            {data.map((role) => (
-              <article
-                key={role.id}
-                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-                    <IconShield className="size-5" />
-                  </span>
-                  <div className="min-w-0">
+        <div className="grid gap-3 lg:grid-cols-2">
+          {data.map((role) => (
+            <Card key={role.id} className="p-4 transition-colors hover:border-primary/30">
+              <div className="flex items-start gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+                  <IconShield className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate font-semibold">{role.name}</p>
-                    <p className="text-sm text-muted">
-                      {role.permissions.length}{' '}
-                      {role.permissions.length === 1 ? 'permissão' : 'permissões'}
-                      {' · '}
-                      {role.memberCount === 0
-                        ? 'ninguém usa'
-                        : role.memberCount === 1
-                          ? '1 pessoa'
-                          : `${role.memberCount} pessoas`}
-                    </p>
+                    {role.protected ? <Badge tone="success">Protegida</Badge> : <Badge>Personalizada</Badge>}
+                    {!role.active ? <Badge tone="warning">Inativa</Badge> : null}
                   </div>
+                  <p className="mt-1 text-sm text-muted">
+                    {role.permissions.length}{' '}
+                    {role.permissions.length === 1 ? 'permissão' : 'permissões'}
+                    {' · '}
+                    {role.memberCount === 0
+                      ? 'nenhum usuário'
+                      : role.memberCount === 1
+                        ? '1 usuário'
+                        : `${role.memberCount} usuários`}
+                  </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {role.protected ? <Badge tone="success">Protegida</Badge> : null}
-                  {!role.active ? <Badge tone="neutral">Inativa</Badge> : null}
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  className="min-h-9 px-3"
+                  onClick={() => {
+                    setFailure(null);
+                    setDraft({ mode: 'edit', role });
+                  }}
+                >
+                  <IconPencil className="size-4" />
+                  Editar
+                </Button>
+                {role.protected ? null : (
                   <Button
                     variant="ghost"
-                    className="min-h-9 px-3"
+                    className="min-h-9 px-3 text-danger"
                     onClick={() => {
                       setFailure(null);
-                      setDraft({ mode: 'edit', role });
+                      setRemoving(role);
                     }}
                   >
-                    <IconPencil className="size-4" />
-                    Editar
+                    <IconTrash className="size-4" />
+                    Excluir
                   </Button>
-                  {role.protected ? null : (
-                    <Button
-                      variant="ghost"
-                      className="min-h-9 px-3"
-                      onClick={() => {
-                        setFailure(null);
-                        setRemoving(role);
-                      }}
-                    >
-                      <IconTrash className="size-4" />
-                      Excluir
-                    </Button>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-        </Card>
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
       ) : null}
       <FunctionModal
         key={draft === null ? 'closed' : draft.mode === 'new' ? 'new' : draft.role.id}
@@ -212,7 +209,21 @@ function FunctionModal({
   const [name, setName] = useState(role?.name ?? '');
   const [permissions, setPermissions] = useState<string[]>(role?.permissions ?? []);
   const [active, setActive] = useState(role?.active ?? true);
+  const [query, setQuery] = useState('');
   const locked = role?.protected === true;
+  const needle = query.trim().toLocaleLowerCase('pt-BR');
+  const visibleGroups = permissionGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (!needle) return true;
+        return (
+          item.label.toLocaleLowerCase('pt-BR').includes(needle) ||
+          item.id.toLocaleLowerCase('pt-BR').includes(needle)
+        );
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
 
   function toggle(id: string, checked: boolean) {
     setPermissions((current) =>
@@ -234,7 +245,8 @@ function FunctionModal({
   return (
     <Modal
       open={draft !== null}
-      title={draft?.mode === 'edit' ? 'Editar função' : 'Nova função'}
+      wide
+      title={draft?.mode === 'edit' ? 'Editar função de acesso' : 'Criar nova função de acesso'}
       description={
         locked
           ? 'O proprietário mantém todas as permissões. Só o nome pode mudar.'
@@ -242,14 +254,19 @@ function FunctionModal({
       }
       onClose={onClose}
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Cancelar
-          </Button>
-          <Button type="submit" form="function-form" disabled={saving || name.trim().length < 2}>
-            {saving ? 'Salvando...' : draft?.mode === 'edit' ? 'Salvar alterações' : 'Criar função'}
-          </Button>
-        </>
+        <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center">
+          <p className="text-sm text-muted sm:mr-auto">
+            {permissions.length} {permissions.length === 1 ? 'permissão selecionada' : 'permissões selecionadas'}
+          </p>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button variant="secondary" onClick={onClose} disabled={saving}>
+              Cancelar
+            </Button>
+            <Button type="submit" form="function-form" disabled={saving || name.trim().length < 2}>
+              {saving ? 'Salvando...' : draft?.mode === 'edit' ? 'Salvar alterações' : 'Criar função'}
+            </Button>
+          </div>
+        </div>
       }
     >
       <form
@@ -277,40 +294,65 @@ function FunctionModal({
             autoFocus
           />
         </Field>
+        <div className="relative">
+          <IconSearch className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+          <Input
+            id="function-permission-search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Buscar permissão, por exemplo Caixa ou NF-e"
+            className="pl-9"
+            aria-label="Buscar permissão"
+          />
+        </div>
         <div className="grid gap-4">
-          {permissionGroups.map((group) => {
+          {visibleGroups.length === 0 ? (
+            <p className="text-sm text-muted">Nenhuma permissão com esse texto.</p>
+          ) : null}
+          {visibleGroups.map((group) => {
             const ids = group.items.map((item) => item.id);
             const selected = ids.filter((id) => permissions.includes(id)).length;
+            const allSelected = selected === ids.length;
             return (
-              <fieldset key={group.label} className="grid gap-2 rounded-xl border p-3">
+              <fieldset key={group.label} className="grid gap-3 rounded-xl border border-border bg-surface-subtle/40 p-3">
                 <legend className="flex w-full items-center justify-between gap-3 px-1 text-sm font-semibold">
-                  <span>{group.label}</span>
+                  <span>
+                    {group.label}
+                    <span className="ml-2 text-xs font-medium text-muted">
+                      {selected}/{ids.length}
+                    </span>
+                  </span>
                   {locked ? null : (
                     <button
                       type="button"
                       className="text-xs font-semibold text-primary"
-                      onClick={() => toggleGroup(ids, selected !== ids.length)}
+                      onClick={() => toggleGroup(ids, !allSelected)}
                     >
-                      {selected === ids.length ? 'Limpar' : 'Marcar grupo'}
+                      {allSelected ? 'Desmarcar todos' : 'Marcar grupo'}
                     </button>
                   )}
                 </legend>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {group.items.map((item) => (
-                    <label
-                      key={item.id}
-                      className="flex min-h-11 items-start gap-3 rounded-lg px-2 py-2 text-sm"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 size-4 accent-primary"
-                        checked={permissions.includes(item.id)}
-                        disabled={locked}
-                        onChange={(event) => toggle(item.id, event.target.checked)}
-                      />
-                      <span>{item.label}</span>
-                    </label>
-                  ))}
+                  {group.items.map((item) => {
+                    const checked = permissions.includes(item.id);
+                    return (
+                      <label
+                        key={item.id}
+                        className={`flex min-h-11 items-start gap-3 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                          checked ? 'border-primary/30 bg-primary-soft' : 'border-transparent hover:bg-surface'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 size-4 accent-primary"
+                          checked={checked}
+                          disabled={locked}
+                          onChange={(event) => toggle(item.id, event.target.checked)}
+                        />
+                        <span>{item.label}</span>
+                      </label>
+                    );
+                  })}
                 </div>
               </fieldset>
             );

@@ -153,6 +153,7 @@ export interface ProductView {
   pisCst?: string | null;
   cofinsCst?: string | null;
   icmsRate?: number | null;
+  icmsDestinationRate?: number | null;
   pisRate?: number | null;
   cofinsRate?: number | null;
   ibsCbsCst?: string | null;
@@ -295,6 +296,10 @@ export interface OrderView {
   priceListName: string | null;
   status: string;
   channel?: string;
+  carrierName?: string | null;
+  customerTaxPayerType?: 'CONTRIBUTOR' | 'EXEMPT' | 'NON_CONTRIBUTOR' | null;
+  customerState?: string | null;
+  issuerState?: string | null;
   fiscalStatus?: string;
   reserved: boolean;
   total: number | null;
@@ -310,6 +315,7 @@ export interface PurchaseOrderItemView {
   productId: string;
   productName: string | null;
   productSku: string | null;
+  barcode: string | null;
   quantity: number;
   unitCost: number;
   lineTotal: number;

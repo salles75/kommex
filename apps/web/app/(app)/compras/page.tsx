@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
+import { CountLabel, EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { useRenderWindow } from '@/components/ui/render-window';
@@ -42,6 +42,7 @@ export default function PurchasesPage(): React.ReactNode {
       header={
         <PageHeader
           title="Compras"
+          description="A entrada no estoque usa a nota do fornecedor. A nota de entrada da empresa é gerada depois, na compra recebida."
           actions={
             <>
               {importNfe.allowed ? (
@@ -82,11 +83,7 @@ export default function PurchasesPage(): React.ReactNode {
               ],
             },
           ]}
-          count={
-            <span aria-live="polite">
-              {filtered.length} {filtered.length === 1 ? 'compra' : 'compras'}
-            </span>
-          }
+          count={<CountLabel loading={loading} value={filtered.length} singular="compra" plural="compras" />}
         />
       }
     >

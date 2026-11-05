@@ -15,11 +15,18 @@ export function clearSessionCache(): void {
   pending = null;
 }
 
-export function loadSession(): Promise<SessionUserView | null> {
-  if (cached !== undefined) return Promise.resolve(cached);
-  if (pending) return pending;
+export function loadSession(options?: { fresh?: boolean }): Promise<SessionUserView | null> {
+  if (!options?.fresh) {
+    if (cached !== undefined) return Promise.resolve(cached);
+    if (pending) return pending;
+  } else {
+    cached = undefined;
+  }
 
-  const request = fetch('/api/auth/session', { cache: 'no-store' })
+  const request = fetch('/api/auth/session', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(30_000),
+  })
     .then(async (response) => {
       if (response.status === 401) return null;
       const payload = (await response.json()) as unknown;

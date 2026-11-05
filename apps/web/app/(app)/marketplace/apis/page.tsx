@@ -1,13 +1,14 @@
 'use client';
 
-import type { MarketplaceAppView, MarketplaceChannel, MarketplaceOverview } from '@kommex/contracts';
+import type { MarketplaceAppView, MarketplaceChannel, MarketplaceChannelView, MarketplaceOverview } from '@kommex/contracts';
+import { IconCopy, IconEye, IconEyeOff } from '@tabler/icons-react';
 import Link from 'next/link';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, FieldHelp, Input } from '@/components/ui/fields';
-import { PageHeader } from '@/components/ui/page';
+import { Badge, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
@@ -28,7 +29,7 @@ const CHANNELS: Record<
     secretInfo:
       'É a senha desse aplicativo, na mesma página do App ID. Copie e cole aqui. Depois de salvar, o Kommex guarda a senha e não mostra de novo. Se ela não mudou no Mercado Livre, deixe em branco. Se você gerou uma senha nova lá, cole a nova.',
     redirectInfo:
-      'Serve para o Mercado Livre devolver você ao Kommex depois que a loja for autorizada. Tem que ser igualzinho ao endereço cadastrado no aplicativo de lá. O final precisa ser /marketplace/callback. Enquanto o Kommex abre neste computador, use o endereço sugerido no topo. Só altere quando a loja passar a abrir o Kommex por outro endereço, como o site da empresa, e cadastre o mesmo texto nos dois lugares.',
+      'Tem que ser igual ao endereço cadastrado no aplicativo do canal. O caminho precisa ser /marketplace/callback. Use o endereço do topo enquanto o Kommex abre neste computador.',
   },
   SHOPEE: {
     title: 'Shopee',
@@ -40,7 +41,7 @@ const CHANNELS: Record<
     secretInfo:
       'É a senha desse aplicativo, na mesma página do Partner ID. Cole aqui. Depois de salvar, o Kommex guarda a senha e não mostra de novo. Deixe em branco se a senha na Shopee não mudou. Se a Shopee gerou uma senha nova, cole a nova.',
     redirectInfo:
-      'Serve para a Shopee devolver você ao Kommex depois que a loja for autorizada. Tem que ser igualzinho ao endereço cadastrado no aplicativo da Shopee. O final precisa ser /marketplace/callback. Enquanto o Kommex abre neste computador, use o endereço sugerido no topo. Só altere quando a loja passar a abrir o Kommex por outro endereço, como o site da empresa, e cadastre o mesmo texto nos dois lugares.',
+      'Tem que ser igual ao endereço cadastrado no aplicativo da Shopee. O caminho precisa ser /marketplace/callback. Use o endereço do topo enquanto o Kommex abre neste computador.',
   },
   AMAZON: {
     title: 'Amazon',
@@ -52,7 +53,7 @@ const CHANNELS: Record<
     secretInfo:
       'É o Client Secret do Login with Amazon, na mesma página. Depois de salvar, o Kommex guarda o segredo e não mostra de novo. Deixe em branco se ele não mudou.',
     redirectInfo:
-      'Serve para a Amazon devolver você ao Kommex depois que a loja for autorizada. Cadastre o mesmo endereço no aplicativo do Seller Central. O final precisa ser /marketplace/callback.',
+      'Tem que ser igual ao endereço cadastrado no Seller Central. O caminho precisa ser /marketplace/callback.',
   },
 };
 
@@ -73,6 +74,12 @@ export default function MarketplaceApisPage(): React.ReactNode {
   const [pending, setPending] = useState<string | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connectSaved, setConnectSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
 
   if (!access.ready || (access.allowed && loading && !data)) return <LoadingState />;
   if (!access.allowed) return <ErrorState message="Sua função não administra os marketplaces." />;
@@ -116,6 +123,12 @@ export default function MarketplaceApisPage(): React.ReactNode {
     }
   }
 
+  const ordered = (['MERCADO_LIVRE', 'SHOPEE', 'AMAZON'] as const).flatMap((channel) => {
+    const app = apps.find((item) => item.channel === channel);
+    if (!app) return [];
+    return [{ app, status: accounts.data?.channels.find((item) => item.channel === channel) ?? null }];
+  });
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -129,105 +142,92 @@ export default function MarketplaceApisPage(): React.ReactNode {
       />
       {connectError ? <InlineAlert>{connectError}</InlineAlert> : null}
       {connectSaved ? <InlineAlert tone="success">{connectSaved}</InlineAlert> : null}
-      <section className="grid gap-3 md:grid-cols-3">
-        {(accounts.data?.channels ?? []).map((channel) => (
-          <article key={channel.channel} className="space-y-3 rounded-xl border border-border bg-surface p-4">
-            <ChannelLogo channel={channel.channel} />
-            <div>
-              <h2 className="text-base font-semibold">{CHANNELS[channel.channel].title}</h2>
-              <p className="mt-1 text-sm text-muted">
-                {channel.account?.active
-                  ? `Conectado${channel.account.sellerName ? `: ${channel.account.sellerName}` : ''}`
-                  : 'Nenhuma conta conectada'}
-              </p>
-              {!channel.configured ? (
-                <p className="mt-2 text-sm text-muted">Salve o aplicativo deste canal abaixo para liberar a conexão.</p>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                disabled={!channel.configured || pending !== null}
-                onClick={() => void connect(channel.channel)}
-              >
-                {channel.account?.active ? 'Reconectar' : 'Conectar'}
-              </Button>
-              {channel.account?.active ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={pending !== null}
-                  onClick={() =>
-                    void run(
-                      `disconnect:${channel.account?.id}`,
-                      async () => {
-                        await apiFetch(`marketplace/accounts/${channel.account?.id}/disconnect`, { method: 'POST' });
-                      },
-                      'Conta desconectada. Os anúncios param de receber estoque até conectar de novo.',
-                    )
-                  }
-                >
-                  Desconectar
-                </Button>
-              ) : null}
-            </div>
-          </article>
-        ))}
-      </section>
-      <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
+      <section className="rounded-2xl border border-border bg-surface p-5 shadow-card">
         <h2 className="flex items-center gap-1.5 text-base font-semibold">
           Endereço de retorno
           <FieldHelp label="Endereço de retorno">
-            É o endereço para onde o Mercado Livre ou a Shopee devolve você depois de autorizar a loja. Copie e cole no aplicativo de cada um. Não mude o final /marketplace/callback. Só troque o começo, nos campos de cada canal aqui embaixo, quando o Kommex deixar de abrir neste computador e passar a abrir por outro endereço. O texto daqui e o texto de lá precisam ser iguais.
+            É o caminho para onde o canal devolve você depois de autorizar a loja. Cole o mesmo texto no aplicativo do Mercado Livre, da Shopee e da Amazon. O caminho precisa continuar /marketplace/callback. Só troque o começo, no campo de cada canal, quando o Kommex passar a abrir por outro endereço.
           </FieldHelp>
         </h2>
-        <p className="text-sm text-muted">
-          Copie este endereço e cole no aplicativo do Mercado Livre, da Shopee e da Amazon. Ele não abre uma tela de configuração: é só o caminho de volta para o Kommex.
+        <p className="mt-1 text-sm text-muted">
+          Copie este endereço uma vez e cadastre nos três aplicativos. Ele só devolve você ao Kommex. Não abre uma tela de configuração.
         </p>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input readOnly aria-label="Endereço de retorno sugerido" value={suggested} />
-          <Button type="button" variant="secondary" disabled={!suggested} onClick={() => void copyRedirect()}>
-            {copied ? 'Copiado' : 'Copiar'}
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <Input readOnly aria-label="Endereço de retorno" value={suggested} />
+          <Button type="button" variant="secondary" className="whitespace-nowrap" disabled={!suggested} onClick={() => void copyRedirect()}>
+            <IconCopy className="size-4" />
+            {copied ? 'Copiado!' : 'Copiar'}
           </Button>
         </div>
-        {copyError ? <p className="text-sm text-danger">{copyError}</p> : null}
+        {copyError ? <p className="mt-2 text-sm text-danger">{copyError}</p> : null}
       </section>
-      <div className="grid gap-3 md:grid-cols-3">
-        {apps.map((app) => (
+      {accounts.error ? <InlineAlert>{accounts.error}</InlineAlert> : null}
+      <div className="grid gap-3 xl:grid-cols-3">
+        {ordered.map(({ app, status }) => (
           <AppCard
             key={`${app.channel}:${app.clientId ?? ''}:${app.redirectUri ?? ''}:${app.apiHost ?? ''}:${suggested}`}
             app={app}
+            status={status}
+            statusLoading={accounts.loading && !accounts.data}
             suggested={suggested}
             saved={savedChannel === app.channel}
+            connectPending={pending !== null}
+            onConnect={() => void connect(app.channel)}
+            onDisconnect={() => {
+              if (!status?.account) return;
+              void run(
+                `disconnect:${status.account.id}`,
+                async () => {
+                  await apiFetch(`marketplace/accounts/${status.account?.id}/disconnect`, { method: 'POST' });
+                },
+                'Conta desconectada. Os anúncios param de receber estoque até conectar de novo.',
+              );
+            }}
             onSaved={() => {
               setSavedChannel(app.channel);
               reload();
+              accounts.reload();
             }}
           />
         ))}
       </div>
+      <p className="text-xs leading-relaxed text-muted">
+        O segredo é cifrado no servidor e não volta para esta tela. Deixe o campo em branco para manter o que já foi salvo.
+      </p>
     </div>
   );
 }
 
 function AppCard({
   app,
+  status,
+  statusLoading,
   suggested,
   saved,
+  connectPending,
+  onConnect,
+  onDisconnect,
   onSaved,
 }: {
   app: MarketplaceAppView;
+  status: MarketplaceChannelView | null;
+  statusLoading: boolean;
   suggested: string;
   saved: boolean;
+  connectPending: boolean;
+  onConnect: () => void;
+  onDisconnect: () => void;
   onSaved: () => void;
 }): React.ReactNode {
   const copy = CHANNELS[app.channel];
   const [clientId, setClientId] = useState(app.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
   const [redirectUri, setRedirectUri] = useState(app.redirectUri ?? suggested);
   const [apiHost, setApiHost] = useState(app.apiHost ?? '');
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const connection = connectionStatus(status, statusLoading);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -267,13 +267,28 @@ function AppCard({
   }
 
   return (
-    <form className="space-y-3 rounded-xl border border-border bg-surface p-4" onSubmit={(event) => void save(event)}>
-      <div>
+    <form
+      className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4 shadow-card transition-colors hover:border-primary/30"
+      onSubmit={(event) => void save(event)}
+    >
+      <ChannelLogo channel={app.channel} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">{copy.title}</h2>
-        <p className="mt-1 text-sm text-muted">{copy.help}</p>
+        <Badge tone={connection.tone}>
+          <span className={`mr-1.5 size-1.5 self-center rounded-full ${connection.dot}`} />
+          {connection.label}
+        </Badge>
       </div>
+      <p className="text-sm text-muted">
+        {status?.account?.active && status.account.sellerName
+          ? status.account.sellerName
+          : copy.help}
+      </p>
+      {status && !status.configured ? (
+        <p className="text-sm text-muted">Salve as credenciais para liberar a conexão.</p>
+      ) : null}
       {failure ? <InlineAlert>{failure}</InlineAlert> : null}
-      {saved ? <InlineAlert tone="success">Aplicativo salvo. Agora a conta pode ser conectada em Anúncios.</InlineAlert> : null}
+      {saved ? <InlineAlert tone="success">Credenciais salvas. O segredo não volta para esta tela.</InlineAlert> : null}
       <Field id={`${app.channel}-id`} label={copy.idLabel} required info={copy.idInfo}>
         <Input id={`${app.channel}-id`} value={clientId} required maxLength={200} onChange={(event) => setClientId(event.target.value)} />
       </Field>
@@ -284,15 +299,26 @@ function AppCard({
         info={copy.secretInfo}
         hint={app.secretSet ? 'Uma senha já está salva. Deixe em branco para mantê-la.' : 'A senha fica guardada e não aparece de novo.'}
       >
-        <Input
-          id={`${app.channel}-secret`}
-          type="password"
-          autoComplete="new-password"
-          value={clientSecret}
-          required={!app.secretSet}
-          maxLength={500}
-          onChange={(event) => setClientSecret(event.target.value)}
-        />
+        <div className="relative">
+          <Input
+            id={`${app.channel}-secret`}
+            className="pr-12"
+            type={showSecret ? 'text' : 'password'}
+            autoComplete="new-password"
+            value={clientSecret}
+            required={!app.secretSet}
+            maxLength={500}
+            onChange={(event) => setClientSecret(event.target.value)}
+          />
+          <button
+            type="button"
+            className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-foreground"
+            aria-label={showSecret ? 'Ocultar segredo' : 'Mostrar segredo'}
+            onClick={() => setShowSecret((value) => !value)}
+          >
+            {showSecret ? <IconEyeOff className="size-4" /> : <IconEye className="size-4" />}
+          </button>
+        </div>
       </Field>
       <Field id={`${app.channel}-redirect`} label="Endereço de retorno" required info={copy.redirectInfo}>
         <Input
@@ -329,11 +355,33 @@ function AppCard({
           />
         </Field>
       ) : null}
-      <div className="flex justify-end">
+      <div className="mt-auto flex flex-col gap-2">
         <Button type="submit" disabled={pending}>
-          {pending ? 'Salvando...' : 'Salvar aplicativo'}
+          {pending ? 'Salvando...' : 'Salvar credenciais'}
         </Button>
+        <Button type="button" variant="secondary" disabled={connectPending || (status != null && !status.configured)} onClick={onConnect}>
+          {status?.account?.active ? 'Reconectar' : 'Conectar conta'}
+        </Button>
+        {status?.account?.active ? (
+          <Button type="button" variant="secondary" disabled={connectPending} onClick={onDisconnect}>
+            Desconectar
+          </Button>
+        ) : null}
       </div>
     </form>
   );
+}
+
+function connectionStatus(
+  status: MarketplaceChannelView | null,
+  loading: boolean,
+): { label: string; tone: 'success' | 'warning' | 'neutral'; dot: string } {
+  if (loading) return { label: 'Carregando', tone: 'neutral', dot: 'bg-foreground/30' };
+  const account = status?.account;
+  if (!account?.active) return { label: 'Desconectado', tone: 'neutral', dot: 'bg-foreground/30' };
+  const expires = new Date(account.expiresAt).getTime();
+  if (Number.isFinite(expires) && expires <= Date.now()) {
+    return { label: 'Reautenticar', tone: 'warning', dot: 'bg-warning' };
+  }
+  return { label: 'Conectado', tone: 'success', dot: 'bg-success' };
 }

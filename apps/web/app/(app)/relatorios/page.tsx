@@ -1,5 +1,13 @@
 'use client';
 
+import {
+  IconAlertTriangle,
+  IconCash,
+  IconFileSpreadsheet,
+  IconPrinter,
+  IconReceipt,
+  IconShoppingCart,
+} from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
 
 import { BarChart, ColumnChart, PieChart } from '@/components/reports/report-charts';
@@ -13,22 +21,47 @@ import { formatCurrency, formatNumber } from '@/lib/format';
 import { loadReports } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 
+type Period = 'today' | 'yesterday' | 'week' | 'custom';
+
+function calendarDate(offset = 0): string {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+const percentFormat = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  signDisplay: 'exceptZero',
+});
+
 export default function ReportsPage(): React.ReactNode {
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const loader = useCallback(() => loadReports(date), [date]);
-  const { data, error, loading } = useResource(loader, {
-    key: `screen:reports:${date}`,
+  const [period, setPeriod] = useState<Period>('today');
+  const [date, setDate] = useState(() => calendarDate());
+  const span: 1 | 7 = period === 'week' ? 7 : 1;
+  const loader = useCallback(() => loadReports(date, span), [date, span]);
+  const { data, error, loading, reload } = useResource(loader, {
+    key: `screen:reports:${date}:${span}`,
     tags: ['reports'],
   });
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  function choose(next: Period) {
+    setPeriod(next);
+    if (next === 'today' || next === 'week') setDate(calendarDate());
+    if (next === 'yesterday') setDate(calendarDate(-1));
+  }
 
   async function exportExcel() {
     setExporting(true);
     setExportError(null);
     try {
       const file = await apiFetch<{ fileName: string; contentBase64: string }>(
-        `reports/export?date=${date}`,
+        `reports/export?date=${date}&span=${span}`,
       );
       downloadBase64(file.fileName, file.contentBase64);
     } catch (caught) {
@@ -39,131 +72,250 @@ export default function ReportsPage(): React.ReactNode {
   }
 
   const dayLabel = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+  const comparison =
+    data?.sales.changePercent == null
+      ? span === 7
+        ? 'Os 7 dias anteriores não tiveram faturamento.'
+        : 'O dia anterior não teve faturamento.'
+      : `${percentFormat.format(data.sales.changePercent)}% em relação ${span === 7 ? 'aos 7 dias anteriores' : 'ao dia anterior'}`;
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Relatórios"
-        description="Vendas, comissões e estoque abaixo do mínimo. Os gráficos usam os mesmos números, nos 14 dias até o dia escolhido."
-        actions={
-          <Button className="whitespace-nowrap" variant="secondary" disabled={exporting} onClick={() => void exportExcel()}>
-            {exporting ? 'Exportando...' : 'Exportar Excel'}
-          </Button>
-        }
+        description="Faturamento, ticket e comissões vêm da API. Os gráficos cobrem os 14 dias até o dia escolhido. O estoque abaixo do mínimo é o saldo de agora."
       />
+      <Card className="p-3 print:hidden">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-end">
+          <div className="flex flex-wrap gap-2">
+            <PeriodButton active={period === 'today'} onClick={() => choose('today')}>
+              Hoje
+            </PeriodButton>
+            <PeriodButton active={period === 'yesterday'} onClick={() => choose('yesterday')}>
+              Ontem
+            </PeriodButton>
+            <PeriodButton active={period === 'week'} onClick={() => choose('week')}>
+              Últimos 7 dias
+            </PeriodButton>
+            <PeriodButton active={period === 'custom'} onClick={() => setPeriod('custom')}>
+              Personalizado
+            </PeriodButton>
+          </div>
+          <div className="min-w-44">
+            <Field id="report-date" label="Dia de referência">
+              <Input
+                id="report-date"
+                type="date"
+                value={date}
+                onChange={(event) => {
+                  setDate(event.target.value);
+                  setPeriod('custom');
+                }}
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-2 xl:ml-auto">
+            <Button variant="secondary" disabled={exporting} onClick={() => void exportExcel()}>
+              <IconFileSpreadsheet className="size-4" />
+              {exporting ? 'Exportando...' : 'Excel'}
+            </Button>
+            <Button variant="secondary" onClick={() => window.print()}>
+              <IconPrinter className="size-4" />
+              PDF
+            </Button>
+          </div>
+        </div>
+      </Card>
       {exportError ? <InlineAlert>{exportError}</InlineAlert> : null}
-      <div className="max-w-xs">
-      <Field
-        id="report-date"
-        label="Dia"
-        info="Os cartões de venda, ticket e itens são deste dia. O gráfico de vendas por dia mostra os 14 dias que terminam nele, com esse dia em destaque."
-      >
-        <Input
-          id="report-date"
-          type="date"
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-        />
-      </Field>
-      </div>
       {loading ? <LoadingState label="Carregando relatórios..." /> : null}
-      {error ? <ErrorState message={error} /> : null}
+      {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {data ? (
         <>
-          <div className="grid gap-3 lg:grid-cols-2">
-            <Card className="p-4 lg:col-span-2">
-              <div>
-                <h2 className="text-sm font-semibold">Vendas por dia</h2>
-                <p className="mt-1 text-xs text-muted">
-                  Cada coluna é o total vendido naquele dia. A coluna em destaque é o dia escolhido acima.
-                </p>
-              </div>
+          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Kpi
+              icon={IconCash}
+              label="Faturamento"
+              value={formatCurrency(data.sales.total)}
+              detail={comparison}
+            />
+            <Kpi
+              icon={IconShoppingCart}
+              label="Vendas confirmadas"
+              value={formatNumber(data.sales.confirmedCount)}
+              detail={`${formatNumber(data.sales.canceledCount)} canceladas no mesmo período. Inclui reservadas, em separação e enviadas.`}
+            />
+            <Kpi
+              icon={IconReceipt}
+              label="Ticket médio"
+              value={data.sales.averageTicket == null ? 'Sem venda confirmada' : formatCurrency(data.sales.averageTicket)}
+              detail="Faturamento confirmado dividido pela quantidade de vendas confirmadas."
+            />
+            <Kpi
+              icon={IconAlertTriangle}
+              label="Alertas de estoque"
+              value={formatNumber(data.replenishment.length)}
+              detail="Produtos ativos com saldo abaixo do mínimo. Não depende do período."
+            />
+          </section>
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
+            <Card className="p-4">
+              <h2 className="text-sm font-semibold">Vendas por dia</h2>
+              <p className="mt-1 text-xs text-muted">
+                14 dias até {dayLabel(date)}. O destaque é o dia de referência. Clique num dia para usá-lo no filtro.
+              </p>
               <div className="mt-4">
                 <ColumnChart
-                  rows={data.charts.salesByDay.map((row) => ({ label: dayLabel(row.day), value: row.total }))}
+                  rows={data.charts.salesByDay.map((row) => ({
+                    id: row.day,
+                    label: dayLabel(row.day),
+                    value: row.total,
+                  }))}
                   formatValue={formatCurrency}
                   empty="Nenhuma venda nestes 14 dias."
                   activeLabel={dayLabel(date)}
+                  onSelect={(day) => {
+                    setDate(day);
+                    setPeriod('custom');
+                  }}
                 />
               </div>
             </Card>
-            <Card className="p-4">
-              <h2 className="text-sm font-semibold">Vendas por vendedor</h2>
-              <div className="mt-3">
-                <BarChart
-                  rows={data.charts.salesBySeller.map((row) => ({ label: row.sellerName, value: row.sales }))}
-                  formatValue={formatCurrency}
-                  empty="Nenhuma venda de vendedor nestes 14 dias."
-                />
-              </div>
-            </Card>
-            <Card className="p-4">
-              <h2 className="text-sm font-semibold">Vendas por categoria</h2>
-              <div className="mt-3">
-                <PieChart
-                  rows={data.charts.salesByCategory.map((row) => ({ label: row.category, value: row.total }))}
-                  formatValue={formatCurrency}
-                  empty="Nenhuma venda por categoria nestes 14 dias."
-                />
-              </div>
-            </Card>
-            <Card className="p-4">
-              <h2 className="text-sm font-semibold">Abaixo do mínimo</h2>
-              <div className="mt-3">
-                <BarChart
-                  rows={data.replenishment.slice(0, 8).map((row) => ({
-                    label: `${row.name} · mín. ${formatNumber(row.minimumStock)}`,
-                    value: row.quantity,
-                  }))}
-                  formatValue={formatNumber}
-                  empty="Nenhum produto abaixo do mínimo."
-                />
-              </div>
-            </Card>
+            <div className="grid gap-3">
+              <Card className="p-4">
+                <h2 className="text-sm font-semibold">Vendas por vendedor</h2>
+                <p className="mt-1 text-xs text-muted">Nos 14 dias até o dia de referência.</p>
+                <div className="mt-3 max-h-64 overflow-y-auto pr-1">
+                  <BarChart
+                    rows={data.charts.salesBySeller.map((row) => ({ label: row.sellerName, value: row.sales }))}
+                    formatValue={formatCurrency}
+                    empty="Nenhuma venda de vendedor nestes 14 dias."
+                  />
+                </div>
+              </Card>
+              <Card className="p-4">
+                <h2 className="text-sm font-semibold">Vendas por categoria</h2>
+                <p className="mt-1 text-xs text-muted">Participação nos mesmos 14 dias.</p>
+                <div className="mt-3">
+                  <PieChart
+                    rows={data.charts.salesByCategory.map((row) => ({ label: row.category, value: row.total }))}
+                    formatValue={formatCurrency}
+                    empty="Nenhuma venda por categoria nestes 14 dias."
+                  />
+                </div>
+              </Card>
+            </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Card className="p-5">
-              <p className="text-sm text-muted">Vendas confirmadas</p>
-              <p className="mt-2 text-2xl font-semibold">{data.sales.confirmedCount}</p>
-            </Card>
-            <Card className="p-5">
-              <p className="text-sm text-muted">Vendas canceladas</p>
-              <p className="mt-2 text-2xl font-semibold">{data.sales.canceledCount}</p>
-            </Card>
-            <Card className="p-5">
-              <p className="text-sm text-muted">Total confirmado</p>
-              <p className="mt-2 text-2xl font-semibold">{formatCurrency(data.sales.total)}</p>
-            </Card>
-          </div>
-          <Card>
-            <h2 className="border-b px-4 py-3 text-sm font-semibold">Comissões do dia</h2>
-            <ul className="divide-y">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Card>
+              <h2 className="border-b border-border px-4 py-3 text-sm font-semibold">
+                Comissões do dia {dayLabel(date)}
+              </h2>
               {data.commissions.length === 0 ? (
-                <li className="px-4 py-3 text-sm text-muted">
-                  Nenhuma venda confirmada neste dia.
-                </li>
+                <p className="px-4 py-3 text-sm text-muted">Nenhuma venda confirmada neste dia.</p>
               ) : (
-                data.commissions.map((row) => (
-                  <li key={row.sellerUserId} className="px-4 py-3 text-sm">
-                    {row.sellerName} · vendas {formatCurrency(row.sales)} ·{' '}
-                    {row.commissionPercent}% · comissão {formatCurrency(row.commission)}
-                  </li>
-                ))
+                <div className="max-h-80 overflow-auto">
+                  <table className="w-full min-w-[28rem] text-left text-sm">
+                    <thead className="sticky top-0 bg-surface text-xs text-muted">
+                      <tr>
+                        <th className="px-4 py-2 font-medium">Vendedor</th>
+                        <th className="px-4 py-2 text-right font-medium">Vendas</th>
+                        <th className="px-4 py-2 text-right font-medium">Percentual</th>
+                        <th className="px-4 py-2 text-right font-medium">Comissão</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.commissions.map((row) => (
+                        <tr key={row.sellerUserId} className="border-t border-dashed border-border">
+                          <td className="px-4 py-2">{row.sellerName}</td>
+                          <td className="px-4 py-2 text-right tabular-nums">{formatCurrency(row.sales)}</td>
+                          <td className="px-4 py-2 text-right tabular-nums">{formatNumber(row.commissionPercent)}%</td>
+                          <td className="px-4 py-2 text-right font-semibold tabular-nums">{formatCurrency(row.commission)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
-            </ul>
-          </Card>
-          <Card>
-            <h2 className="border-b px-4 py-3 text-sm font-semibold">Abaixo do mínimo</h2>
-            <ul className="divide-y">
-              {data.replenishment.map((row) => (
-                <li key={row.productId} className="px-4 py-3 text-sm">
-                  {row.name} ({row.sku}) · saldo {row.quantity} · mínimo {row.minimumStock}
-                </li>
-              ))}
-            </ul>
-          </Card>
+            </Card>
+            <Card>
+              <h2 className="border-b border-border px-4 py-3 text-sm font-semibold">Produtos abaixo do estoque mínimo</h2>
+              {data.replenishment.length === 0 ? (
+                <p className="px-4 py-3 text-sm text-muted">Nenhum produto abaixo do mínimo.</p>
+              ) : (
+                <div className="max-h-80 overflow-auto">
+                  <table className="w-full min-w-[28rem] text-left text-sm">
+                    <thead className="sticky top-0 bg-surface text-xs text-muted">
+                      <tr>
+                        <th className="px-4 py-2 font-medium">Produto</th>
+                        <th className="px-4 py-2 font-medium">SKU</th>
+                        <th className="px-4 py-2 text-right font-medium">Saldo</th>
+                        <th className="px-4 py-2 text-right font-medium">Mínimo</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.replenishment.map((row) => (
+                        <tr key={row.productId} className="border-t border-dashed border-border">
+                          <td className="px-4 py-2">{row.name}</td>
+                          <td className="px-4 py-2 text-muted">{row.sku}</td>
+                          <td className="px-4 py-2 text-right tabular-nums">{formatNumber(row.quantity)}</td>
+                          <td className="px-4 py-2 text-right tabular-nums">{formatNumber(row.minimumStock)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </div>
         </>
       ) : null}
     </div>
+  );
+}
+
+function PeriodButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}): React.ReactNode {
+  return (
+    <button
+      type="button"
+      className={`min-h-11 rounded-full px-4 text-sm font-semibold ${
+        active ? 'bg-primary text-on-primary' : 'border border-border bg-surface text-foreground'
+      }`}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Kpi({
+  icon: Icon,
+  label,
+  value,
+  detail,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  value: string;
+  detail: string;
+}): React.ReactNode {
+  return (
+    <Card className="p-4">
+      <div className="flex items-center gap-2 text-sm text-muted">
+        <span className="grid size-8 place-items-center rounded-lg bg-primary-soft text-primary">
+          <Icon className="size-4" />
+        </span>
+        {label}
+      </div>
+      <p className="mt-3 text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-2 text-xs text-muted">{detail}</p>
+    </Card>
   );
 }

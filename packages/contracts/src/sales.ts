@@ -51,6 +51,7 @@ export const confirmSalesOrderRequestSchema = z.preprocess(
               method: z.enum(['CASH', 'PIX', 'CARD', 'STORE_CREDIT']),
               amount: decimalInputSchema.positive(),
               voucherId: uuidSchema.optional(),
+              authorizationCode: z.string().trim().min(1).max(40).optional(),
             })
             .strict(),
         )
@@ -78,6 +79,11 @@ export const salesOrderSchema = z.object({
   priceListId: uuidSchema.nullable().optional(),
   priceListName: z.string().nullable().optional(),
   status: salesOrderStatusSchema,
+  channel: z.enum(['COUNTER', 'ORDER', 'FIELD']).optional(),
+  carrierName: z.string().nullable().optional(),
+  customerTaxPayerType: z.enum(['CONTRIBUTOR', 'EXEMPT', 'NON_CONTRIBUTOR']).nullable().optional(),
+  customerState: z.string().nullable().optional(),
+  issuerState: z.string().nullable().optional(),
   reserved: z.boolean().optional(),
   total: z.number().nonnegative(),
   createdAt: timestampSchema,

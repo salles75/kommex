@@ -18,6 +18,7 @@ import {
   normalizeSuppliers,
   normalizeWarehouses,
 } from '@/lib/api';
+import { readRecord, saveRecord } from '@/lib/pdv-counter';
 import type { ResourceCacheRef } from '@/lib/resource-cache';
 import { loadSession } from '@/lib/session';
 import type {
@@ -119,7 +120,13 @@ export function loadPurchaseOrders() {
   return apiFetch('purchases/orders').then((payload) => normalizePurchaseOrders(payload));
 }
 
-export async function loadSales() {
+let salesFromCache = false;
+
+export function salesLoadedFromCache(): boolean {
+  return salesFromCache;
+}
+
+async function fetchSales() {
   const [ordersPayload, customersPayload, warehousesPayload] = await Promise.all([
     apiFetch('sales/orders'),
     apiFetch('customers'),
@@ -137,6 +144,21 @@ export async function loadSales() {
       order.customerName ?? (order.customerId ? customers.get(order.customerId) : null) ?? null,
     warehouseName: order.warehouseName ?? warehouses.get(order.warehouseId) ?? null,
   }));
+}
+
+export async function loadSales() {
+  try {
+    const orders = await fetchSales();
+    salesFromCache = false;
+    if (typeof indexedDB !== 'undefined') await saveRecord('sales', orders).catch(() => undefined);
+    return orders;
+  } catch (error) {
+    if (typeof indexedDB === 'undefined') throw error;
+    const saved = await readRecord<Awaited<ReturnType<typeof fetchSales>>>('sales').catch(() => null);
+    if (!saved) throw error;
+    salesFromCache = true;
+    return saved;
+  }
 }
 
 export async function loadStock() {
@@ -222,8 +244,9 @@ export async function loadPdv(): Promise<{
   packages: ProductPackageView[];
   sessions: CashSession[];
   registers: CashRegister[];
+  branches: OrganizationProfile['branches'];
 }> {
-  const [products, customers, warehouses, locations, stock, purchases, sessions, packages, registers] =
+  const [products, customers, warehouses, locations, stock, purchases, sessions, packages, registers, organization] =
     await Promise.all([
       apiFetch('products'),
       apiFetch('customers'),
@@ -234,6 +257,7 @@ export async function loadPdv(): Promise<{
       apiFetch<CashSession[]>('cash/sessions'),
       apiFetch<ProductPackageView[]>('product-packages'),
       apiFetch<CashRegister[]>('cash/registers'),
+      apiFetch<OrganizationProfile>('organization'),
     ]);
   return {
     products: normalizeProducts(products).filter((product) => product.active),
@@ -245,6 +269,7 @@ export async function loadPdv(): Promise<{
     packages,
     sessions,
     registers,
+    branches: organization.branches,
   };
 }
 
@@ -348,6 +373,8 @@ export interface FiscalDocument {
   icmsTotal: string | null;
   pisTotal: string | null;
   cofinsTotal: string | null;
+  environment?: string | null;
+  hasXml?: boolean | null;
 }
 
 export function loadFiscalDocuments() {
@@ -378,6 +405,8 @@ export interface OrganizationProfile {
     crt: string | null;
     nfceSeries: string;
     nfeSeries: string;
+    nfceMaxAmount?: string | number | null;
+    nfceContingencyMaxAmount?: string | number | null;
     nfceCscId: string | null;
     nfceCscToken: string | null;
   }>;
@@ -396,6 +425,8 @@ export interface PrinterView {
   active: boolean;
   isDefault: boolean;
   systemName?: string | null;
+  networkHost?: string | null;
+  networkPort?: number | null;
 }
 
 export function loadPrinters() {
@@ -445,9 +476,15 @@ export async function loadAudit(entityType: string) {
 
 export interface SalesDay {
   date: string;
+  span: 1 | 7;
+  from: string;
+  to: string;
   confirmedCount: number;
   canceledCount: number;
   total: number;
+  averageTicket: number | null;
+  previousTotal: number;
+  changePercent: number | null;
 }
 
 export interface CommissionRow {
@@ -474,9 +511,10 @@ export interface SalesCharts {
   salesByCategory: Array<{ category: string; total: number }>;
 }
 
-export async function loadReports(date: string) {
+export async function loadReports(date: string, span: 1 | 7 = 1) {
+  const query = `date=${date}&span=${span}`;
   const [sales, commissions, replenishment, charts] = await Promise.all([
-    apiFetch<SalesDay>(`reports/sales-day?date=${date}`),
+    apiFetch<SalesDay>(`reports/sales-day?${query}`),
     apiFetch<CommissionRow[]>(`reports/commissions?date=${date}`),
     apiFetch<ReplenishmentRow[]>('reports/replenishment'),
     apiFetch<SalesCharts>(`reports/charts?date=${date}`),

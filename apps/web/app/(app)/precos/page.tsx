@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
+import { CountLabel, EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -67,7 +67,7 @@ export default function PriceListsPage(): React.ReactNode {
               ],
             },
           ]}
-          count={`${filtered.length} ${filtered.length === 1 ? 'lista' : 'listas'}`}
+          count={<CountLabel loading={loading} value={filtered.length} singular="lista" plural="listas" />}
         />
       }
     >

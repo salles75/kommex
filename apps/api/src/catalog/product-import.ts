@@ -17,6 +17,18 @@ export interface ProductImportRow {
   price: string;
   costPrice: string | null;
   barcode: string | null;
+  ncm: string | null;
+  cest: string | null;
+  originCode: string | null;
+  cfopInternal: string | null;
+  cfopInterstate: string | null;
+  icmsCst: string | null;
+  icmsCsosn: string | null;
+  icmsRate: string | null;
+  pisCst: string | null;
+  pisRate: string | null;
+  cofinsCst: string | null;
+  cofinsRate: string | null;
 }
 
 const HEADER_FIELDS = {
@@ -36,6 +48,20 @@ const HEADER_FIELDS = {
   cost: 'cost',
   'codigo de barras': 'barcode',
   barcode: 'barcode',
+  ncm: 'ncm',
+  cest: 'cest',
+  'substituicao tributaria': 'cest',
+  origem: 'origin',
+  origin: 'origin',
+  'cfop interno': 'cfopInternal',
+  'cfop interestadual': 'cfopInterstate',
+  'cst icms': 'icmsCst',
+  csosn: 'icmsCsosn',
+  'aliquota icms': 'icmsRate',
+  'cst pis': 'pisCst',
+  'aliquota pis': 'pisRate',
+  'cst cofins': 'cofinsCst',
+  'aliquota cofins': 'cofinsRate',
 } as const;
 
 type ImportField = (typeof HEADER_FIELDS)[keyof typeof HEADER_FIELDS];
@@ -113,6 +139,18 @@ export async function buildProductTemplate(): Promise<{ fileName: string; conten
     { header: 'Preço', key: 'price', width: 14 },
     { header: 'Custo', key: 'cost', width: 14 },
     { header: 'Código de barras', key: 'barcode', width: 22 },
+    { header: 'NCM', key: 'ncm', width: 14 },
+    { header: 'CEST', key: 'cest', width: 14 },
+    { header: 'Origem', key: 'origin', width: 12 },
+    { header: 'CFOP interno', key: 'cfopInternal', width: 16 },
+    { header: 'CFOP interestadual', key: 'cfopInterstate', width: 20 },
+    { header: 'CST ICMS', key: 'icmsCst', width: 14 },
+    { header: 'CSOSN', key: 'icmsCsosn', width: 12 },
+    { header: 'Alíquota ICMS', key: 'icmsRate', width: 16 },
+    { header: 'CST PIS', key: 'pisCst', width: 12 },
+    { header: 'Alíquota PIS', key: 'pisRate', width: 14 },
+    { header: 'CST COFINS', key: 'cofinsCst', width: 14 },
+    { header: 'Alíquota COFINS', key: 'cofinsRate', width: 18 },
   ];
   sheet.getRow(1).font = { bold: true };
   for (let row = 2; row <= LIST_ROWS; row += 1) {
@@ -127,9 +165,13 @@ export async function buildProductTemplate(): Promise<{ fileName: string; conten
     'Tipo: Produto ou Serviço.',
     'Situação: À venda ou Fora de venda.',
     'Unidade: UN, PC, CX, KG, G, L, ML, M, M2 ou M3.',
-    'Preço e custo usam vírgula ou ponto. O custo pode ficar vazio.',
+    'Preço, custo e alíquotas usam vírgula ou ponto. Custo e impostos podem ficar vazios.',
     'Esta planilha não lança saldo de estoque.',
-    'NCM, peso, medidas e observações ficam na edição do produto.',
+    'NCM tem 8 números. CEST tem 7 e é o código da substituição tributária. Origem vai de 0 a 8.',
+    'CFOP interno e CFOP interestadual têm 4 números. CST do ICMS tem 2 ou 3. CSOSN tem 3 ou 4.',
+    'CST de PIS e COFINS tem 2 números. Alíquotas são percentuais de 0 a 100.',
+    'O produto não guarda IPI. Essa coluna não existe para não gravar um imposto que o cadastro não tem.',
+    'Baixar produtos gera outra planilha, com o cadastro atual e a coluna SKU. Enviar planilha sempre cadastra produtos novos.',
   ].forEach((line, index) => {
     help.getCell(index + 1, 1).value = line;
   });
@@ -207,6 +249,18 @@ function readImportLine(
   const category = values.category?.trim() || null;
   const barcode = values.barcode?.trim() || null;
   const issues: string[] = [];
+  const ncm = optionalCode(values.ncm, /^\d{8}$/, 'NCM com 8 números', issues);
+  const cest = optionalCode(values.cest, /^\d{7}$/, 'CEST com 7 números', issues);
+  const originCode = optionalCode(values.origin, /^[0-8]$/, 'origem de 0 a 8', issues);
+  const cfopInternal = optionalCode(values.cfopInternal, /^\d{4}$/, 'CFOP interno com 4 números', issues);
+  const cfopInterstate = optionalCode(values.cfopInterstate, /^\d{4}$/, 'CFOP interestadual com 4 números', issues);
+  const icmsCst = optionalCode(values.icmsCst, /^\d{2,3}$/, 'CST do ICMS com 2 ou 3 números', issues);
+  const icmsCsosn = optionalCode(values.icmsCsosn, /^\d{3,4}$/, 'CSOSN com 3 ou 4 números', issues);
+  const pisCst = optionalCode(values.pisCst, /^\d{2}$/, 'CST do PIS com 2 números', issues);
+  const cofinsCst = optionalCode(values.cofinsCst, /^\d{2}$/, 'CST da COFINS com 2 números', issues);
+  const icmsRate = optionalRate(values.icmsRate, 'alíquota de ICMS', issues);
+  const pisRate = optionalRate(values.pisRate, 'alíquota de PIS', issues);
+  const cofinsRate = optionalRate(values.cofinsRate, 'alíquota de COFINS', issues);
 
   if (name.length < 2 || name.length > 160) issues.push('nome com 2 a 160 caracteres');
   if (!kind || !productKindSchema.safeParse(kind).success) issues.push('tipo Produto ou Serviço');
@@ -235,5 +289,129 @@ function readImportLine(
     price,
     costPrice: cost,
     barcode,
+    ncm,
+    cest,
+    originCode,
+    cfopInternal,
+    cfopInterstate,
+    icmsCst,
+    icmsCsosn,
+    icmsRate,
+    pisCst,
+    pisRate,
+    cofinsCst,
+    cofinsRate,
   };
+}
+
+function optionalCode(
+  value: string | undefined,
+  pattern: RegExp,
+  label: string,
+  issues: string[],
+): string | null {
+  const text = value?.trim() ?? '';
+  if (!text) return null;
+  if (!pattern.test(text)) {
+    issues.push(label);
+    return null;
+  }
+  return text;
+}
+
+function optionalRate(value: string | undefined, label: string, issues: string[]): string | null {
+  const text = value?.trim() ?? '';
+  if (!text) return null;
+  const rate = parseImportMoney(text);
+  if (!rate || new Decimal(rate).greaterThan(100)) {
+    issues.push(label);
+    return null;
+  }
+  return rate;
+}
+
+export interface ProductExportRow {
+  sku: string;
+  name: string;
+  kind: 'PRODUCT' | 'SERVICE';
+  status: 'ACTIVE' | 'INACTIVE';
+  category: string | null;
+  unit: string;
+  price: string;
+  costPrice: string | null;
+  barcode: string | null;
+  ncm: string | null;
+  cest: string | null;
+  originCode: string | null;
+  cfopInternal: string | null;
+  cfopInterstate: string | null;
+  icmsCst: string | null;
+  icmsCsosn: string | null;
+  icmsRate: string | null;
+  pisCst: string | null;
+  pisRate: string | null;
+  cofinsCst: string | null;
+  cofinsRate: string | null;
+}
+
+export async function buildProductExport(
+  rows: ProductExportRow[],
+): Promise<{ fileName: string; contentBase64: string }> {
+  const workbook = new Workbook();
+  const sheet = workbook.addWorksheet('Produtos');
+  sheet.columns = [
+    { header: 'SKU', key: 'sku', width: 18 },
+    { header: 'Nome', key: 'name', width: 36 },
+    { header: 'Tipo', key: 'kind', width: 16 },
+    { header: 'Situação', key: 'status', width: 18 },
+    { header: 'Categoria', key: 'category', width: 22 },
+    { header: 'Unidade', key: 'unit', width: 14 },
+    { header: 'Preço', key: 'price', width: 14 },
+    { header: 'Custo', key: 'cost', width: 14 },
+    { header: 'Código de barras', key: 'barcode', width: 22 },
+    { header: 'NCM', key: 'ncm', width: 14 },
+    { header: 'CEST', key: 'cest', width: 14 },
+    { header: 'Origem', key: 'origin', width: 12 },
+    { header: 'CFOP interno', key: 'cfopInternal', width: 16 },
+    { header: 'CFOP interestadual', key: 'cfopInterstate', width: 20 },
+    { header: 'CST ICMS', key: 'icmsCst', width: 14 },
+    { header: 'CSOSN', key: 'icmsCsosn', width: 12 },
+    { header: 'Alíquota ICMS', key: 'icmsRate', width: 16 },
+    { header: 'CST PIS', key: 'pisCst', width: 12 },
+    { header: 'Alíquota PIS', key: 'pisRate', width: 14 },
+    { header: 'CST COFINS', key: 'cofinsCst', width: 14 },
+    { header: 'Alíquota COFINS', key: 'cofinsRate', width: 18 },
+  ];
+  sheet.getRow(1).font = { bold: true };
+  for (const row of rows) {
+    sheet.addRow({
+      sku: row.sku,
+      name: row.name,
+      kind: row.kind === 'SERVICE' ? 'Serviço' : 'Produto',
+      status: row.status === 'INACTIVE' ? 'Fora de venda' : 'À venda',
+      category: row.category ?? '',
+      unit: row.unit,
+      price: sheetDecimal(row.price),
+      cost: row.costPrice ? sheetDecimal(row.costPrice) : '',
+      barcode: row.barcode ?? '',
+      ncm: row.ncm ?? '',
+      cest: row.cest ?? '',
+      origin: row.originCode ?? '',
+      cfopInternal: row.cfopInternal ?? '',
+      cfopInterstate: row.cfopInterstate ?? '',
+      icmsCst: row.icmsCst ?? '',
+      icmsCsosn: row.icmsCsosn ?? '',
+      icmsRate: row.icmsRate ? sheetDecimal(row.icmsRate) : '',
+      pisCst: row.pisCst ?? '',
+      pisRate: row.pisRate ? sheetDecimal(row.pisRate) : '',
+      cofinsCst: row.cofinsCst ?? '',
+      cofinsRate: row.cofinsRate ? sheetDecimal(row.cofinsRate) : '',
+    });
+  }
+  const buffer = Buffer.from((await workbook.xlsx.writeBuffer()) as ArrayBuffer);
+  return { fileName: 'produtos.xlsx', contentBase64: buffer.toString('base64') };
+}
+
+function sheetDecimal(value: string): string {
+  return value.replace('.', ',');
 }

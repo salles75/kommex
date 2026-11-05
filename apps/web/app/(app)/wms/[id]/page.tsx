@@ -2,7 +2,7 @@
 
 import { IconArrowLeft, IconBarcode, IconCircleCheck, IconClipboardCheck, IconPackage, IconTruck, IconCircleX } from '@tabler/icons-react';
 import Link from 'next/link';
-import { use, useCallback, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 
 import { CodeCapture } from '@/components/catalog/code-capture';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback'
 import { Badge, Card, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
+import { bipe } from '@/lib/bipe';
 import { formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
 
@@ -105,6 +106,8 @@ export default function WmsTaskDetailPage({
   const [scanQuantity, setScanQuantity] = useState('1');
   const [checkCode, setCheckCode] = useState('');
   const [checkQuantity, setCheckQuantity] = useState('1');
+  const scanRef = useRef<HTMLInputElement>(null);
+  const checkRef = useRef<HTMLInputElement>(null);
 
   const loader = useCallback(async () => {
     const taskResponse = await apiFetch(`wms/picking-tasks/${resolvedParams.id}`);
@@ -134,8 +137,10 @@ export default function WmsTaskDetailPage({
         });
         setScanCode('');
         setScanQuantity('1');
+        bipe(true);
         await reload();
       } catch (err) {
+        bipe(false);
         setActionError(getWmsErrorMessage(err));
       } finally {
         setActionLoading(false);
@@ -159,8 +164,10 @@ export default function WmsTaskDetailPage({
         });
         setCheckCode('');
         setCheckQuantity('1');
+        bipe(true);
         await reload();
       } catch (err) {
+        bipe(false);
         setActionError(getWmsErrorMessage(err));
       } finally {
         setActionLoading(false);
@@ -184,7 +191,9 @@ export default function WmsTaskDetailPage({
 
     const matched = matchTaskItem(data.task.items, value, 'pick');
     if (!matched || 'error' in matched) {
-      setActionError(matched && 'error' in matched ? matched.error : 'Código não encontrado nos itens da tarefa');
+      bipe(false);
+      setActionError(matched && 'error' in matched ? matched.error : 'Produto errado para esta separação.');
+      setScanCode('');
       return;
     }
 
@@ -206,7 +215,9 @@ export default function WmsTaskDetailPage({
 
     const matched = matchTaskItem(data.task.items, value, 'check');
     if (!matched || 'error' in matched) {
-      setActionError(matched && 'error' in matched ? matched.error : 'Código não encontrado nos itens da tarefa');
+      bipe(false);
+      setActionError(matched && 'error' in matched ? matched.error : 'Produto errado para esta conferência.');
+      setCheckCode('');
       return;
     }
 
@@ -308,12 +319,34 @@ export default function WmsTaskDetailPage({
     [resolvedParams.id, reload],
   );
 
+  useEffect(() => {
+    if (!data || actionLoading) return;
+    const alvo = data.task.status === 'IN_PROGRESS' ? scanRef : data.task.status === 'COMPLETED' ? checkRef : null;
+    if (!alvo) return;
+    const timer = window.setInterval(() => {
+      if (document.querySelector('dialog[open]')) return;
+      const ativo = document.activeElement;
+      if (
+        ativo instanceof HTMLElement &&
+        (ativo.tagName === 'INPUT' || ativo.tagName === 'TEXTAREA' || ativo.tagName === 'SELECT')
+      ) {
+        return;
+      }
+      alvo.current?.focus();
+    }, 700);
+    alvo.current?.focus();
+    return () => window.clearInterval(timer);
+  }, [actionLoading, data]);
+
   if (loading) return <LoadingState />;
-  if (error) return <ErrorState message={error} />;
+  if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <ErrorState message="Tarefa não encontrada" />;
 
   const { task, order } = data;
   const isShipped = order?.status === 'SHIPPED';
+  const proximo = task.items.find((item) => item.pickedQuantity < item.requestedQuantity) ?? null;
+  const proximaConferencia =
+    task.items.find((item) => item.checkedQuantity < item.pickedQuantity) ?? null;
 
   return (
     <div className="space-y-6">
@@ -454,12 +487,28 @@ export default function WmsTaskDetailPage({
             <h2 className="text-lg font-semibold">Bipagem (Separação)</h2>
           </div>
           <div className="space-y-4 p-4 sm:p-5">
-            <div className="grid items-end gap-4 sm:grid-cols-2">
+            {proximo ? (
+              <div className="rounded-2xl border border-border bg-surface-subtle p-4">
+                <p className="text-sm text-muted">Próximo endereço da rota</p>
+                <p className="text-4xl font-semibold tracking-tight">{proximo.locationCode ?? 'Sem endereço'}</p>
+                <p className="mt-2 text-2xl font-semibold leading-tight">{proximo.productName}</p>
+                <p className="mt-1 text-lg tabular-nums">
+                  Falta {proximo.requestedQuantity - proximo.pickedQuantity} de {proximo.requestedQuantity}
+                  {proximo.lotCode ? ` · lote ${proximo.lotCode}` : ''}
+                </p>
+              </div>
+            ) : (
+              <p className="text-lg font-medium">Separação completa. Conclua para seguir à conferência e à expedição.</p>
+            )}
+            <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
               <Field id="scanCode" label="Código (SKU, EAN ou endereço)">
                 <Input
                   id="scanCode"
+                  ref={scanRef}
+                  className="min-h-16 text-2xl font-semibold tracking-wide"
                   type="text"
                   value={scanCode}
+                  autoFocus
                   onChange={(e) => setScanCode(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -467,7 +516,7 @@ export default function WmsTaskDetailPage({
                       handleManualScan();
                     }
                   }}
-                  placeholder="Digite ou escaneie o código"
+                  placeholder="Bipe o produto"
                   disabled={actionLoading}
                 />
                 <div className="mt-2">
@@ -482,7 +531,7 @@ export default function WmsTaskDetailPage({
               <Field id="scanQuantity" label="Quantidade">
                 <Input
                   id="scanQuantity"
-                  className="tabular-nums"
+                  className="min-h-16 text-2xl tabular-nums"
                   type="number"
                   min="0.01"
                   step="0.01"
@@ -492,12 +541,13 @@ export default function WmsTaskDetailPage({
                 />
               </Field>
             </div>
-            <div className="flex flex-wrap gap-3">
-              <Button onClick={() => void handleManualScan()} disabled={actionLoading || !scanCode.trim()}>
-                <IconBarcode className="size-4" />
-                Bipar Item
+            <div className="flex flex-col gap-3">
+              <Button className="min-h-16 w-full text-lg" onClick={() => void handleManualScan()} disabled={actionLoading || !scanCode.trim()}>
+                <IconBarcode className="size-5" />
+                Bipar item
               </Button>
               <Button
+                className="min-h-14 w-full"
                 variant="secondary"
                 onClick={handlePickRemaining}
                 disabled={actionLoading}
@@ -522,10 +572,23 @@ export default function WmsTaskDetailPage({
             </p>
           </div>
           <div className="space-y-4 p-4 sm:p-5">
-            <div className="grid items-end gap-4 sm:grid-cols-2">
+            {proximaConferencia ? (
+              <div className="rounded-2xl border border-border bg-surface-subtle p-4">
+                <p className="text-sm text-muted">Conferir</p>
+                <p className="text-4xl font-semibold tracking-tight">
+                  {proximaConferencia.locationCode ?? proximaConferencia.productName}
+                </p>
+                <p className="mt-2 text-2xl font-semibold leading-tight">{proximaConferencia.productName}</p>
+              </div>
+            ) : (
+              <p className="text-lg font-medium">Conferência completa. O pedido fica pronto para embalagem e expedição.</p>
+            )}
+            <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
               <Field id="checkCode" label="Código (SKU, EAN ou endereço)">
                 <Input
                   id="checkCode"
+                  ref={checkRef}
+                  className="min-h-16 text-2xl font-semibold tracking-wide"
                   type="text"
                   value={checkCode}
                   onChange={(e) => setCheckCode(e.target.value)}
@@ -535,7 +598,7 @@ export default function WmsTaskDetailPage({
                       handleManualCheck();
                     }
                   }}
-                  placeholder="Digite ou escaneie para conferir"
+                  placeholder="Bipe o produto"
                   disabled={actionLoading}
                 />
                 <div className="mt-2">
@@ -550,7 +613,7 @@ export default function WmsTaskDetailPage({
               <Field id="checkQuantity" label="Quantidade">
                 <Input
                   id="checkQuantity"
-                  className="tabular-nums"
+                  className="min-h-16 text-2xl tabular-nums"
                   type="number"
                   min="0.01"
                   step="0.01"
@@ -560,8 +623,8 @@ export default function WmsTaskDetailPage({
                 />
               </Field>
             </div>
-            <div className="flex flex-wrap gap-3">
-              <Button onClick={() => void handleManualCheck()} disabled={actionLoading || !checkCode.trim()}>
+            <div className="flex flex-col gap-3">
+              <Button className="min-h-16 w-full text-lg" onClick={() => void handleManualCheck()} disabled={actionLoading || !checkCode.trim()}>
                 <IconClipboardCheck className="size-4" />
                 Conferir Item
               </Button>
@@ -581,29 +644,29 @@ export default function WmsTaskDetailPage({
       <Card>
         <div className="p-4 sm:p-5">
           <h2 className="mb-4 text-lg font-semibold">Ações</h2>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-col gap-3">
             {task.status === 'PENDING' && executePicking.allowed && (
-              <Button onClick={() => handleAction('start')} disabled={actionLoading}>
-                <IconPackage className="size-4" />
-                Iniciar Separação
+              <Button className="min-h-16 w-full text-lg" onClick={() => handleAction('start')} disabled={actionLoading}>
+                <IconPackage className="size-5" />
+                Iniciar separação
               </Button>
             )}
             {task.status === 'IN_PROGRESS' && executePicking.allowed && (
-              <Button onClick={() => handleAction('complete')} disabled={actionLoading}>
-                <IconCircleCheck className="size-4" />
-                Concluir Separação
+              <Button className="min-h-16 w-full text-lg" onClick={() => handleAction('complete')} disabled={actionLoading}>
+                <IconCircleCheck className="size-5" />
+                Concluir separação
               </Button>
             )}
             {task.status === 'COMPLETED' && executePicking.allowed && (
-              <Button onClick={() => handleAction('complete-check')} disabled={actionLoading}>
-                <IconClipboardCheck className="size-4" />
-                Concluir Conferência
+              <Button className="min-h-16 w-full text-lg" onClick={() => handleAction('complete-check')} disabled={actionLoading}>
+                <IconClipboardCheck className="size-5" />
+                Concluir conferência
               </Button>
             )}
             {task.status === 'CHECKED' && !isShipped && createShipment.allowed && (
-              <Button onClick={() => handleAction('ship')} disabled={actionLoading}>
-                <IconTruck className="size-4" />
-                Criar Expedição
+              <Button className="min-h-16 w-full text-lg" onClick={() => handleAction('ship')} disabled={actionLoading}>
+                <IconTruck className="size-5" />
+                Enviar para expedição
               </Button>
             )}
           </div>
@@ -617,8 +680,8 @@ function translateStatus(status: string): string {
   const map: Record<string, string> = {
     PENDING: 'Pendente',
     IN_PROGRESS: 'Em andamento',
-    COMPLETED: 'Concluída',
-    CHECKED: 'Conferida',
+    COMPLETED: 'A conferir',
+    CHECKED: 'Pronto para embalagem',
     CANCELED: 'Cancelada',
   };
   return map[status] ?? status;

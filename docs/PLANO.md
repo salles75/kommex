@@ -18,7 +18,7 @@ Já existe e permanece:
 - Mobile: SQLite + fila só para venda
 - CI: lint, typecheck, test, build
 
-Buraco que impede PDV e WMS operação: **crédito não é decidido na venda**. `credit_limit` é cadastro. Cliente `BLOCKED` não é recusado na confirmação. Não há autorização de desconto. Não há `CreditService` nem `FiscalService`.
+Crédito e desconto já passam por `CreditService` na criação e na confirmação da venda. Cliente `BLOCKED` é recusado. Desconto acima do teto exige permissão e auditoria. O documento fiscal sai do módulo `fiscal/`; a tela não calcula imposto. O balcão emite a nota sem valor fiscal e reserva o estoque; o caixa, com turno aberto, confirma o pagamento e só então emite a NFC-e. A compra dá entrada com a nota do fornecedor e, depois do recebimento, gera a NF-e de entrada da empresa (`PURCHASE_ENTRY`).
 
 Não reescrever: Auth, rename para `tenant_id`, pastas DDD, emissão SEFAZ, portal B2B.
 

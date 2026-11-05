@@ -391,20 +391,9 @@ function carrier(doc: Pdf, model: DanfeModel, y: number): number {
 function items(doc: Pdf, model: DanfeModel, y: number): number {
   const columns = [52, 150, 48, 28, 32, 24, 36, 42, 46, 40, 36, 25];
   const headers = ['Código', 'Descrição', 'NCM', 'CST', 'CFOP', 'UN', 'Qtde', 'Preço un.', 'Preço total', 'BC ICMS', 'Vl. ICMS', '% ICMS'];
-  const rowH = 14;
-  const height = 16 + Math.max(model.items.length, 1) * rowH + 4;
-  frame(doc, LEFT, y, WIDTH, height);
-  doc.font('Helvetica-Bold').fontSize(7).fillColor('#111').text('Itens da nota', LEFT + 3, y + 2, { lineBreak: false });
-  let x = LEFT;
-  doc.font('Helvetica-Bold').fontSize(5.5);
-  headers.forEach((header, index) => {
-    const column = columns[index] ?? 20;
-    doc.text(header, x + 2, y + 14, { width: column - 3, lineBreak: false });
-    x += column;
-  });
-  doc.moveTo(LEFT, y + 22).lineTo(RIGHT, y + 22).strokeColor('#111').lineWidth(0.4).stroke();
   const source = model.items.length ? model.items : [];
-  source.forEach((item, row) => {
+  let cursor = drawItemHeader(doc, columns, headers, y);
+  for (const item of source) {
     const cells = [
       item.code,
       item.name,
@@ -419,15 +408,37 @@ function items(doc: Pdf, model: DanfeModel, y: number): number {
       money(item.icmsAmount),
       rate(item.icmsRate),
     ];
-    x = LEFT;
+    doc.font('Helvetica').fontSize(6);
+    const nameHeight = doc.heightOfString(item.name || ' ', { width: (columns[1] ?? 150) - 4 });
+    const rowHeight = Math.max(12, nameHeight + 4);
+    if (cursor + rowHeight > 800) {
+      doc.addPage();
+      cursor = drawItemHeader(doc, columns, headers, 24);
+    }
+    let x = LEFT;
     doc.font('Helvetica').fontSize(6).fillColor('#111');
     cells.forEach((cell, index) => {
       const column = columns[index] ?? 20;
-      doc.text(cell, x + 2, y + 25 + row * rowH, { width: column - 3, height: rowH, ellipsis: true, lineBreak: false });
+      doc.text(cell, x + 2, cursor + 2, { width: column - 4 });
       x += column;
     });
+    cursor += rowHeight;
+    doc.moveTo(LEFT, cursor).lineTo(RIGHT, cursor).strokeColor('#d1d5db').lineWidth(0.3).stroke();
+  }
+  return cursor + 6;
+}
+
+function drawItemHeader(doc: Pdf, columns: number[], headers: string[], y: number): number {
+  frame(doc, LEFT, y, WIDTH, 28);
+  doc.font('Helvetica-Bold').fontSize(7).fillColor('#111').text('Itens da nota', LEFT + 3, y + 2, { lineBreak: false });
+  let x = LEFT;
+  doc.font('Helvetica-Bold').fontSize(5.5);
+  headers.forEach((header, index) => {
+    const column = columns[index] ?? 20;
+    doc.text(header, x + 2, y + 14, { width: column - 3 });
+    x += column;
   });
-  return y + height;
+  return y + 30;
 }
 
 function services(doc: Pdf, y: number): number {
@@ -451,26 +462,37 @@ function services(doc: Pdf, y: number): number {
 }
 
 function notes(doc: Pdf, model: DanfeModel, y: number): number {
-  const height = 52;
+  const text = additional(model);
+  doc.font('Helvetica').fontSize(6.5);
+  const textHeight = doc.heightOfString(text || ' ', { width: WIDTH * 0.68 - 8 });
+  const height = Math.max(52, textHeight + 20);
+  if (y + height > 820) {
+    doc.addPage();
+    y = 24;
+  }
   frame(doc, LEFT, y, WIDTH * 0.68, height);
   frame(doc, LEFT + WIDTH * 0.68, y, WIDTH * 0.32, height);
   doc.font('Helvetica-Bold').fontSize(7).fillColor('#111').text('Dados adicionais', LEFT + 3, y + 2, { lineBreak: false });
-  doc.font('Helvetica').fontSize(6.5).text(additional(model), LEFT + 3, y + 14, { width: WIDTH * 0.68 - 8, height: 34 });
+  doc.font('Helvetica').fontSize(6.5).text(text, LEFT + 3, y + 14, { width: WIDTH * 0.68 - 8 });
   doc.font('Helvetica-Bold').fontSize(7).text('Reservado ao fisco', LEFT + WIDTH * 0.68 + 3, y + 2, { lineBreak: false });
   return y + height;
 }
 
 function footer(doc: Pdf, model: DanfeModel, y: number): void {
-  if (y > 800) doc.addPage();
+  let stampY = y + 10;
+  if (stampY > 800) {
+    doc.addPage();
+    stampY = 24;
+  }
   const stamp = `${formatDate(new Date())} ${formatTime(new Date())}`;
-  doc.font('Helvetica').fontSize(6).fillColor('#444').text('Emitido pelo Kommex', LEFT, 804, { lineBreak: false });
-  doc.text(stamp, LEFT, 804, { width: WIDTH, align: 'right', lineBreak: false });
+  doc.font('Helvetica').fontSize(6).fillColor('#444').text('Emitido pelo Kommex', LEFT, stampY, { lineBreak: false });
+  doc.text(stamp, LEFT, stampY, { width: WIDTH, align: 'right', lineBreak: false });
   if (model.draft || !model.testDocument) return;
-  doc.rect(LEFT, 818, WIDTH, 14).fill('#166534');
+  doc.rect(LEFT, stampY + 12, WIDTH, 14).fill('#166534');
   doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(7).text(
     'Ambiente de HOMOLOGAÇÃO — documento sem valor fiscal',
     LEFT,
-    821,
+    stampY + 15,
     { width: WIDTH, align: 'center', lineBreak: false },
   );
 }

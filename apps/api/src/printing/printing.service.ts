@@ -21,12 +21,14 @@ import {
   salePayments,
   salesOrderItems,
   salesOrders,
+  users,
 } from '../database/schema';
 import { AuthenticatedUser } from '../identity/identity.module';
 import { can } from '../identity/permissions';
 import { resolveUnitPrice } from '../pricing/price-resolve';
 import { decideSaleUnitPrice, quoteSaleUnitPrice } from '../pricing/sale-price';
-import { assertSystemPrinterName, listHostPrinters, printOnHostPrinter } from './host-printers';
+import { assertNetworkHost, assertSystemPrinterName, listHostPrinters, printOnHostPrinter, printOnNetworkPrinter } from './host-printers';
+import { renderPaymentSlip } from './payment-slip';
 import { renderPrintText } from './render-print-text';
 
 @Injectable()
@@ -55,6 +57,8 @@ export class PrintingService {
             copies: input.copies ?? 1,
             isDefault: false,
             systemName: cleanSystemName(input.systemName),
+            networkHost: cleanNetworkHost(input.networkHost),
+            networkPort: input.networkPort ?? 9100,
           })
           .returning()
       )[0]!;
@@ -82,6 +86,9 @@ export class PrintingService {
           isDefault: active ? current.isDefault : false,
           systemName:
             input.systemName === undefined ? current.systemName : cleanSystemName(input.systemName),
+          networkHost:
+            input.networkHost === undefined ? current.networkHost : cleanNetworkHost(input.networkHost),
+          networkPort: input.networkPort ?? current.networkPort,
           updatedAt: new Date(),
         })
         .where(and(eq(printers.organizationId, principal.organizationId), eq(printers.id, printerId)));
@@ -115,6 +122,34 @@ export class PrintingService {
 
   async spoolSale(principal: AuthenticatedUser, orderId: string, kind: 'RECEIPT' | 'INVOICE') {
     const document = await this.sale(principal, orderId, kind);
+    const printer = (
+      await this.database.db
+        .select()
+        .from(printers)
+        .where(
+          and(
+            eq(printers.organizationId, principal.organizationId),
+            eq(printers.role, kind === 'INVOICE' ? 'INVOICE' : 'RECEIPT'),
+            eq(printers.active, true),
+          ),
+        )
+        .orderBy(desc(printers.isDefault), printers.name)
+        .limit(1)
+    )[0];
+    const text = renderPrintText(document);
+    if (printer?.networkHost) {
+      try {
+        await printOnNetworkPrinter(printer.networkHost, printer.networkPort, text);
+      } catch {
+        throw new DomainError(
+          'A impressora de rede não respondeu. Confira o IP e a porta 9100.',
+          HttpStatus.CONFLICT,
+          'https://kommex.local/problems/printer-unavailable',
+          'PRINTER_UNAVAILABLE',
+        );
+      }
+      return { printed: true, systemName: `${printer.networkHost}:${printer.networkPort}`, copies: document.copies };
+    }
     if (!document.systemName) {
       throw new DomainError(
         'Nenhuma impressora vinculada para esta nota.',
@@ -124,7 +159,7 @@ export class PrintingService {
       );
     }
     try {
-      await printOnHostPrinter(document.systemName, renderPrintText(document));
+      await printOnHostPrinter(document.systemName, text);
     } catch (error) {
       throw printerUnavailable(error);
     }
@@ -213,12 +248,16 @@ export class PrintingService {
     });
   }
 
-  async sale(principal: AuthenticatedUser, orderId: string, kind: 'RECEIPT' | 'INVOICE'): Promise<PrintDocument> {
+  async sale(
+    principal: AuthenticatedUser,
+    orderId: string,
+    kind: 'RECEIPT' | 'INVOICE',
+  ): Promise<PrintDocument & { plainText: string }> {
     const order = await this.database.db.query.salesOrders.findFirst({
       where: and(eq(salesOrders.organizationId, principal.organizationId), eq(salesOrders.id, orderId)),
     });
     if (!order) throw new DomainError('Sales order not found', HttpStatus.NOT_FOUND);
-    const [items, customer, payments, documents] = await Promise.all([
+    const [items, customer, payments, documents, operator] = await Promise.all([
       this.database.db
         .select({
           name: products.name,
@@ -270,6 +309,12 @@ export class PrintingService {
           ),
         )
         .orderBy(desc(fiscalDocuments.createdAt)),
+      order.createdBy
+        ? this.database.db.query.users.findFirst({
+            columns: { name: true },
+            where: eq(users.id, order.createdBy),
+          })
+        : Promise.resolve(undefined),
     ]);
     const fiscal = documents.find((document) => document.status === 'AUTHORIZED') ?? documents[0] ?? null;
     const profile = await this.profile(this.database.db, principal.organizationId, kind);
@@ -281,16 +326,23 @@ export class PrintingService {
       discountAmount: Number(item.discountAmount),
       lineTotal: Number(item.lineTotal),
     }));
-    return {
+    const document: PrintDocument = {
       ...profile,
       kind,
-      title: kind === 'INVOICE' ? 'Nota de saída' : 'Cupom de venda',
+      title:
+        kind === 'INVOICE'
+          ? 'Nota de saída'
+          : fiscal?.status === 'AUTHORIZED' && fiscal.kind === 'NFCE'
+            ? 'DANFE NFC-e'
+            : 'Cupom sem valor fiscal',
       customerName: customer?.name ?? null,
       customerDocument: customer?.document ?? null,
       number: order.number,
       issuedAt: (order.confirmedAt ?? order.createdAt).toISOString(),
       items: lines,
       discountTotal: lines.reduce((sum, line) => sum + line.discountAmount, 0),
+      surchargeTotal: Number(order.freightAmount),
+      operatorName: operator?.name ?? null,
       total: Number(order.total),
       payments: payments.map((payment) => ({ method: payment.method, amount: Number(payment.amount) })),
       changeAmount: Number(order.changeAmount),
@@ -300,7 +352,18 @@ export class PrintingService {
       note:
         kind === 'INVOICE'
           ? 'Impressão interna da venda. Não é o XML nem o DANFE da SEFAZ.'
-          : 'Cupom da venda registrada. Não substitui a NFC-e.',
+          : 'Obrigado, volte sempre!',
+    };
+    return { ...document, plainText: renderPrintText(document) };
+  }
+
+  async paymentSlip(principal: AuthenticatedUser, orderId: string) {
+    const document = await this.sale(principal, orderId, 'RECEIPT');
+    const pdf = await renderPaymentSlip(document);
+    const number = document.number ?? orderId.slice(0, 8);
+    return {
+      fileName: `nota-pagamento-${number}.pdf`,
+      contentBase64: pdf.toString('base64'),
     };
   }
 
@@ -335,7 +398,9 @@ export class PrintingService {
       paper: (chosen?.paper ?? (role === 'INVOICE' ? 'A4' : 'THERMAL_80')) as PrinterPaper,
       copies: chosen?.copies ?? 1,
       printerName: chosen?.name ?? null,
-      systemName: chosen?.systemName ?? null,
+      systemName: chosen?.networkHost
+        ? `${chosen.networkHost}:${chosen.networkPort}`
+        : (chosen?.systemName ?? null),
       issuerName: organization.name,
       issuerDocument: organization.document,
       issuerAddress: address || null,
@@ -383,6 +448,8 @@ function serializePrinter(row: typeof printers.$inferSelect) {
     active: row.active,
     isDefault: row.isDefault,
     systemName: row.systemName,
+    networkHost: row.networkHost,
+    networkPort: row.networkPort,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -399,6 +466,15 @@ function printerUnavailable(error: unknown): DomainError {
     'https://kommex.local/problems/printer-unavailable',
     'PRINTER_UNAVAILABLE',
   );
+}
+
+function cleanNetworkHost(value: string | null | undefined): string | null {
+  if (value == null || value.trim() === '') return null;
+  try {
+    return assertNetworkHost(value);
+  } catch {
+    throw new DomainError('Endereço de rede da impressora inválido', HttpStatus.BAD_REQUEST);
+  }
 }
 
 function cleanSystemName(value: string | null | undefined): string | null {

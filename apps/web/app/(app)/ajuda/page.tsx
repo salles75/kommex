@@ -27,20 +27,20 @@ const TOPICS: Topic[] = [
     summary: 'A tela de atender quem está na frente: achar o produto, montar a venda e receber.',
     points: [
       'PDV significa ponto de venda, o balcão. Ele não é a lista de pedidos. A lista fica em Vendas, depois que a venda é confirmada.',
-      'A busca aceita nome, marca, código ou código de barras, com as palavras em qualquer ordem. As setas mudam o produto destacado e Enter coloca no carrinho. O leitor de código entra no mesmo campo.',
+      'A busca lê o catálogo salvo neste caixa. Um código com um único produto entra no carrinho sozinho. *3 antes do código lança 3 unidades. F8 abre o pagamento: 1 dinheiro, 2 cartão, 3 pix, e as setas trocam a forma. O troco aparece quando o dinheiro passa do total. F10 só fecha quando a soma cobre a venda. Esc fecha o pagamento ou limpa o carrinho que ainda não foi reservado. A aba de cupons troca na hora, sem recarregar a página.',
       'No carrinho, embalagem troca a unidade de venda, como fardo ou caixa. Quantidade é o quanto sai do estoque. Desconto é percentual da linha. Preço é o valor daquela linha. O total da direita é uma prévia.',
       'Quem confirma preço, estoque e crédito é a loja, no momento de fechar. Se o desconto passar do teto da sua função, a linha para nesse teto, salvo quando a função pode ultrapassar.',
       'Depósito é de onde o produto sai. Com o caixa aberto, ele fica travado no depósito daquele terminal. Venda de balcão em dinheiro sem turno aberto não confirma.',
       'Cliente pode ficar como Consumidor na venda à vista. Na venda a prazo, escolha a pessoa cadastrada. Sem cliente, a venda a prazo não segue, porque o restante vira conta a receber.',
       'Orçamento imprime a proposta sem confirmar a venda e sem mexer no estoque. Cupom reimprime a última venda confirmada nesta tela. Atualizar recarrega produto, preço e saldo.',
-      'Depois de confirmar, quem tem permissão de emitir nota vê Emitir NFC-e e Emitir NF-e na mesma tela. NFC-e é o cupom de quem acabou de comprar. A emissão em homologação ainda não é a nota oficial da SEFAZ.',
+      'A NFC-e sai no caixa, depois do pagamento, só para consumidor final em venda presencial ou entrega local. Despacho por correio ou transportadora, e cliente com inscrição de revenda, usam NF-e no pedido. A emissão em homologação ainda não é a nota oficial da SEFAZ.',
     ],
     steps: [
       'Abra o turno em Caixa, no terminal do depósito certo.',
       'Busque o produto e monte o carrinho.',
       'Escolha o cliente se a venda for a prazo ou se a nota precisar do nome.',
       'Toque em Fechar venda, informe dinheiro, PIX e cartão, e confirme.',
-      'Se a nota for na hora, toque em Emitir NFC-e. Para cliente empresa, use Emitir NF-e.',
+      'No caixa, depois do pagamento, emita a NFC-e. O CPF na nota é opcional. Cliente empresa com inscrição de revenda, ou venda que será despachada, fica no pedido e emite NF-e.',
     ],
     words: [
       { term: 'À vista', meaning: 'Dinheiro, PIX e cartão precisam cobrir o total. O troco sai só do dinheiro.' },
@@ -86,7 +86,7 @@ const TOPICS: Topic[] = [
       'Cada pedido é um documento. Rascunho ainda pode ser ajustado: não reservou estoque e não cobrou o cliente.',
       'Confirmada já vale. A quantidade reservada deixa de aparecer como livre. Em separação, o depósito está juntando os itens. Enviada já saiu. Cancelada não segue.',
       'O preço gravado na confirmação permanece. Mudar a tabela de preço depois não reescreve uma venda já confirmada.',
-      'Abra o pedido para ver os itens, o cliente e a situação. A emissão da nota fica em Fiscal, escolhendo esse pedido. A devolução fica em Devoluções, e só mexe no estoque quando você confirma.',
+      'Pedido do backoffice segue Orçamento, Pedido, Confirmação, NF-e e Despacho. O cliente precisa de documento e endereço; contribuinte precisa de inscrição estadual; despacho precisa da transportadora. A NFC-e fica no caixa, para consumidor final sem despacho.',
     ],
     words: [
       { term: 'Canal', meaning: 'De onde veio a venda. Balcão é o PDV.' },
@@ -315,11 +315,11 @@ const TOPICS: Topic[] = [
     points: [
       'O campo Pedido abre ao clique. Os cinco mais recentes aparecem primeiro e a lista rola para os anteriores. Digitar o número leva direto ao pedido. Só entram pedidos confirmados, em separação ou enviados.',
       'A emissão pede CNPJ, cidade e UF em Empresa, e NCM e CFOP no produto. ICMS, PIS e COFINS usam as alíquotas do produto. Essa memória não é o XML da SEFAZ. O documento oficial depende do provedor fiscal e do contador.',
-      'NFC-e é o cupom de quem compra no balcão. NF-e é a nota quando a venda é para outra empresa e precisa dos dados do cliente.',
+      'NFC-e é o cupom do consumidor final no balcão ou na entrega local. O CPF é opcional e o cancelamento vale 30 minutos. Não aceita carta de correção nem despacho por transportadora. NF-e é o pedido, a venda online e a operação com transportadora: destinatário completo, impostos e, no interestadual para consumidor, DIFAL. O cancelamento vale 24 horas e a carta de correção é permitida.',
       'Depois de emitir, cada documento mostra o pedido, o cliente, a situação, o protocolo e a memória de ICMS, PIS e COFINS.',
       'Essa memória usa só as alíquotas cadastradas. É uma estimativa interna. Não é o XML da SEFAZ e não substitui o contador.',
       'Enquanto o ambiente estiver em homologação, uma autorização não é a nota oficial da SEFAZ. Documento na fila ainda espera o provedor. Documento rejeitado não marca o pedido como faturado.',
-      'Cancelar vale para documento autorizado, se a sua função permitir. Imprimir abre o cupom da NFC-e ou a via da NF-e.',
+      'Cancelar a NFC-e vale por 30 minutos. Cancelar a NF-e vale por 24 horas. A carta de correção só entra em NF-e autorizada. Imprimir abre o cupom da NFC-e ou a via da NF-e.',
     ],
     steps: [
       'Confirme a venda antes, no PDV ou em Vendas.',
@@ -360,8 +360,10 @@ const TOPICS: Topic[] = [
     group: 'Gestão',
     title: 'Impressoras',
     where: 'Mais · Sistema · Impressoras',
-    summary: 'Liga a impressora já instalada neste computador ao tipo de impressão.',
-    points: ['USB ou rede. A nota sai na impressora vinculada.'],
+    summary: 'Diz para onde o cupom vai depois do pagamento.',
+    points: [
+      'Com o IP da térmica na rede, porta 9100, o cupom sai na hora. Com o QZ Tray aberto neste computador, a NFC-e vai em ESC/POS para a impressora ImpressoraTermica, bobina de 80 mm, e o papel é cortado. Sem destino, a nota abre na tela.',
+    ],
   },
   {
     id: 'funcoes',

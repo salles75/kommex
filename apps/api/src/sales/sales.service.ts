@@ -58,6 +58,28 @@ export class SalesService {
       .where(eq(salesOrders.organizationId, organizationId))
       .orderBy(desc(salesOrders.createdAt));
     if (!orders.length) return [];
+    const customerIds = [
+      ...new Set(orders.map((order) => order.customerId).filter((id): id is string => Boolean(id))),
+    ];
+    const customerRows = customerIds.length
+      ? await this.database.db
+          .select({
+            id: customers.id,
+            state: customers.state,
+            taxPayerType: customers.taxPayerType,
+          })
+          .from(customers)
+          .where(
+            and(eq(customers.organizationId, organizationId), inArray(customers.id, customerIds)),
+          )
+      : [];
+    const customersById = new Map(customerRows.map((customer) => [customer.id, customer]));
+    const warehouseIds = [...new Set(orders.map((order) => order.warehouseId))];
+    const warehouseRows = await this.database.db
+      .select({ id: warehouses.id, state: warehouses.state })
+      .from(warehouses)
+      .where(and(eq(warehouses.organizationId, organizationId), inArray(warehouses.id, warehouseIds)));
+    const warehousesById = new Map(warehouseRows.map((warehouse) => [warehouse.id, warehouse]));
     const items = await this.database.db
       .select({
         ...getTableColumns(salesOrderItems),
@@ -89,6 +111,11 @@ export class SalesService {
       updatedAt: order.updatedAt.toISOString(),
       freightAmount: Number(order.freightAmount),
       changeAmount: Number(order.changeAmount),
+      customerState: order.customerId ? (customersById.get(order.customerId)?.state ?? null) : null,
+      customerTaxPayerType: order.customerId
+        ? (customersById.get(order.customerId)?.taxPayerType ?? null)
+        : null,
+      issuerState: warehousesById.get(order.warehouseId)?.state ?? null,
       items: items
         .filter((item) => item.salesOrderId === order.id)
         .map(({ organizationId: _itemOrganizationId, ...item }) => ({
@@ -143,7 +170,7 @@ export class SalesService {
         ),
       order.customerId
         ? this.database.db.query.customers.findFirst({
-            columns: { name: true },
+            columns: { name: true, taxPayerType: true, state: true },
             where: and(
               eq(customers.organizationId, organizationId),
               eq(customers.id, order.customerId),
@@ -151,7 +178,7 @@ export class SalesService {
           })
         : Promise.resolve(undefined),
       this.database.db.query.warehouses.findFirst({
-        columns: { name: true },
+        columns: { name: true, state: true },
         where: and(
           eq(warehouses.organizationId, organizationId),
           eq(warehouses.id, order.warehouseId),
@@ -172,6 +199,9 @@ export class SalesService {
     return {
       ...serializedOrder,
       customerName: customer?.name ?? null,
+      customerTaxPayerType: customer?.taxPayerType ?? null,
+      customerState: customer?.state ?? null,
+      issuerState: warehouse?.state ?? null,
       warehouseName: warehouse?.name ?? null,
       priceListName: priceList?.name ?? null,
       total: Number(order.total),

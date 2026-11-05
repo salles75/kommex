@@ -11,9 +11,10 @@ export async function buildReportsWorkbook(
   database: DatabaseService,
   organizationId: string,
   date: string,
+  span: 1 | 7 = 1,
 ): Promise<{ fileName: string; contentBase64: string }> {
   const [sales, commissions, replenishment, charts] = await Promise.all([
-    loadSalesDay(database, organizationId, date),
+    loadSalesDay(database, organizationId, date, span),
     loadCommissions(database, organizationId, date),
     loadReplenishment(database, organizationId),
     loadSalesCharts(database, organizationId, date),
@@ -23,13 +24,28 @@ export async function buildReportsWorkbook(
   const day = workbook.addWorksheet('Vendas do dia');
   day.columns = [
     { header: 'Dia', width: 16 },
+    { header: 'Até', width: 16 },
     { header: 'Confirmadas', width: 16 },
     { header: 'Canceladas', width: 16 },
     { header: 'Total', width: 16 },
+    { header: 'Ticket médio', width: 16 },
+    { header: 'Período anterior', width: 18 },
+    { header: 'Variação %', width: 14 },
   ];
-  day.addRow([sales.date, sales.confirmedCount, sales.canceledCount, sales.total]);
+  day.addRow([
+    sales.from,
+    sales.to,
+    sales.confirmedCount,
+    sales.canceledCount,
+    sales.total,
+    sales.averageTicket,
+    sales.previousTotal,
+    sales.changePercent,
+  ]);
   day.getRow(1).font = { bold: true };
-  moneyColumn(day, 4);
+  moneyColumn(day, 5);
+  moneyColumn(day, 6);
+  moneyColumn(day, 7);
 
   const sellers = workbook.addWorksheet('Comissões');
   sellers.columns = [

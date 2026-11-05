@@ -1,6 +1,6 @@
 import { buildAccessKey, emissionStamp, numericCode, ufCode } from './access-key';
 import { openCertificate, signInfNFe } from './sign';
-import { cancelEventXml } from './transmit';
+import { cancelEventXml, correctionEventXml } from './transmit';
 import { assembleNFe, renderInfNFe, type FiscalNoteInput } from './xml';
 
 export function crtFromRegime(crt: string | null, taxRegime: string | null): string | null {
@@ -113,6 +113,34 @@ export function signedCancel(input: {
   });
   const inf = raw.match(/<infEvento[\s\S]*<\/infEvento>/)?.[0];
   if (!inf) throw new Error('Evento de cancelamento incompleto');
+  const signature = signInfNFe(inf, opened.keyPem, opened.certificateBase64);
+  return raw.replace('</infEvento>', `</infEvento>${signature}`);
+}
+
+export function signedCorrection(input: {
+  accessKey: string;
+  cnpj: string;
+  state: string;
+  environment: 'PRODUCTION' | 'HOMOLOGATION';
+  sequence: string;
+  text: string;
+  pfxBase64: string;
+  password: string;
+}): string {
+  const stateCode = ufCode(input.state);
+  if (!stateCode) throw new Error(`UF sem código: ${input.state}`);
+  const opened = openCertificate(input.pfxBase64, input.password);
+  const raw = correctionEventXml({
+    accessKey: input.accessKey,
+    cnpj: input.cnpj.replace(/\D/g, ''),
+    stateCode,
+    environment: input.environment,
+    sequence: input.sequence,
+    text: input.text,
+    emittedAt: emissionStamp(input.state).emittedAt,
+  });
+  const inf = raw.match(/<infEvento[\s\S]*<\/infEvento>/)?.[0];
+  if (!inf) throw new Error('Evento de carta de correção incompleto');
   const signature = signInfNFe(inf, opened.keyPem, opened.certificateBase64);
   return raw.replace('</infEvento>', `</infEvento>${signature}`);
 }

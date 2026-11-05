@@ -1,7 +1,11 @@
 import {
   applySandboxStandIn,
+  assertCorrectionAllowed,
   assertFiscalData,
+  assertFiscalKind,
   assertFiscalTransition,
+  assertNfceAmount,
+  nfeOperationGaps,
   orderFiscalStatus,
 } from './document-rules';
 
@@ -61,5 +65,77 @@ describe('fiscal document rules', () => {
   it('marks the order partial until every item is authorized', () => {
     const status = orderFiscalStatus(new Map([['a', 1]]), new Map([['a', 2]]));
     expect(status).toBe('PARTIAL');
+  });
+
+  it('keeps the counter sale on NFC-e and the backoffice sale on NF-e', () => {
+    expect(() =>
+      assertFiscalKind({
+        kind: 'NFCE',
+        channel: 'COUNTER',
+        carrierName: null,
+        customer: { taxPayerType: 'NON_CONTRIBUTOR' },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertFiscalKind({
+        kind: 'NFCE',
+        channel: 'ORDER',
+        carrierName: null,
+        customer: null,
+      }),
+    ).toThrow(/NF-e/);
+    expect(() =>
+      assertFiscalKind({
+        kind: 'NFCE',
+        channel: 'COUNTER',
+        carrierName: 'Correios',
+        customer: null,
+      }),
+    ).toThrow(/NFC-e não pode ser despachada/);
+    expect(
+      nfeOperationGaps({
+        channel: 'ORDER',
+        carrierName: null,
+        interstate: true,
+        customer: { taxPayerType: 'NON_CONTRIBUTOR', stateRegistration: null },
+        lines: [{ icmsRate: '12', icmsDestinationRate: null }],
+      }),
+    ).toEqual(['transportadora', 'alíquotas de DIFAL (ICMS de origem e ICMS interno de destino)']);
+  });
+
+  it('refuses a correction letter on NFC-e', () => {
+    expect(() => assertCorrectionAllowed('NFCE', 'AUTHORIZED')).toThrow(/carta de correção/i);
+    expect(() => assertCorrectionAllowed('NFE', 'AUTHORIZED')).not.toThrow();
+  });
+
+  it('sends an interstate counter customer to NF-e and blocks an NFC-e over the state limit', () => {
+    expect(() =>
+      assertFiscalKind({
+        kind: 'NFCE',
+        channel: 'COUNTER',
+        carrierName: null,
+        customer: { taxPayerType: 'NON_CONTRIBUTOR' },
+        customerState: 'RJ',
+        issuerState: 'SP',
+      }),
+    ).toThrow(/outro estado/);
+    expect(() =>
+      assertNfceAmount({
+        kind: 'NFCE',
+        total: '10000.01',
+        maxAmount: '10000',
+        contingencyMaxAmount: '200000',
+        contingency: false,
+      }),
+    ).toThrow(/limite da NFC-e/);
+    expect(() =>
+      assertNfceAmount({
+        kind: 'NFCE',
+        total: '150000',
+        maxAmount: '10000',
+        contingencyMaxAmount: '200000',
+        contingency: true,
+      }),
+    ).not.toThrow();
   });
 });

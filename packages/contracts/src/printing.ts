@@ -20,6 +20,8 @@ export const createPrinterRequestSchema = z
     copies: z.number().int().min(1).max(5).optional(),
     isDefault: z.boolean().optional(),
     systemName: z.string().trim().min(1).max(120).nullable().optional(),
+    networkHost: z.string().trim().min(1).max(80).nullable().optional(),
+    networkPort: z.number().int().min(1).max(65535).optional(),
   })
   .strict()
   .superRefine((input, context) => {
@@ -41,6 +43,8 @@ export const updatePrinterRequestSchema = z
     active: z.boolean().optional(),
     isDefault: z.boolean().optional(),
     systemName: z.string().trim().min(1).max(120).nullable().optional(),
+    networkHost: z.string().trim().min(1).max(80).nullable().optional(),
+    networkPort: z.number().int().min(1).max(65535).optional(),
   })
   .strict();
 export type UpdatePrinterRequest = z.infer<typeof updatePrinterRequestSchema>;
@@ -91,6 +95,8 @@ export const printDocumentSchema = z.object({
   issuedAt: z.string(),
   items: z.array(printLineSchema),
   discountTotal: z.number(),
+  surchargeTotal: z.number().optional(),
+  operatorName: z.string().nullable().optional(),
   total: z.number(),
   payments: z.array(z.object({ method: z.string(), amount: z.number() })),
   changeAmount: z.number(),

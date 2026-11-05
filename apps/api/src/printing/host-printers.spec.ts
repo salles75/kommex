@@ -1,4 +1,4 @@
-import { parsePrinters } from './host-printers';
+import { assertNetworkHost, parsePrinters } from './host-printers';
 
 describe('parsePrinters', () => {
   it('marks a USB port and keeps a single printer object', () => {
@@ -28,5 +28,10 @@ describe('parsePrinters', () => {
 
   it('returns an empty list when Windows has no printers', () => {
     expect(parsePrinters('   ')).toEqual([]);
+  });
+
+  it('accepts an IPv4 printer and rejects a blank host', () => {
+    expect(assertNetworkHost('192.168.0.50')).toBe('192.168.0.50');
+    expect(() => assertNetworkHost(' ')).toThrow(/Invalid printer host/);
   });
 });

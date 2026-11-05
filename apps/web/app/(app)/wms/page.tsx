@@ -4,6 +4,7 @@ import { IconClock, IconEye, IconPackage } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import {
@@ -18,11 +19,11 @@ import { useResource } from '@/lib/use-resource';
 export default function WmsPage(): React.ReactNode {
   const loader = useCallback(() => loadPickingTasks(), []);
   const overviewLoader = useCallback(() => loadWarehouseOverview(), []);
-  const { data, error, loading } = useResource(loader, wmsResource);
+  const { data, error, loading, reload } = useResource(loader, wmsResource);
   const overview = useResource(overviewLoader, 'wms/overview');
 
   if (loading) return <LoadingState />;
-  if (error) return <ErrorState message={error} />;
+  if (error) return <ErrorState message={error} onRetry={reload} />;
 
   const tasks = data ?? [];
   const pending = tasks.filter((t) => t.status === 'PENDING').length;
@@ -35,7 +36,12 @@ export default function WmsPage(): React.ReactNode {
       header={
         <PageHeader
           title="WMS"
-          description="Saldo por endereço, lote e validade. A separação segue a rota e o que vence primeiro."
+          description="Saldo por endereço, lote e validade. A separação segue a rota das ruas e o que vence primeiro."
+          actions={
+            <Button asChild>
+              <Link href="/wms/recebimento">Receber mercadoria</Link>
+            </Button>
+          }
         />
       }
     >
@@ -62,7 +68,7 @@ export default function WmsPage(): React.ReactNode {
               attention={toCheck > 0}
             />
             <MetricCard
-              label="A expedir"
+              label="Pronto para embalagem"
               value={String(toShip)}
               icon={IconPackage}
               attention={toShip > 0}
@@ -226,7 +232,7 @@ function translateStatus(status: string): string {
     PENDING: 'A separar',
     IN_PROGRESS: 'Em separação',
     COMPLETED: 'A conferir',
-    CHECKED: 'A expedir',
+    CHECKED: 'Pronto para embalagem',
     CANCELED: 'Cancelada',
   };
   return map[status] ?? status;

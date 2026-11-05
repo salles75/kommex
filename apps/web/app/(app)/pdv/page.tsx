@@ -1,24 +1,42 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { CodeCapture } from '@/components/catalog/code-capture';
-import { IssueSaleNote } from '@/components/fiscal/issue-sale-note';
+import { BuscaProdutoPDV, type BuscaProdutoPDVHandle } from '@/components/pdv/busca-produto-pdv';
+import { ModalPagamentoPDV, type ModalPagamentoPDVHandle } from '@/components/pdv/modal-pagamento-pdv';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/fields';
-import { Modal } from '@/components/ui/modal';
 import { PageHeader } from '@/components/ui/page';
 import { useAccess, usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
-import { formatCurrency, formatNumber } from '@/lib/format';
+import { createIdempotencyKey } from '@/lib/idempotency';
+import { useRetailHotkeys } from '@/lib/retail-hotkeys';
+import { spoolReceipt, type DadosNfce } from '@/lib/silent-print';
+import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
-import { findProductByCode } from '@/lib/product-code';
-import { searchProducts } from '@/lib/product-search';
-import { loadPdv, pdvResource } from '@/lib/screen-data';
+import { resumoPagamento, type FormaPagamento, type PagamentoFechamento } from '@/lib/pagamento-pdv';
+import { indexProdutos } from '@/lib/pdv-catalog';
+import {
+  dropQueuedSale,
+  enqueueSale,
+  freshPrice,
+  listHeldSales,
+  listQueuedSales,
+  parkSale,
+  readPdvSnapshot,
+  rememberPrice,
+  savePdvSnapshot,
+  storedPrice,
+  takeHeldSale,
+  type HeldSale,
+} from '@/lib/pdv-counter';
+import { useSincronismo } from '@/lib/use-sincronismo';
+import { loadPdv, loadSales, pdvResource, salesLoadedFromCache } from '@/lib/screen-data';
 import { cn } from '@/lib/styles';
 import type {
   CustomerView,
+  OrderView,
   ProductView,
   PurchaseOrderView,
   StockView,
@@ -26,6 +44,17 @@ import type {
   WarehouseView,
 } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+
+function isTypingField(node: HTMLElement): boolean {
+  return node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || node.isContentEditable;
+}
+
+function rotuloFiscal(status: string | undefined): string {
+  if (status === 'AUTHORIZED') return 'NFC-e autorizada';
+  if (status === 'PENDING' || status === 'PARTIAL') return 'NFC-e pendente';
+  if (status === 'REJECTED') return 'NFC-e recusada';
+  return 'Sem NFC-e';
+}
 
 interface CartLine {
   product: ProductView;
@@ -48,9 +77,20 @@ export default function PdvPage(): React.ReactNode {
   const access = useAccess();
   const discountOverride = usePermission('pricing.discount.override');
   const cashAny = usePermission('cash.session.any');
-  const issueFiscal = usePermission('fiscal.issue');
-  const loader = useCallback(() => loadPdv(), []);
-  const { data, error, loading, reload } = useResource(loader, pdvResource);
+  const loader = useCallback(async () => {
+    try {
+      const fresh = await loadPdv();
+      await savePdvSnapshot(fresh).catch(() => undefined);
+      setOfflineCatalog(false);
+      return fresh;
+    } catch (error) {
+      const saved = await readPdvSnapshot<Awaited<ReturnType<typeof loadPdv>>>().catch(() => null);
+      if (!saved) throw error;
+      setOfflineCatalog(true);
+      return saved;
+    }
+  }, []);
+  const { data, error, reload } = useResource(loader, pdvResource);
   const openSession = useMemo(() => {
     const sessions = data?.sessions ?? [];
     const own = sessions.find(
@@ -62,31 +102,48 @@ export default function PdvPage(): React.ReactNode {
   }, [access.user?.id, cashAny.allowed, data?.sessions]);
   const sessionWarehouseId =
     data?.registers.find((register) => register.id === openSession?.registerId)?.warehouseId ?? '';
-  const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [buscaPreview, setBuscaPreview] = useState<ProductView | null>(null);
+  const [aba, setAba] = useState<'venda' | 'historico'>('venda');
+  const [pagamento, setPagamento] = useState(false);
+  const [pagamentoSeed, setPagamentoSeed] = useState<{
+    forma: FormaPagamento;
+    dinheiro: string;
+    cartao: string;
+    pix: string;
+    rotuloCartao: string;
+  }>({ forma: 'DINHEIRO', dinheiro: '', cartao: '', pix: '', rotuloCartao: '' });
+  const [launchQty, setLaunchQty] = useState('1');
+  const [manualPrice, setManualPrice] = useState('');
+  const [alvo, setAlvo] = useState<'codigo' | 'qtd' | 'preco'>('codigo');
+  const pagamentoRef = useRef<ModalPagamentoPDVHandle>(null);
+  const [cupons, setCupons] = useState<OrderView[]>([]);
+  const [cuponsLocais, setCuponsLocais] = useState(false);
+  const [pedidoReservado, setPedidoReservado] = useState<{ id: string; number?: string; total: number } | null>(null);
+  const reservaKey = useRef<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerId, setCustomerId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [paymentMode, setPaymentMode] = useState<'CASH' | 'CREDIT'>('CASH');
-  const [cash, setCash] = useState('');
-  const [pix, setPix] = useState('');
-  const [card, setCard] = useState('');
   const [orderDiscount, setOrderDiscount] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [lastSaleId, setLastSaleId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [offlineCatalog, setOfflineCatalog] = useState(false);
+  const [held, setHeld] = useState<HeldSale[]>([]);
+  const [queuedCount, setQueuedCount] = useState(0);
   const [resolvedPrices, setResolvedPrices] = useState<Record<string, ResolvedPriceView>>({});
+  const buscaRef = useRef<BuscaProdutoPDVHandle>(null);
+  const sync = useSincronismo();
+  const catalog = data?.products?.length ? data.products : sync.products;
+  useEffect(() => {
+    if (catalog.length) indexProdutos(catalog);
+  }, [catalog]);
 
   const warehouse = sessionWarehouseId || warehouseId || data?.warehouses[0]?.id || '';
-  const matches = useMemo(() => {
-    if (!query.trim() || !data) return [];
-    return searchProducts(data.products, query, 8);
-  }, [data, query]);
   const supplierByProduct = useMemo(() => lastSuppliers(data?.purchases ?? []), [data?.purchases]);
   const preview =
-    (query.trim() ? (matches.find((product) => product.id === selectedId) ?? matches[0]) : null) ??
+    buscaPreview ??
     cart.find((line) => line.product.id === selectedId)?.product ??
     cart.at(-1)?.product ??
     null;
@@ -111,12 +168,19 @@ export default function PdvPage(): React.ReactNode {
           if (typedPrice != null) params.set('unitPrice', String(typedPrice));
           if (itemDiscount > 0) params.set('itemDiscountPercent', String(itemDiscount));
           if (totalDiscount > 0) params.set('orderDiscountPercent', String(totalDiscount));
+          const key = params.toString();
+          const cached = freshPrice<ResolvedPriceView>(key);
+          if (cached) {
+            prices[line.product.id] = cached;
+            return;
+          }
           try {
-            prices[line.product.id] = await apiFetch<ResolvedPriceView>(
-              `pricing/resolve?${params.toString()}`,
-            );
+            const resolved = await apiFetch<ResolvedPriceView>(`pricing/resolve?${key}`);
+            prices[line.product.id] = resolved;
+            rememberPrice(key, resolved);
           } catch {
-            // Submission remains authoritative and will return the actionable domain error.
+            const stored = await storedPrice<ResolvedPriceView>(key);
+            if (stored) prices[line.product.id] = stored;
           }
         }),
       );
@@ -146,31 +210,40 @@ export default function PdvPage(): React.ReactNode {
     0,
   );
   const total = pricedCart.reduce((sum, line) => sum + line.lineTotal, 0);
+  const warehouseRow = data?.warehouses.find((item) => item.id === warehouse);
+  const branch = data?.branches.find((item) => item.id === warehouseRow?.branchId);
+  const selectedCustomer = data?.customers.find((item) => item.id === customerId);
+  const issuerState = (warehouseRow?.state || branch?.state || '').trim().toUpperCase();
+  const customerState = (selectedCustomer?.state || '').trim().toUpperCase();
+  const interstate = Boolean(customerState && issuerState && customerState !== issuerState);
+  const nfceLimit = Number(branch?.nfceMaxAmount ?? 10000);
+  const overNfceLimit = Number.isFinite(nfceLimit) && total > nfceLimit;
 
-  function addProduct(product: ProductView) {
+  function addProduct(product: ProductView, quantity = '1') {
+    const fromSearch = parseLocalizedDecimal(quantity) ?? 1;
+    const typed = parseLocalizedDecimal(launchQty) ?? 1;
+    const adding = quantity !== '1' ? fromSearch : typed > 0 ? typed : 1;
+    if (adding <= 0) return;
+    const price = manualPrice;
     setCart((current) => {
       const found = current.find((line) => line.product.id === product.id);
       if (found) {
+        const next = (parseLocalizedDecimal(found.quantity) ?? 0) + adding;
         return current.map((line) =>
-          line.product.id === product.id
-            ? { ...line, quantity: String((parseLocalizedDecimal(line.quantity) ?? 0) + 1) }
-            : line,
+          line.product.id === product.id ? { ...line, quantity: String(next) } : line,
         );
       }
-      return [...current, { product, quantity: '1', unitPrice: '', discount: '', packageId: '' }];
+      return [
+        ...current,
+        { product, quantity: String(adding), unitPrice: price, discount: '', packageId: '' },
+      ];
     });
     setSelectedId(product.id);
-    setQuery('');
-  }
-
-  function chooseMatch(offset: number) {
-    if (!matches.length) return;
-    const current = Math.max(
-      0,
-      matches.findIndex((product) => product.id === (selectedId ?? matches[0]?.id)),
-    );
-    const next = matches[(current + offset + matches.length) % matches.length];
-    if (next) setSelectedId(next.id);
+    setLaunchQty('1');
+    setManualPrice('');
+    setAlvo('codigo');
+    buscaRef.current?.clear();
+    buscaRef.current?.focus();
   }
 
   async function printQuote() {
@@ -201,381 +274,928 @@ export default function PdvPage(): React.ReactNode {
     }
   }
 
-  function openCheckout() {
-    if (!cart.length) return;
-    if (!openSession) {
-      setFailure('Abra o caixa antes de fechar a venda.');
+  async function emitirNota() {
+    if (saving || (!cart.length && !pedidoReservado)) return;
+    if (!warehouse) return;
+    setSaving(true);
+    setFailure(null);
+    setMessage(null);
+    if (pedidoReservado) {
+      const printed = await spoolReceipt(pedidoReservado.id);
+      if (!printed.printed) {
+        window.open(`/imprimir/venda/${pedidoReservado.id}?kind=RECEIPT`, '_blank', 'noopener');
+      }
+      setMessage(
+        `Nota ${pedidoReservado.number ?? pedidoReservado.id} já está reservada. O cliente leva o cupom ao caixa.`,
+      );
+      setSaving(false);
       return;
     }
-    setFailure(null);
-    if (money(cash) + money(pix) + money(card) === 0) {
-      setCash(
-        new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
-          total,
-        ),
+    if (!reservaKey.current) reservaKey.current = createIdempotencyKey();
+    const idempotencyKey = reservaKey.current;
+    const body = {
+      warehouseId: warehouse,
+      customerId: customerId || undefined,
+      channel: 'COUNTER' as const,
+      paymentMode: 'CASH' as const,
+      idempotencyKey,
+      ...(percent(orderDiscount) > 0 ? { discountPercent: roundPercent(percent(orderDiscount)) } : {}),
+      items: pricedCart.map((line) => saleLine(line, discountOverride.allowed)),
+    };
+    try {
+      const created = await apiFetch<{ id: string; number?: string }>('sales/orders', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      setLastSaleId(created.id);
+      limparBalcao();
+      const printed = await spoolReceipt(created.id);
+      if (!printed.printed) {
+        window.open(`/imprimir/venda/${created.id}?kind=RECEIPT`, '_blank', 'noopener');
+      }
+      setMessage(
+        `Nota ${created.number ?? ''} emitida. O cliente leva o cupom ao caixa. O estoque deste depósito ficou reservado até o recebimento.`,
       );
+    } catch (error) {
+      if (error instanceof ApiError) {
+        reservaKey.current = null;
+        setFailure(error.message);
+      } else {
+        await enqueueSale({
+          id: idempotencyKey,
+          idempotencyKey,
+          body,
+          createdAt: new Date().toISOString(),
+        });
+        reservaKey.current = null;
+        limparBalcao();
+        setQueuedCount((await listQueuedSales().catch(() => [])).length);
+        setMessage('Sem rede. A nota ficou neste caixa e será reservada quando a internet voltar.');
+      }
+    } finally {
+      setSaving(false);
+      buscaRef.current?.focus();
     }
-    setCheckoutOpen(true);
   }
 
-  async function sell() {
-    if (!openSession) {
-      setFailure('Abra o caixa antes de fechar a venda.');
+  function abrirPagamento() {
+    if (!cart.length && !pedidoReservado) return;
+    if (interstate || overNfceLimit) return;
+    setAba('venda');
+    setPagamento(true);
+    window.setTimeout(() => document.getElementById('pdv-cash')?.focus(), 0);
+  }
+
+  function limparBalcao() {
+    setCart([]);
+    setSelectedId(null);
+    setBuscaPreview(null);
+    setOrderDiscount('');
+    setCustomerId('');
+    setPagamento(false);
+    setPedidoReservado(null);
+    setLaunchQty('1');
+    setManualPrice('');
+    setAlvo('codigo');
+    reservaKey.current = null;
+    buscaRef.current?.clear();
+  }
+
+  function valorDaVenda(): number {
+    return pedidoReservado?.total ?? total;
+  }
+
+  function abrirRecebimento(
+    forma: FormaPagamento,
+    valores: { dinheiro?: string; cartao?: string; pix?: string; rotuloCartao?: string } = {},
+  ) {
+    setPagamentoSeed({
+      forma,
+      dinheiro: valores.dinheiro ?? '',
+      cartao: valores.cartao ?? '',
+      pix: valores.pix ?? '',
+      rotuloCartao: valores.rotuloCartao ?? '',
+    });
+    abrirPagamento();
+  }
+
+  function definirQuantidade(value: string) {
+    if (!selectedId) {
+      setLaunchQty(value);
       return;
     }
-    if (!cart.length || !warehouse) return;
-    if (sessionWarehouseId && warehouse !== sessionWarehouseId) {
-      setFailure('O depósito da venda precisa ser o mesmo do caixa aberto.');
+    setCart((current) =>
+      current.map((item) => (item.product.id === selectedId ? { ...item, quantity: value } : item)),
+    );
+  }
+
+  function definirPreco(value: string) {
+    if (!selectedId) {
+      setManualPrice(value);
+      return;
+    }
+    setCart((current) =>
+      current.map((item) => (item.product.id === selectedId ? { ...item, unitPrice: value } : item)),
+    );
+  }
+
+  function ajustarQuantidade(delta: number) {
+    const atual = selectedId
+      ? (cart.find((line) => line.product.id === selectedId)?.quantity ?? '1')
+      : launchQty;
+    const base = parseLocalizedDecimal(atual) ?? 1;
+    const next = Math.max(1, base + delta);
+    definirQuantidade(String(next));
+  }
+
+  function digitar(char: string) {
+    if (alvo === 'codigo') {
+      if (char === '⌫') buscaRef.current?.backspace();
+      else if (char === 'C') buscaRef.current?.clear();
+      else if (char === 'OK') buscaRef.current?.confirm();
+      else buscaRef.current?.insert(char);
+      return;
+    }
+    const atual =
+      alvo === 'qtd'
+        ? selectedId
+          ? (cart.find((line) => line.product.id === selectedId)?.quantity ?? '')
+          : launchQty
+        : selectedId
+          ? (cart.find((line) => line.product.id === selectedId)?.unitPrice ?? '')
+          : manualPrice;
+    if (char === 'OK') {
+      if (alvo === 'qtd' && buscaPreview) addProduct(buscaPreview);
+      return;
+    }
+    const proximo =
+      char === '⌫'
+        ? atual.slice(0, -1)
+        : char === 'C'
+          ? ''
+          : char === ',' && atual.includes(',')
+            ? atual
+            : `${atual}${char}`;
+    if (alvo === 'qtd') definirQuantidade(proximo);
+    else definirPreco(proximo);
+  }
+
+  const quantidadePainel = selectedId
+    ? (cart.find((line) => line.product.id === selectedId)?.quantity ?? launchQty)
+    : launchQty;
+  const precoPainel = selectedId
+    ? (cart.find((line) => line.product.id === selectedId)?.unitPrice ?? manualPrice)
+    : manualPrice;
+
+  async function emitirNfce(orderId: string, number?: string): Promise<void> {
+    const document = await apiFetch<{
+      id: string;
+      status?: string;
+      series?: string | null;
+      number?: number | null;
+      accessKey?: string | null;
+      providerProtocol?: string | null;
+      payload?: { contingency?: boolean } | null;
+    }>('fiscal/documents', {
+      method: 'POST',
+      body: JSON.stringify({
+        salesOrderId: orderId,
+        kind: 'NFCE',
+        idempotencyKey: createIdempotencyKey(),
+      }),
+    });
+    const dados: DadosNfce = {
+      accessKey: document.accessKey,
+      series: document.series,
+      number: document.number,
+      protocol: document.providerProtocol,
+      contingency: document.payload?.contingency === true,
+      authorized: document.status === 'AUTHORIZED',
+    };
+    const printed = await spoolReceipt(orderId, dados);
+    if (!printed.printed) window.open(`/imprimir/fiscal/${document.id}`, '_blank', 'noopener');
+    const contingency = document.payload?.contingency === true && document.status !== 'AUTHORIZED';
+    setCupons((current) =>
+      current.map((cupom) =>
+        cupom.id === orderId
+          ? { ...cupom, fiscalStatus: document.status === 'AUTHORIZED' ? 'AUTHORIZED' : 'PENDING' }
+          : cupom,
+      ),
+    );
+    setMessage(
+      contingency
+        ? `Venda ${number ?? ''} recebida. A SEFAZ não respondeu: a NFC-e saiu em contingência${printed.where ? ` para ${printed.where}` : ''}. Transmita em até 24 horas.`
+        : printed.printed
+          ? `Venda ${number ?? ''} recebida. A NFC-e foi para ${printed.where}.`
+          : `Venda ${number ?? ''} recebida. A NFC-e abriu na tela porque não há impressora de cupom vinculada.`,
+    );
+  }
+
+  async function fecharVenda(pagamentos: PagamentoFechamento[]) {
+    if (saving) return;
+    if (!cart.length && !pedidoReservado) {
+      if (lastSaleId) {
+        const printed = await spoolReceipt(lastSaleId);
+        if (!printed.printed) window.open(`/imprimir/venda/${lastSaleId}?kind=RECEIPT`, '_blank', 'noopener');
+      }
+      return;
+    }
+    if (interstate) {
+      setFailure('NFC-e é só interna. Cliente de outro estado emite NF-e em Vendas.');
+      return;
+    }
+    if (overNfceLimit) {
+      setFailure(`O valor passa do limite da NFC-e (${formatCurrency(nfceLimit)}). Emita NF-e em Vendas.`);
+      return;
+    }
+    if (!openSession) {
+      setAba('venda');
+      setPagamento(true);
+      setFailure('Abra o turno no Caixa antes de receber. A baixa e a NFC-e precisam do caixa aberto.');
+      return;
+    }
+    if (!warehouse) return;
+    const dinheiro = pagamentos.filter((item) => item.forma === 'DINHEIRO').reduce((sum, item) => sum + item.valor, 0);
+    const cartao = pagamentos.filter((item) => item.forma === 'CARTAO').reduce((sum, item) => sum + item.valor, 0);
+    const pix = pagamentos.filter((item) => item.forma === 'PIX').reduce((sum, item) => sum + item.valor, 0);
+    const resumo = resumoPagamento(pedidoReservado?.total ?? total, dinheiro, cartao, pix);
+    if (!resumo.coberto) {
+      setAba('venda');
+      setPagamento(true);
+      setFailure(
+        resumo.excede
+          ? 'Troco só sai do dinheiro. Pix e cartão não podem passar do total.'
+          : `Falta ${formatCurrency(resumo.faltaCents / 100)} para quitar a venda.`,
+      );
       return;
     }
     setSaving(true);
     setFailure(null);
     setMessage(null);
+    setAba('venda');
+    if (!reservaKey.current) reservaKey.current = createIdempotencyKey();
+    const idempotencyKey = reservaKey.current;
+    const body = {
+      warehouseId: warehouse,
+      customerId: customerId || undefined,
+      channel: 'COUNTER' as const,
+      paymentMode: 'CASH' as const,
+      idempotencyKey,
+      ...(percent(orderDiscount) > 0 ? { discountPercent: roundPercent(percent(orderDiscount)) } : {}),
+      items: pricedCart.map((line) => saleLine(line, discountOverride.allowed)),
+    };
+    let reserved = pedidoReservado;
     try {
-      const tenders = [
-        { method: 'CASH' as const, amount: money(cash) },
-        { method: 'PIX' as const, amount: money(pix) },
-        { method: 'CARD' as const, amount: money(card) },
-      ].filter((tender) => tender.amount > 0);
-      const created = await apiFetch<{ id: string; number?: string }>('sales/orders', {
-        method: 'POST',
-        body: JSON.stringify({
-          warehouseId: warehouse,
-          customerId: customerId || undefined,
-          channel: 'COUNTER',
-          paymentMode,
-          idempotencyKey: crypto.randomUUID(),
-          ...(percent(orderDiscount) > 0
-            ? { discountPercent: roundPercent(percent(orderDiscount)) }
-            : {}),
-          items: pricedCart.map((line) => saleLine(line, discountOverride.allowed)),
-        }),
-      });
-      const confirmed = await apiFetch<{ number?: string; changeAmount?: number | string }>(
-        `sales/orders/${created.id}/confirm`,
-        {
+      if (!reserved) {
+        const created = await apiFetch<{ id: string; number?: string; total?: number }>('sales/orders', {
           method: 'POST',
-          body: JSON.stringify({
-            sessionId: openSession.id,
-            tenders,
-          }),
-        },
-      );
-      setCart([]);
-      setSelectedId(null);
-      setCash('');
-      setPix('');
-      setCard('');
-      setOrderDiscount('');
-      setCheckoutOpen(false);
-      setLastSaleId(created.id);
+          body: JSON.stringify(body),
+        });
+        reserved = {
+          id: created.id,
+          number: created.number,
+          total: typeof created.total === 'number' ? created.total : total,
+        };
+        setPedidoReservado(reserved);
+      }
+    } catch (error) {
+      if (error instanceof ApiError) {
+        reservaKey.current = null;
+        setFailure(error.message);
+        setSaving(false);
+        return;
+      }
+      await enqueueSale({
+        id: idempotencyKey,
+        idempotencyKey,
+        body,
+        createdAt: new Date().toISOString(),
+      });
+      reservaKey.current = null;
+      limparBalcao();
+      setQueuedCount((await listQueuedSales().catch(() => [])).length);
       setMessage(
-        `Venda ${confirmed.number ?? created.number ?? ''} confirmada. Troco ${formatCurrency(Number(confirmed.changeAmount ?? 0))}.`,
+        'Sem rede. A pré-venda ficou neste caixa e será reservada quando a internet voltar. Estoque, caixa e NFC-e só acontecem depois disso.',
       );
-    } catch (sellError) {
-      setFailure(sellError instanceof ApiError ? sellError.message : 'Não foi possível vender.');
+      setSaving(false);
+      buscaRef.current?.focus();
+      return;
+    }
+    const tenders = pagamentos.map((item) => ({
+      method: item.forma === 'DINHEIRO' ? ('CASH' as const) : item.forma === 'CARTAO' ? ('CARD' as const) : ('PIX' as const),
+      amount: item.valor,
+      ...(item.autorizacao ? { authorizationCode: item.autorizacao } : {}),
+    }));
+    try {
+      await apiFetch(`sales/orders/${reserved.id}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify({ sessionId: openSession.id, tenders }),
+      });
+    } catch (error) {
+      setFailure(error instanceof ApiError ? error.message : 'Não foi possível receber esta venda.');
+      setSaving(false);
+      return;
+    }
+    const cupom: OrderView = {
+      id: reserved.id,
+      number: reserved.number ?? reserved.id,
+      customerId: customerId || null,
+      customerName: selectedCustomer?.name ?? null,
+      warehouseId: warehouse,
+      warehouseName: warehouseRow?.name ?? null,
+      priceListId: null,
+      priceListName: null,
+      status: 'CONFIRMED',
+      channel: 'COUNTER',
+      fiscalStatus: 'PENDING',
+      reserved: false,
+      total: reserved.total,
+      createdAt: new Date().toISOString(),
+      canceledAt: null,
+      items: pricedCart.map((line) => ({
+        productId: line.product.id,
+        productName: line.product.name,
+        quantity: parseLocalizedDecimal(line.quantity) ?? 0,
+        unitPrice: line.unit,
+        lineTotal: line.lineTotal,
+      })),
+    };
+    setCupons((current) => [cupom, ...current.filter((item) => item.id !== cupom.id)]);
+    setLastSaleId(reserved.id);
+    limparBalcao();
+    try {
+      await emitirNfce(reserved.id, reserved.number);
+    } catch (error) {
+      const reason = error instanceof ApiError ? error.message : 'não foi possível emitir a NFC-e';
+      setMessage(`Venda ${reserved.number ?? ''} está paga, com estoque e financeiro baixados. A NFC-e ficou pendente: ${reason}`);
     } finally {
       setSaving(false);
+      buscaRef.current?.focus();
     }
+  }
+
+  async function refreshCounter() {
+    const [parked, queued] = await Promise.all([
+      listHeldSales().catch(() => []),
+      listQueuedSales().catch(() => []),
+    ]);
+    setHeld(parked);
+    setQueuedCount(queued.length);
+  }
+
+  async function holdSale() {
+    if (pedidoReservado) {
+      setFailure('Esta venda já está reservada. F10 conclui o recebimento.');
+      return;
+    }
+    if (cart.length === 0) {
+      const [latest] = await listHeldSales().catch(() => []);
+      if (!latest) return;
+      await restoreSale(latest.id);
+      return;
+    }
+    const label = pricedCart.map((line) => line.product.name).slice(0, 2).join(', ');
+    await parkSale({
+      id: createIdempotencyKey(),
+      at: new Date().toISOString(),
+      label: label || 'Venda em espera',
+      cart,
+      customerId,
+      warehouseId,
+      orderDiscount,
+    });
+    setCart([]);
+    setSelectedId(null);
+    setBuscaPreview(null);
+    buscaRef.current?.clear();
+    setOrderDiscount('');
+    setCustomerId('');
+    setPagamento(false);
+    await refreshCounter();
+    setMessage('Venda em espera. A tela ficou livre para o próximo cliente. F7 recupera a última.');
+    buscaRef.current?.focus();
+  }
+
+  async function restoreSale(id: string) {
+    if (cart.length > 0) {
+      setFailure('Deixe a venda atual em espera antes de recuperar outra.');
+      return;
+    }
+    const sale = await takeHeldSale(id);
+    if (!sale) return;
+    setCart(sale.cart as CartLine[]);
+    setCustomerId(sale.customerId);
+    if (!sessionWarehouseId) setWarehouseId(sale.warehouseId);
+    setOrderDiscount(sale.orderDiscount);
+    await refreshCounter();
+    setMessage('Venda recuperada.');
+    buscaRef.current?.focus();
+  }
+
+  useEffect(() => {
+    let stopped = false;
+    void loadSales()
+      .then((orders) => {
+        if (stopped) return;
+        setCupons(orders.filter((order) => (order.channel ?? 'ORDER') === 'COUNTER'));
+        setCuponsLocais(salesLoadedFromCache());
+      })
+      .catch(() => undefined);
+    return () => {
+      stopped = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    void refreshCounter();
+    let stopped = false;
+    async function flush() {
+      if (!navigator.onLine) return;
+      const rows = await listQueuedSales().catch(() => []);
+      for (const row of rows) {
+        if (stopped) return;
+        try {
+          const created = await apiFetch<{ id: string; number?: string }>('sales/orders', {
+            method: 'POST',
+            body: JSON.stringify(row.body),
+          });
+          await dropQueuedSale(row.id);
+          setLastSaleId(created.id);
+          setMessage(
+            `Pré-venda ${created.number ?? ''} reservada depois que a rede voltou. O estoque ainda não foi baixado.`,
+          );
+        } catch (error) {
+          if (!(error instanceof ApiError)) return;
+          await dropQueuedSale(row.id);
+          setFailure(error.message);
+        }
+      }
+      if (!stopped) await refreshCounter();
+    }
+    void flush();
+    window.addEventListener('online', flush);
+    return () => {
+      stopped = true;
+      window.removeEventListener('online', flush);
+    };
+  }, []);
+
+  useRetailHotkeys({
+    onSearch: () => {
+      setAba('venda');
+      window.setTimeout(() => buscaRef.current?.focus(), 0);
+    },
+    onHold: () => void holdSale(),
+    onPay: () => abrirPagamento(),
+    onClose: () => {
+      if (pagamento) {
+        pagamentoRef.current?.finalizar();
+        return;
+      }
+      if (!cart.length && !pedidoReservado) {
+        if (lastSaleId) {
+          void spoolReceipt(lastSaleId).then((printed) => {
+            if (!printed.printed) window.open(`/imprimir/venda/${lastSaleId}?kind=RECEIPT`, '_blank', 'noopener');
+          });
+        }
+        return;
+      }
+      abrirPagamento();
+    },
+    onCancel: () => {
+      if (pagamento) {
+        setPagamento(false);
+        buscaRef.current?.focus();
+        return;
+      }
+      if (pedidoReservado) {
+        setFailure('Esta venda já está reservada. F10 conclui o recebimento.');
+        return;
+      }
+      const active = document.activeElement;
+      const field = buscaRef.current?.element ?? null;
+      if (active instanceof HTMLElement && active !== field && isTypingField(active)) {
+        buscaRef.current?.focus();
+        return;
+      }
+      limparBalcao();
+      buscaRef.current?.focus();
+    },
+  });
+
+  if (!data && sync.products.length === 0) {
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          title="PDV"
+          description="Bipe, receba e emita a NFC-e neste balcão. Varejo presencial ou entrega local. Sem correio e sem transportadora."
+        />
+        {error ? (
+          <ErrorState message={error} onRetry={reload} />
+        ) : (
+          <LoadingState label="Carregando balcão..." />
+        )}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="PDV"
-        description="Balcão. Preço, estoque e crédito seguem as regras da loja."
+        description="Bipe, receba e emita a NFC-e neste balcão. Varejo presencial ou entrega local. Sem correio e sem transportadora."
       />
-      {loading ? <LoadingState label="Carregando balcão..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
       {message ? <InlineAlert tone="success">{message}</InlineAlert> : null}
-      {lastSaleId && issueFiscal.allowed ? (
-        <section className="rounded-xl border border-border bg-surface p-4">
-          <p className="text-sm font-medium">Emitir a nota desta venda</p>
-          <p className="mt-1 text-sm text-muted">
-            O Fiscal abre com este pedido. Lá dá para ver o espelho e validar antes de emitir.
-            NFC-e é o cupom de quem acabou de comprar. NF-e é a nota quando a venda tem cliente.
-          </p>
-          <div className="mt-3">
-            <IssueSaleNote salesOrderId={lastSaleId} fiscalHref={`/fiscal?pedido=${lastSaleId}`} />
-          </div>
-        </section>
+      {offlineCatalog ? (
+        <InlineAlert tone="danger">
+          Sem rede. A busca usa o catálogo salvo neste caixa. Reserva, pagamento e NFC-e seguem quando a internet voltar.
+        </InlineAlert>
       ) : null}
-      {data && !openSession ? (
+      {queuedCount > 0 ? (
         <p className="text-sm text-muted">
-          Nenhum caixa aberto. Abra um turno em Caixa antes de fechar a venda.
+          {queuedCount === 1 ? '1 pré-venda' : `${queuedCount} pré-vendas`} neste caixa, aguardando a rede para reservar.
         </p>
       ) : null}
-      {data ? (
-        <div className="surface-enter grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_22rem]">
-          <section className="space-y-4 rounded-xl border border-border bg-surface p-4">
-            <Field
-              id="pdv-search"
-              label="Buscar produto"
-              hint="Palavras em qualquer ordem. Enter adiciona o destacado."
-              info="Digite nome, marca, código ou código de barras. As setas mudam o produto destacado e Enter coloca no carrinho. O leitor de código também entra aqui."
-            >
-              <Input
-                id="pdv-search"
-                value={query}
-                autoFocus
-                placeholder="Ex.: coca 2l, arroz 5kg ou código"
-                onKeyDown={(event) => {
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    chooseMatch(1);
-                  }
-                  if (event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    chooseMatch(-1);
-                  }
-                  if (event.key === 'Enter') {
-                    const chosen =
-                      matches.find((product) => product.id === selectedId) ?? matches[0];
-                    if (chosen) {
-                      event.preventDefault();
-                      addProduct(chosen);
-                    }
-                  }
-                }}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setQuery(value);
-                  const exact = data?.products.find(
-                    (product) => product.barcode === value.trim() || product.sku === value.trim(),
-                  );
-                  if (exact) addProduct(exact);
-                }}
-              />
-              <div className="mt-2">
-                <CodeCapture
-                  onCode={(code) => {
-                    setQuery(code);
-                    const exact = findProductByCode(data?.products ?? [], code);
-                    if (exact) addProduct(exact);
-                  }}
-                />
-              </div>
-            </Field>
-            {query.trim() && matches.length === 0 ? (
-              <p className="text-sm text-muted">Nenhum produto com essas palavras.</p>
-            ) : null}
-            <ul className="space-y-1">
-              {matches.map((product) => (
-                <li key={product.id}>
-                  <button
-                    type="button"
-                    className={cn(
-                      'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-subtle',
-                      product.id === (selectedId ?? matches[0]?.id) && 'bg-surface-subtle',
-                    )}
-                    onMouseEnter={() => setSelectedId(product.id)}
-                    onClick={() => addProduct(product)}
-                  >
-                    <span>
-                      <span className="block font-medium">{product.name}</span>
-                      <span className="block text-xs text-muted">
-                        {[
-                          product.brand,
-                          product.sku,
-                          addressOf(product, warehouse, data?.stock ?? [], data?.locations ?? []),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="Seções do PDV" className="flex gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={aba === 'venda'}
+            className={cn(
+              'min-h-11 rounded-full px-4 text-sm font-medium',
+              aba === 'venda' ? 'bg-primary text-on-primary' : 'border border-border text-foreground',
+            )}
+            onClick={() => setAba('venda')}
+          >
+            Venda atual
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={aba === 'historico'}
+            className={cn(
+              'min-h-11 rounded-full px-4 text-sm font-medium',
+              aba === 'historico' ? 'bg-primary text-on-primary' : 'border border-border text-foreground',
+            )}
+            onClick={() => setAba('historico')}
+          >
+            Histórico de cupons
+          </button>
+        </div>
+        <p className="text-xs text-muted">F1 busca · F7 espera · F8 pagamento · 1 dinheiro · 2 cartão · 3 pix · F10 fecha · Esc cancela</p>
+      </div>
+      {aba === 'historico' ? (
+        <section className="rounded-xl border border-border bg-surface p-4">
+          <h2 className="text-sm font-semibold">Cupons deste caixa</h2>
+          {cuponsLocais ? (
+            <p className="mt-1 text-sm text-muted">A lista é a cópia salva neste navegador. Reimprimir continua na API.</p>
+          ) : (
+            <p className="mt-1 text-sm text-muted">A troca de aba não recarrega a página.</p>
+          )}
+          {cupons.length === 0 ? (
+            <p className="mt-4 text-sm text-muted">Nenhum cupom de balcão nesta lista.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-border">
+              {cupons.map((cupom) => (
+                <li key={cupom.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <span>
+                    <span className="block font-medium">{cupom.number}</span>
+                    <span className="block text-xs text-muted">
+                      {cupom.customerName ?? 'Consumidor'}
+                      {cupom.createdAt ? ` · ${formatDate(cupom.createdAt)}` : ''} · {rotuloFiscal(cupom.fiscalStatus)}
                     </span>
-                    <span>{formatCurrency(product.price ?? 0)}</span>
-                  </button>
+                  </span>
+                  <span className="text-2xl font-semibold tracking-tight">{formatCurrency(cupom.total)}</span>
+                  <span className="flex flex-wrap gap-2">
+                    {cupom.status === 'CONFIRMED' && cupom.fiscalStatus !== 'AUTHORIZED' ? (
+                      <Button
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          void emitirNfce(cupom.id, cupom.number).catch((error: unknown) => {
+                            setFailure(error instanceof ApiError ? error.message : 'Não foi possível emitir a NFC-e.');
+                          })
+                        }
+                      >
+                        Emitir NFC-e
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() =>
+                        void spoolReceipt(cupom.id).then((printed) => {
+                          if (!printed.printed) window.open(`/imprimir/venda/${cupom.id}?kind=RECEIPT`, '_blank', 'noopener');
+                        })
+                      }
+                    >
+                      Reimprimir
+                    </Button>
+                  </span>
                 </li>
               ))}
             </ul>
-            <div className="border-t pt-3">
-              <h2 className="text-sm font-semibold">Carrinho</h2>
-              {cart.length > 0 ? (
-                <div className="mt-2 hidden text-xs text-muted lg:grid lg:grid-cols-[minmax(0,1fr)_12.5rem_5.5rem_5.5rem_7rem_6.5rem_auto] lg:gap-2 lg:px-2">
-                  <span>Produto</span>
-                  <span>Embalagem</span>
-                  <span>Qtd.</span>
-                  <span>Desc. %</span>
-                  <span>Preço</span>
-                  <span className="text-right">Total</span>
-                  <span />
-                </div>
-              ) : null}
-              {cart.length === 0 ? (
-                <p className="mt-2 text-sm text-muted">Nenhum item. Busque e pressione Enter.</p>
-              ) : (
-                <ul className="divide-y">
-                  {pricedCart.map((line) => {
-                    const notice = data
-                      ? stockNotice(line.product, warehouse, data.stock)
-                      : null;
-                    return (
-                    <li
-                      key={line.product.id}
-                      className={cn(
-                        'grid cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm lg:grid-cols-[minmax(0,1fr)_12.5rem_5.5rem_5.5rem_7rem_6.5rem_auto]',
-                        line.product.id === selectedId && 'bg-surface-subtle',
+          )}
+        </section>
+      ) : null}
+      {data && aba === 'venda' ? (
+        <>
+          <ModalPagamentoPDV
+            ref={pagamentoRef}
+            aberto={pagamento}
+            total={valorDaVenda()}
+            salvando={saving}
+            formaInicial={pagamentoSeed.forma}
+            dinheiroInicial={pagamentoSeed.dinheiro}
+            cartaoInicial={pagamentoSeed.cartao}
+            pixInicial={pagamentoSeed.pix}
+            rotuloCartao={pagamentoSeed.rotuloCartao}
+            onFechar={() => {
+              setPagamento(false);
+              buscaRef.current?.focus();
+            }}
+            onConcluir={(pagamentos) => void fecharVenda(pagamentos)}
+          />
+          <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-primary px-4 py-3 text-on-primary">
+              <div>
+                <p className="text-sm font-semibold">{access.user?.organization?.name ?? warehouseRow?.name ?? 'PDV'}</p>
+                <p className="text-xs text-on-primary/80">Mod. venda · {warehouseRow?.name ?? 'Escolha o depósito'}</p>
+              </div>
+              <div className="text-right text-sm">
+                <p>Operador {access.user?.name ?? '—'}</p>
+                <p className="text-xs text-on-primary/80">Vendedor {access.user?.name ?? '—'}</p>
+              </div>
+            </div>
+            <div className="grid xl:grid-cols-[minmax(0,1fr)_22rem]">
+              <div className="min-w-0">
+                {held.length > 0 ? (
+                  <ul className="divide-y border-b">
+                    {held.map((sale) => (
+                      <li key={sale.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                        <span>
+                          <span className="block font-medium">{sale.label}</span>
+                          <span className="block text-xs text-muted">Em espera</span>
+                        </span>
+                        <Button type="button" variant="secondary" className="min-h-11" onClick={() => void restoreSale(sale.id)}>
+                          Recuperar
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[44rem] text-sm">
+                    <thead className="bg-surface-subtle text-xs font-medium uppercase tracking-wide text-muted">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-medium">Item</th>
+                        <th className="px-3 py-2 text-left font-medium">Cód.</th>
+                        <th className="px-3 py-2 text-left font-medium">Descrição</th>
+                        <th className="px-3 py-2 text-right font-medium">Qtde.</th>
+                        <th className="px-3 py-2 text-right font-medium">De</th>
+                        <th className="px-3 py-2 text-right font-medium">Por</th>
+                        <th className="px-3 py-2 text-right font-medium">Desconto</th>
+                        <th className="px-3 py-2" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pricedCart.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-3 py-10 text-center text-muted">
+                            Nenhum item. Busque o produto e lance a quantidade.
+                          </td>
+                        </tr>
+                      ) : (
+                        pricedCart.map((line, index) => {
+                          const notice = stockNotice(line.product, warehouse, data.stock);
+                          return (
+                            <tr
+                              key={line.product.id}
+                              className={cn(
+                                'cursor-pointer border-t align-top transition-colors hover:bg-surface-subtle',
+                                line.product.id === selectedId && 'bg-primary-soft',
+                              )}
+                              onClick={() => {
+                                setSelectedId(line.product.id);
+                                setBuscaPreview(null);
+                              }}
+                            >
+                              <td className="px-3 py-2 tabular-nums">{String(index + 1).padStart(4, '0')}</td>
+                              <td className="px-3 py-2">{line.product.sku || line.product.barcode || '—'}</td>
+                              <td className="px-3 py-2">
+                                <span className="block font-medium">{line.product.name}</span>
+                                {notice ? <span className="block text-xs font-medium text-danger">{notice}</span> : null}
+                                <LineProfit resolved={resolvedPrices[line.product.id]} />
+                                {data.packages.some((item) => item.productId === line.product.id) ? (
+                                  <Select
+                                    aria-label={`Embalagem de ${line.product.name}`}
+                                    className="mt-1"
+                                    value={line.packageId}
+                                    onClick={(event) => event.stopPropagation()}
+                                    onChange={(event) =>
+                                      setCart((current) =>
+                                        current.map((item) =>
+                                          item.product.id === line.product.id
+                                            ? { ...item, packageId: event.target.value }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    <option value="">Unidade base</option>
+                                    {data.packages
+                                      .filter((productPackage) => productPackage.productId === line.product.id)
+                                      .map((productPackage) => (
+                                        <option key={productPackage.id} value={productPackage.id}>
+                                          {productPackage.name} × {productPackage.factor}
+                                        </option>
+                                      ))}
+                                  </Select>
+                                ) : null}
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                <Input
+                                  className="ml-auto w-20 text-right"
+                                  inputMode="decimal"
+                                  aria-label={`Quantidade de ${line.product.name}`}
+                                  value={line.quantity}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onFocus={() => {
+                                    setSelectedId(line.product.id);
+                                    setAlvo('qtd');
+                                  }}
+                                  onChange={(event) =>
+                                    setCart((current) =>
+                                      current.map((item) =>
+                                        item.product.id === line.product.id
+                                          ? { ...item, quantity: event.target.value }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </td>
+                              <td className="px-3 py-2 text-right tabular-nums">{formatNumber(line.quote.listPrice)}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">{formatNumber(line.unit)}</td>
+                              <td className="px-3 py-2 text-right">
+                                <Input
+                                  className="ml-auto w-20 text-right"
+                                  inputMode="decimal"
+                                  aria-label={`Desconto de ${line.product.name}`}
+                                  placeholder={
+                                    discountOverride.allowed
+                                      ? '%'
+                                      : line.quote.cap > 0
+                                        ? `até ${formatNumber(line.quote.cap)}%`
+                                        : '%'
+                                  }
+                                  disabled={!discountOverride.allowed && line.quote.cap <= 0}
+                                  value={line.discount}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onChange={(event) => {
+                                    const next = event.target.value;
+                                    const parsed = percent(next);
+                                    const capped =
+                                      !discountOverride.allowed && parsed > line.quote.cap
+                                        ? String(line.quote.cap)
+                                        : parsed > 100
+                                          ? '100'
+                                          : next;
+                                    setCart((current) =>
+                                      current.map((item) =>
+                                        item.product.id === line.product.id ? { ...item, discount: capped } : item,
+                                      ),
+                                    );
+                                  }}
+                                />
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                <Button
+                                  variant="ghost"
+                                  className="min-h-11 px-3"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setCart((current) => current.filter((item) => item.product.id !== line.product.id));
+                                  }}
+                                >
+                                  Tirar
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
-                      onClick={() => {
-                        setSelectedId(line.product.id);
-                        setQuery('');
-                      }}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{line.product.name}</span>
-                        {notice ? (
-                          <span className="block text-xs font-medium text-danger">{notice}</span>
-                        ) : null}
-                        <LineProfit resolved={resolvedPrices[line.product.id]} />
-                      </span>
-                      <Select
-                        aria-label={`Embalagem de ${line.product.name}`}
-                        value={line.packageId}
-                        onChange={(event) =>
-                          setCart((current) =>
-                            current.map((item) =>
-                              item.product.id === line.product.id
-                                ? { ...item, packageId: event.target.value }
-                                : item,
-                            ),
-                          )
-                        }
-                      >
-                        <option value="">Unidade base</option>
-                        {data.packages
-                          .filter((productPackage) => productPackage.productId === line.product.id)
-                          .map((productPackage) => (
-                            <option key={productPackage.id} value={productPackage.id}>
-                              {productPackage.name} × {productPackage.factor}
-                            </option>
-                          ))}
-                      </Select>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <aside className="border-t p-4 xl:border-t-0 xl:border-l">
+                <BuscaProdutoPDV
+                  ref={buscaRef}
+                  compact
+                  onProdutoSelecionado={addProduct}
+                  onDestaque={setBuscaPreview}
+                  detalhe={(product) =>
+                    [
+                      product.brand,
+                      product.sku,
+                      addressOf(product, warehouse, data.stock, data.locations),
+                      availableOf(product, warehouse, data.stock) == null
+                        ? null
+                        : `${formatNumber(availableOf(product, warehouse, data.stock))} disponível`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  }
+                />
+                <div className="mt-4 space-y-3">
+                  <Field id="pdv-price" label="Preço R$">
+                    <Input
+                      id="pdv-price"
+                      className="text-right text-lg font-semibold"
+                      inputMode="decimal"
+                      placeholder={
+                        preview
+                          ? formatNumber(resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0)
+                          : '0,00'
+                      }
+                      value={precoPainel}
+                      onFocus={() => setAlvo('preco')}
+                      onChange={(event) => definirPreco(event.target.value)}
+                    />
+                  </Field>
+                  <Field id="pdv-qty" label="Quantidade">
+                    <div className="flex gap-2">
                       <Input
-                        className="w-full"
+                        id="pdv-qty"
+                        className="text-right text-lg font-semibold"
                         inputMode="decimal"
-                        aria-label={`Quantidade de ${line.product.name}`}
-                        value={line.quantity}
-                        onChange={(event) => {
-                          setCart((current) =>
-                            current.map((item) =>
-                              item.product.id === line.product.id
-                                ? { ...item, quantity: event.target.value }
-                                : item,
-                            ),
-                          );
-                        }}
+                        value={quantidadePainel}
+                        onFocus={() => setAlvo('qtd')}
+                        onChange={(event) => definirQuantidade(event.target.value)}
                       />
-                      <div>
-                        <Input
-                          className="w-full"
-                          inputMode="decimal"
-                          aria-label={`Desconto de ${line.product.name}`}
-                          placeholder={
-                            discountOverride.allowed
-                              ? '%'
-                              : line.quote.cap > 0
-                                ? `até ${formatNumber(line.quote.cap)}%`
-                                : '%'
-                          }
-                          disabled={!discountOverride.allowed && line.quote.cap <= 0}
-                          value={line.discount}
-                          onChange={(event) => {
-                            const next = event.target.value;
-                            const parsed = percent(next);
-                            const capped =
-                              !discountOverride.allowed && parsed > line.quote.cap
-                                ? String(line.quote.cap)
-                                : parsed > 100
-                                  ? '100'
-                                  : next;
-                            setCart((current) =>
-                              current.map((item) =>
-                                item.product.id === line.product.id
-                                  ? { ...item, discount: capped }
-                                  : item,
-                              ),
-                            );
-                          }}
-                        />
-                      </div>
-                      <Input
-                        className="w-full"
-                        inputMode="decimal"
-                        aria-label={`Preço de ${line.product.name}`}
-                        placeholder={formatNumber(line.quote.listPrice)}
-                        value={line.unitPrice}
-                        onChange={(event) => {
-                          const next = event.target.value;
-                          setCart((current) =>
-                            current.map((item) =>
-                              item.product.id === line.product.id
-                                ? { ...item, unitPrice: next }
-                                : item,
-                            ),
-                          );
-                        }}
-                      />
-                      <span className="text-right tabular-nums">
-                        {formatCurrency(line.lineTotal)}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        onClick={() =>
-                          setCart((current) =>
-                            current.filter((item) => item.product.id !== line.product.id),
-                          )
-                        }
-                      >
-                        Tirar
+                      <Button type="button" variant="secondary" className="min-h-11 min-w-11 px-0" onClick={() => ajustarQuantidade(-1)}>
+                        −
                       </Button>
-                    </li>
-                    );
-                  })}
-                </ul>
-              )}
+                      <Button type="button" variant="secondary" className="min-h-11 min-w-11 px-0" onClick={() => ajustarQuantidade(1)}>
+                        +
+                      </Button>
+                    </div>
+                  </Field>
+                  {preview ? (
+                    <ProductFacts
+                      product={preview}
+                      price={resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0}
+                      address={addressOf(preview, warehouse, data.stock, data.locations)}
+                      available={availableOf(preview, warehouse, data.stock)}
+                      notice={stockNotice(preview, warehouse, data.stock)}
+                      supplier={supplierByProduct.get(preview.id) ?? null}
+                    />
+                  ) : (
+                    <p className="text-sm text-muted">O preço em branco usa a tabela da loja. Digite outro valor só quando o item não tiver código.</p>
+                  )}
+                </div>
+              </aside>
             </div>
-            <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">
-              <Field
-                id="pdv-warehouse"
-                label="Depósito"
-                hint={sessionWarehouseId ? 'Depósito do caixa aberto.' : undefined}
-                info="De onde sai o estoque desta venda. Com o caixa aberto, o depósito fica travado no terminal daquele turno."
-              >
-                <Select
+            <div className="grid gap-4 border-t p-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-end">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field
                   id="pdv-warehouse"
-                  value={warehouse}
-                  disabled={Boolean(sessionWarehouseId)}
-                  onChange={(event) => setWarehouseId(event.target.value)}
+                  label="Depósito"
+                  hint={sessionWarehouseId ? 'Depósito do caixa aberto.' : 'O saldo disponível é o deste depósito.'}
                 >
-                  {(data?.warehouses ?? []).map((item: WarehouseView) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field
-                id="pdv-customer"
-                label="Cliente"
-                info="Consumidor é a venda sem cadastro. Escolha o cliente quando a venda for a prazo ou quando a nota precisar do nome dele."
-              >
-                <Select
-                  id="pdv-customer"
-                  value={customerId}
-                  onChange={(event) => setCustomerId(event.target.value)}
-                >
-                  <option value="">Consumidor</option>
-                  {(data?.customers ?? []).map((customer: CustomerView) => (
-                    <option key={customer.id} value={customer.id}>
-                      {customer.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div className="w-full max-w-xs">
+                  <Select
+                    id="pdv-warehouse"
+                    value={warehouse}
+                    disabled={Boolean(sessionWarehouseId)}
+                    onChange={(event) => setWarehouseId(event.target.value)}
+                  >
+                    {(data?.warehouses ?? []).map((item: WarehouseView) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field id="pdv-customer" label="Cliente">
+                  <Select id="pdv-customer" value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
+                    <option value="">Consumidor</option>
+                    {(data?.customers ?? []).map((customer: CustomerView) => (
+                      <option key={customer.id} value={customer.id}>
+                        {customer.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <p className="text-sm sm:col-span-2">
+                  <span className="text-muted">CPF: </span>
+                  {selectedCustomer?.document || 'Não identificado'}
+                  <span className="text-muted"> · Cliente: </span>
+                  {selectedCustomer?.name || 'Não identificado'}
+                </p>
                 <Field
                   id="pdv-order-discount"
                   label="Desconto da venda (%)"
@@ -584,7 +1204,6 @@ export default function PdvPage(): React.ReactNode {
                       ? 'Sua função pode passar do teto de desconto do item.'
                       : 'Cada item para no próprio teto.'
                   }
-                  info="Percentual aplicado na venda. Cada item ainda respeita o teto da função, salvo quando essa função pode passar do teto. O preço que vale é o que a loja confirma."
                 >
                   <Input
                     id="pdv-order-discount"
@@ -598,153 +1217,175 @@ export default function PdvPage(): React.ReactNode {
                   />
                 </Field>
               </div>
-              <div>
-                {subtotal > total ? (
-                  <p className="text-xs text-muted">Tabela {formatCurrency(subtotal)}</p>
-                ) : null}
-                <p className="text-lg font-semibold">{formatCurrency(total)}</p>
-                <CartProfit
-                  profits={pricedCart.map((line) => resolvedPrices[line.product.id]?.lineProfit)}
-                />
-                <p className="text-xs text-muted">
-                  {pricedCart.some((line) => resolvedPrices[line.product.id]?.limited)
-                    ? 'O desconto foi limitado ao permitido para esta função.'
-                    : 'O preço final é o desta venda.'}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="secondary" onClick={() => void reload()}>
-                  Atualizar
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!cart.length || saving}
-                  onClick={() => void printQuote()}
-                >
-                  Orçamento
-                </Button>
-                {lastSaleId ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() =>
-                      window.open(
-                        `/imprimir/venda/${lastSaleId}?kind=RECEIPT`,
-                        '_blank',
-                        'noopener',
-                      )
-                    }
-                  >
-                    Cupom
-                  </Button>
-                ) : null}
-                <Button type="button" disabled={!cart.length} onClick={openCheckout}>
-                  Fechar venda
-                </Button>
+              <div className="text-right">
+                {subtotal > total ? <p className="text-xs text-muted">Tabela {formatCurrency(subtotal)}</p> : null}
+                <p className="text-xs font-medium uppercase tracking-wide text-muted">Total a pagar</p>
+                <p className="text-4xl font-semibold tracking-tight tabular-nums">{formatCurrency(valorDaVenda())}</p>
+                <CartProfit profits={pricedCart.map((line) => resolvedPrices[line.product.id]?.lineProfit)} />
               </div>
             </div>
-          </section>
-          <aside className="rounded-xl border border-border bg-surface p-4">
-            <h2 className="text-sm font-semibold">Dados do produto</h2>
-            {preview && data ? (
-              <ProductFacts
-                product={preview}
-                price={resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0}
-                address={addressOf(preview, warehouse, data.stock, data.locations)}
-                available={availableOf(preview, warehouse, data.stock)}
-                notice={stockNotice(preview, warehouse, data.stock)}
-                supplier={supplierByProduct.get(preview.id) ?? null}
-              />
-            ) : (
-              <p className="mt-3 text-sm text-muted">
-                Busque um produto para ver marca, endereço, fornecedor e saldo deste depósito.
+            {interstate ? (
+              <p className="px-4 pb-2 text-xs text-danger">NFC-e é só interna. Este cliente é de outro estado: emita NF-e em Vendas.</p>
+            ) : null}
+            {overNfceLimit ? (
+              <p className="px-4 pb-2 text-xs text-danger">
+                O valor passa do limite da NFC-e ({formatCurrency(nfceLimit)}). Emita NF-e em Vendas.
               </p>
-            )}
-          </aside>
-        </div>
-      ) : null}
-      <Modal
-        open={checkoutOpen}
-        title="Fechar venda"
-        description="Receba agora ou deixe o restante a prazo. O preço final é o desta venda."
-        onClose={() => setCheckoutOpen(false)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setCheckoutOpen(false)} disabled={saving}>
-              Voltar
-            </Button>
-            <Button disabled={saving || !openSession} onClick={() => void sell()}>
-              {saving ? 'Confirmando...' : 'Receber e confirmar'}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
-          <p className="text-lg font-semibold">{formatCurrency(total)}</p>
-          <Field
-            id="pdv-mode"
-            label="Condição"
-            info="À vista exige receber o total agora. A prazo deixa o que não foi pago no contas a receber do cliente escolhido. Sem cliente, a venda a prazo não segue."
-          >
-            <Select
-              id="pdv-mode"
-              value={paymentMode}
-              onChange={(event) => {
-                const next = event.target.value === 'CREDIT' ? 'CREDIT' : 'CASH';
-                setPaymentMode(next);
-                if (next === 'CASH' && money(cash) + money(pix) + money(card) === 0) {
-                  setCash(
-                    new Intl.NumberFormat('pt-BR', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    }).format(total),
-                  );
+            ) : null}
+            <div className="grid gap-2 border-t p-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Button type="button" className="min-h-14" disabled={(!cart.length && !pedidoReservado) || saving} onClick={() => void emitirNota()}>
+                {saving ? 'Emitindo...' : 'Emitir nota ao caixa'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-14"
+                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                onClick={() => abrirPagamento()}
+              >
+                Pagamento (F8)
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-14 bg-success-soft text-success"
+                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                onClick={() => abrirRecebimento('DINHEIRO')}
+              >
+                Dinheiro com troco
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-14 bg-success-soft text-success"
+                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                onClick={() => abrirRecebimento('DINHEIRO', { dinheiro: moneyInput(valorDaVenda()) })}
+              >
+                Dinheiro sem troco
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-14"
+                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                onClick={() => abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) })}
+              >
+                Pix
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-14 bg-warning-soft text-warning"
+                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                onClick={() =>
+                  abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' })
                 }
-              }}
-            >
-              <option value="CASH">À vista</option>
-              <option value="CREDIT">A prazo</option>
-            </Select>
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field
-              id="pdv-cash"
-              label="Dinheiro"
-              info="Notas e moedas. O troco sai só daqui. Esse valor entra no caixa aberto."
-            >
-              <Input
-                id="pdv-cash"
-                inputMode="decimal"
-                value={cash}
-                onChange={(event) => setCash(event.target.value)}
-              />
-            </Field>
-            <Field id="pdv-pix" label="PIX" info="Transferência já recebida. Não gera troco e não entra na contagem da gaveta.">
-              <Input
-                id="pdv-pix"
-                inputMode="decimal"
-                value={pix}
-                onChange={(event) => setPix(event.target.value)}
-              />
-            </Field>
-            <Field id="pdv-card" label="Cartão" info="Débito ou crédito já aprovado na maquininha. Não gera troco e não entra na contagem da gaveta.">
-              <Input
-                id="pdv-card"
-                inputMode="decimal"
-                value={card}
-                onChange={(event) => setCard(event.target.value)}
-              />
-            </Field>
+              >
+                Cartão de crédito
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-14 bg-warning-soft text-warning"
+                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                onClick={() =>
+                  abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de débito' })
+                }
+              >
+                Cartão de débito
+              </Button>
+              <Button type="button" variant="secondary" className="min-h-14" disabled={cart.length === 0 && held.length === 0} onClick={() => void holdSale()}>
+                Espera (F7)
+              </Button>
+            </div>
+            <p className="px-4 pb-2 text-xs text-muted">
+              A nota reserva o estoque e o caixa recebe depois. No pagamento daqui, Pix e cartão são valores informados: sem QR e sem TEF.
+            </p>
+            <div className="grid gap-3 border-t p-3 lg:grid-cols-[minmax(0,1fr)_18rem]">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Teclado virtual</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {[
+                    ['F1 busca', () => buscaRef.current?.focus()],
+                    ['F7 espera', () => void holdSale()],
+                    ['F8 pagamento', () => abrirPagamento()],
+                    ['1 dinheiro', () => abrirRecebimento('DINHEIRO')],
+                    ['2 cartão', () => abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' })],
+                    ['3 pix', () => abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) })],
+                    ['F10 fecha', () => (pagamento ? pagamentoRef.current?.finalizar() : abrirPagamento())],
+                    ['Esc cancela', () => {
+                      if (pagamento) {
+                        setPagamento(false);
+                        buscaRef.current?.focus();
+                        return;
+                      }
+                      if (pedidoReservado) {
+                        setFailure('Esta venda já está reservada. F10 conclui o recebimento.');
+                        return;
+                      }
+                      limparBalcao();
+                      buscaRef.current?.focus();
+                    }],
+                  ].map(([label, action]) => (
+                    <button
+                      key={String(label)}
+                      type="button"
+                      className="min-h-12 rounded-xl border border-border bg-surface px-3 text-sm font-semibold hover:border-primary"
+                      onClick={action as () => void}
+                    >
+                      {label as string}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="mb-2 flex gap-1" role="tablist" aria-label="Campo do teclado numérico">
+                  {(
+                    [
+                      ['codigo', 'Código'],
+                      ['qtd', 'Quantidade'],
+                      ['preco', 'Preço'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={alvo === id}
+                      className={cn(
+                        'min-h-11 flex-1 rounded-full px-2 text-xs font-semibold',
+                        alvo === id ? 'bg-primary text-on-primary' : 'border border-border',
+                      )}
+                      onClick={() => {
+                        setAlvo(id);
+                        if (id === 'codigo') buscaRef.current?.focus();
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫', 'C', 'OK'].map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={cn(
+                        'min-h-12 rounded-xl border border-border bg-surface text-base font-semibold hover:border-primary',
+                        key === 'OK' && 'col-span-2 bg-primary text-on-primary',
+                      )}
+                      onClick={() => digitar(key)}
+                    >
+                      {key === 'OK' ? 'Lançar' : key}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
-          <p className="text-xs text-muted">
-            {paymentMode === 'CREDIT'
-              ? 'O valor que não entrar em dinheiro, PIX ou cartão fica no contas a receber do cliente.'
-              : 'À vista, a soma recebida precisa cobrir o total. O troco sai só do dinheiro.'}
-          </p>
-        </div>
-      </Modal>
+
+        </>
+      ) : null}
     </div>
   );
 }
@@ -862,11 +1503,6 @@ function saleLine(
   };
 }
 
-function money(value: string): number {
-  const parsed = parseLocalizedDecimal(value);
-  return parsed != null && parsed > 0 ? parsed : 0;
-}
-
 function percent(value: string): number {
   const parsed = parseLocalizedDecimal(value);
   return parsed == null ? 0 : Math.min(Math.max(parsed, 0), 100);
@@ -940,6 +1576,10 @@ function stockNotice(product: ProductView, warehouseId: string, stock: StockView
     return `Estoque baixo: ${formatNumber(available)} disponível, mínimo ${formatNumber(balance.minimumQuantity)}.`;
   }
   return null;
+}
+
+function moneyInput(value: number): string {
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function availableOf(product: ProductView, warehouseId: string, stock: StockView[]): number | null {

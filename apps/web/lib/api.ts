@@ -142,17 +142,41 @@ export async function apiFetch<T = unknown>(
   return payload;
 }
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
+function requestSignal(init?: RequestInit): AbortSignal {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  return init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+}
+
+function networkError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+    return new ApiError('A consulta demorou demais. Tente novamente.', 408, 'TIMEOUT');
+  }
+  return new ApiError('Sem conexão com o servidor.', 0, 'NETWORK');
+}
+
 async function performApiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/backend/${path}`, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`/api/backend/${path}`, {
+      ...init,
+      signal: requestSignal(init),
+      headers: {
+        Accept: 'application/json',
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch (error) {
+    throw networkError(error);
+  }
 
   const payload = await readJson(response);
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('kommex-unauthorized'));
+  }
   if (!response.ok) {
     throw new ApiError(readApiMessage(payload), response.status, readApiErrorCode(payload));
   }
@@ -189,8 +213,156 @@ export function readApiMessage(payload: unknown): string {
   if (code === 'FISCAL_DATA_MISSING') return fiscalDataMessage(payload);
   if (code && PROBLEM_MESSAGES[code]) return PROBLEM_MESSAGES[code];
   const record = asRecord(payload);
+  const fields = formatFieldErrors(record.errors);
+  if (fields) return fields;
   const message = pickString(record, ['message', 'error', 'detail', 'title']);
-  return message ?? 'Não foi possível concluir a operação.';
+  if (!message) return 'Não foi possível concluir a operação.';
+  return KNOWN_PROBLEMS[message] ?? message;
+}
+
+const KNOWN_PROBLEMS: Record<string, string> = {
+  'One or more fields are invalid': 'Um ou mais campos estão inválidos.',
+  'Validation failed': 'Há campo inválido.',
+  'Invalid credentials': 'E-mail ou senha não conferem. Confira a organização, o e-mail e a senha.',
+  'Invalid or expired access token': 'A sessão é inválida ou expirou. Entre de novo.',
+  'Bearer token required': 'É preciso entrar para continuar.',
+  'An unexpected error occurred': 'Ocorreu um erro inesperado. Tente de novo.',
+  'Internal Server Error': 'Erro interno do servidor. Tente de novo.',
+  'A record with the same unique value already exists': 'Já existe um registro com esse mesmo valor.',
+  Conflict: 'Já existe um registro com esse mesmo valor.',
+  Unauthorized: 'Acesso não autorizado. Confira o e-mail e a senha.',
+  Forbidden: 'Você não tem permissão para esta operação.',
+  'Bad Request': 'Há campo inválido na requisição.',
+  'Not Found': 'Registro não encontrado.',
+  'Title not found': 'Título não encontrado.',
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  email: 'E-mail',
+  password: 'Senha',
+  organizationSlug: 'Organização',
+  name: 'Nome',
+  document: 'CPF ou CNPJ',
+  phone: 'Telefone',
+  mobile: 'Celular',
+  quantity: 'Quantidade',
+  unitPrice: 'Preço',
+  unitCost: 'Custo',
+  price: 'Preço',
+  sku: 'SKU',
+  barcode: 'Código de barras',
+  ncm: 'NCM',
+  cfop: 'CFOP',
+  warehouseId: 'Depósito',
+  customerId: 'Cliente',
+  supplierId: 'Fornecedor',
+  productId: 'Produto',
+  notes: 'Observação',
+  discountPercent: 'Desconto',
+  amount: 'Valor',
+  openingAmount: 'Fundo de troco',
+  code: 'Código',
+  zipCode: 'CEP',
+  street: 'Rua',
+  number: 'Número',
+  city: 'Cidade',
+  state: 'UF',
+  district: 'Bairro',
+  complement: 'Complemento',
+  birthDate: 'Data de nascimento',
+  commissionPercent: 'Comissão',
+  roleId: 'Função',
+  description: 'Descrição',
+  category: 'Categoria',
+  brand: 'Marca',
+  minimumStock: 'Estoque mínimo',
+  maximumStock: 'Estoque máximo',
+  costPrice: 'Preço de custo',
+  minimumPrice: 'Preço mínimo',
+  wholesalePrice: 'Preço de atacado',
+  maxDiscountPercent: 'Desconto máximo',
+  items: 'Itens',
+  request: 'Requisição',
+  xml: 'XML',
+  countedQuantity: 'Quantidade contada',
+  authorizationCode: 'Código de autorização',
+};
+
+function formatFieldErrors(value: unknown): string | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const lines = Object.entries(value).flatMap(([path, raw]) => {
+    const reasons = (Array.isArray(raw) ? raw : [raw]).filter(
+      (item): item is string => typeof item === 'string' && item.trim().length > 0,
+    );
+    if (!reasons.length) return [];
+    const label = fieldLabel(path);
+    const text = reasons.map((reason) => reasonFor(path, reason)).join('; ');
+    return [`${label}: ${text}.`];
+  });
+  return lines.length ? lines.join(' ') : null;
+}
+
+function fieldLabel(path: string): string {
+  const parts = path.split('.').filter(Boolean);
+  const itemIndex = parts.find((part) => /^\d+$/.test(part));
+  const leaf = [...parts].reverse().find((part) => !/^\d+$/.test(part)) ?? 'request';
+  const label = FIELD_LABELS[leaf] ?? leaf;
+  return itemIndex == null ? label : `${label} do item ${Number(itemIndex) + 1}`;
+}
+
+function reasonFor(path: string, message: string): string {
+  if (
+    path.endsWith('organizationSlug') &&
+    (message === 'Invalid' || message.startsWith('Invalid'))
+  ) {
+    return 'use letras minúsculas, números e hífen, como kommex';
+  }
+  return translateIssue(message);
+}
+
+function translateIssue(message: string): string {
+  const exact: Record<string, string> = {
+    Required: 'preencha este campo',
+    Invalid: 'o valor não está no formato esperado',
+    'Invalid email': 'o e-mail está em formato inválido',
+    'Invalid uuid': 'o identificador está inválido',
+    'Invalid date': 'a data está inválida',
+    'Invalid url': 'o endereço está inválido',
+  };
+  if (exact[message]) return exact[message];
+  const atLeast = message.match(/^String must contain at least (\d+) character\(s\)$/);
+  if (atLeast) return `informe pelo menos ${atLeast[1]} caracteres`;
+  const atMost = message.match(/^String must contain at most (\d+) character\(s\)$/);
+  if (atMost) return `use no máximo ${atMost[1]} caracteres`;
+  const min = message.match(/^Number must be greater than or equal to (.+)$/);
+  if (min) return `o valor mínimo é ${min[1]}`;
+  const max = message.match(/^Number must be less than or equal to (.+)$/);
+  if (max) return `o valor máximo é ${max[1]}`;
+  const greater = message.match(/^Number must be greater than (.+)$/);
+  if (greater) return `o valor precisa ser maior que ${greater[1]}`;
+  const less = message.match(/^Number must be less than (.+)$/);
+  if (less) return `o valor precisa ser menor que ${less[1]}`;
+  const expected = message.match(/^Expected (.+), received (.+)$/);
+  if (expected) return `era esperado ${typeLabel(expected[1] ?? '')}, mas veio ${typeLabel(expected[2] ?? '')}`;
+  const arrayMin = message.match(/^Array must contain at least (\d+) element\(s\)$/);
+  if (arrayMin) return arrayMin[1] === '1' ? 'informe pelo menos 1 item' : `informe pelo menos ${arrayMin[1]} itens`;
+  if (message.startsWith('Invalid enum value')) return 'escolha uma das opções válidas';
+  return message;
+}
+
+function typeLabel(value: string): string {
+  const labels: Record<string, string> = {
+    string: 'texto',
+    number: 'número',
+    boolean: 'sim ou não',
+    array: 'lista',
+    object: 'objeto',
+    null: 'vazio',
+    undefined: 'vazio',
+    integer: 'número inteiro',
+    date: 'data',
+  };
+  return labels[value] ?? value;
 }
 
 export function collectionFrom(payload: unknown): unknown[] {
@@ -453,6 +625,10 @@ function normalizeOrderRecord(item: unknown): OrderView {
     priceListName: order.priceListName ?? null,
     status: order.status,
     channel: typeof order.channel === 'string' ? order.channel : undefined,
+    carrierName: order.carrierName ?? null,
+    customerTaxPayerType: order.customerTaxPayerType ?? null,
+    customerState: order.customerState ?? null,
+    issuerState: order.issuerState ?? null,
     fiscalStatus: typeof order.fiscalStatus === 'string' ? order.fiscalStatus : undefined,
     reserved: order.reserved ?? false,
     total: order.total,
@@ -548,6 +724,7 @@ function normalizeProductRecord(item: unknown): ProductView {
     pisCst: product.pisCst ?? null,
     cofinsCst: product.cofinsCst ?? null,
     icmsRate: product.icmsRate ?? null,
+    icmsDestinationRate: product.icmsDestinationRate ?? null,
     pisRate: product.pisRate ?? null,
     cofinsRate: product.cofinsRate ?? null,
     ibsCbsCst: product.ibsCbsCst ?? null,
@@ -623,6 +800,7 @@ function normalizePurchaseOrderRecord(item: unknown): PurchaseOrderView {
       productId: line.productId,
       productName: line.productName,
       productSku: line.sku,
+      barcode: line.barcode ?? null,
       quantity: line.quantity,
       unitCost: line.unitCost,
       lineTotal: line.lineTotal,

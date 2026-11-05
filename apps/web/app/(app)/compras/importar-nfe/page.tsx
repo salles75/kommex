@@ -12,6 +12,7 @@ import { Field, Select } from '@/components/ui/fields';
 import { Badge, Card, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { apiFetch, normalizeNfePreview } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import { formatCurrency, formatNumber } from '@/lib/format';
 import { loadActiveWarehouses, warehouseResource } from '@/lib/screen-data';
 import type { NfePreviewView, WarehouseView } from '@/lib/types';
@@ -68,7 +69,7 @@ export default function ImportNfePage(): React.ReactNode {
         body: JSON.stringify({
           xml,
           warehouseId,
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: createIdempotencyKey(),
           createMissingSupplier,
           createMissingProducts,
         }),
@@ -145,7 +146,7 @@ export default function ImportNfePage(): React.ReactNode {
             </label>
             {error ? <InlineAlert>{error}</InlineAlert> : null}
             <div className="flex flex-wrap gap-2">
-              <Button onClick={runPreview} disabled={!xml || working !== null}>
+              <Button onClick={runPreview} disabled={!xml || working !== null} aria-busy={working === 'preview'}>
                 <IconFileUpload className="size-4" />
                 {working === 'preview' ? 'Lendo XML...' : 'Conferir XML'}
               </Button>
@@ -155,7 +156,7 @@ export default function ImportNfePage(): React.ReactNode {
             </div>
           </div>
         </Card>
-        <Card className="h-fit p-5 sm:p-6">
+        <Card className="h-fit border-primary/30 bg-primary-soft p-5 sm:p-6">
           <h2 className="text-lg font-semibold">Como funciona</h2>
           <div className="mt-4 space-y-3 text-sm leading-relaxed text-muted">
             <p>1. O sistema lê emitente, chave e itens da NF-e.</p>

@@ -1,11 +1,13 @@
 'use client';
 
+import { IconFileInvoice } from '@tabler/icons-react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 
 export function EmitReturnNote({
   salesReturnId,
@@ -36,7 +38,7 @@ export function EmitReturnNote({
         body: JSON.stringify({
           salesReturnId,
           purchaseReturnId,
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: createIdempotencyKey(),
         }),
       });
       setDone(
@@ -54,11 +56,12 @@ export function EmitReturnNote({
   }
 
   return (
-    <div className="space-y-3 border-t pt-4">
-      <p className="text-sm text-muted">{hint}</p>
+    <div className="space-y-3">
+      {hint ? <p className="text-sm text-muted">{hint}</p> : null}
       {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
       {done ? <InlineAlert tone="success">{done}</InlineAlert> : null}
-      <Button type="button" onClick={() => void emit()} disabled={busy || Boolean(done)}>
+      <Button type="button" className="w-full" onClick={() => void emit()} disabled={busy || Boolean(done)}>
+        <IconFileInvoice className="size-4" />
         {busy ? 'Emitindo...' : 'Emitir nota de devolução'}
       </Button>
     </div>

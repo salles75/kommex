@@ -121,6 +121,22 @@ export function cancelEventXml(input: {
   return `<evento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><infEvento xmlns="http://www.portalfiscal.inf.br/nfe" Id="${id}"><cOrgao>${input.stateCode}</cOrgao><tpAmb>${tpAmb}</tpAmb><CNPJ>${input.cnpj}</CNPJ><chNFe>${input.accessKey}</chNFe><dhEvento>${input.emittedAt}</dhEvento><tpEvento>110111</tpEvento><nSeqEvento>${Number(sequence)}</nSeqEvento><verEvento>1.00</verEvento><detEvento versao="1.00"><descEvento>Cancelamento</descEvento><nProt>${input.protocol}</nProt><xJust>Cancelamento solicitado pelo emitente no Kommex.</xJust></detEvento></infEvento></evento>`;
 }
 
+export function correctionEventXml(input: {
+  accessKey: string;
+  cnpj: string;
+  stateCode: string;
+  environment: 'PRODUCTION' | 'HOMOLOGATION';
+  sequence: string;
+  text: string;
+  emittedAt: string;
+}): string {
+  const tpAmb = input.environment === 'PRODUCTION' ? '1' : '2';
+  const sequence = input.sequence.padStart(2, '0');
+  const id = `ID110110${input.accessKey}${sequence}`;
+  const text = input.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<evento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><infEvento xmlns="http://www.portalfiscal.inf.br/nfe" Id="${id}"><cOrgao>${input.stateCode}</cOrgao><tpAmb>${tpAmb}</tpAmb><CNPJ>${input.cnpj}</CNPJ><chNFe>${input.accessKey}</chNFe><dhEvento>${input.emittedAt}</dhEvento><tpEvento>110110</tpEvento><nSeqEvento>${Number(sequence)}</nSeqEvento><verEvento>1.00</verEvento><detEvento versao="1.00"><descEvento>Carta de Correcao</descEvento><xCorrecao>${text}</xCorrecao><xCondUso>A Carta de Correcao e disciplinada pelo paragrafo 1o-A do art. 7o do Convenio S/N, de 15 de dezembro de 1970 e pode ser utilizada para regularizacao de erro ocorrido na emissao de documento fiscal, desde que o erro nao esteja relacionado com: I - as variaveis que determinam o valor do imposto tais como: base de calculo, aliquota, diferenca de preco, quantidade, valor da operacao ou da prestacao; II - a correcao de dados cadastrais que implique mudanca do remetente ou do destinatario; III - a data de emissao ou de saida.</xCondUso></detEvento></infEvento></evento>`;
+}
+
 export async function cancelNote(input: {
   state: string;
   model: '55' | '65';

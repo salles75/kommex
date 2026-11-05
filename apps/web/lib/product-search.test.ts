@@ -61,4 +61,10 @@ describe('searchProducts', () => {
   it('returns the catalog when the query is empty', () => {
     expect(searchProducts(catalog, '   ')).toHaveLength(catalog.length);
   });
+
+  it('finds a product by a close or phonetic name', () => {
+    const gum = [{ id: 'gum', name: 'Xiclete Hortelã', sku: 'XIC-1', barcode: null, brand: null }];
+    expect(searchProducts(gum, 'chiclete').map((product) => product.id)).toEqual(['gum']);
+    expect(searchProducts(gum, 'xicleti').map((product) => product.id)).toEqual(['gum']);
+  });
 });

@@ -1,18 +1,20 @@
 'use client';
 
-import { IconArrowLeft, IconBan, IconCircleCheck, IconNotes, IconPrinter, IconShoppingCart, IconArrowBackUp, IconPencil } from '@tabler/icons-react';
+import { IconArrowLeft, IconBan, IconCircleCheck, IconPrinter, IconShoppingCart, IconArrowBackUp, IconPencil } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
-import { IssueSaleNote } from '@/components/fiscal/issue-sale-note';
+import { IssueSaleNote, saleFiscalScenario } from '@/components/fiscal/issue-sale-note';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
-import { apiFetch, normalizeOrder } from '@/lib/api';
+import { ApiError, apiFetch, normalizeOrder } from '@/lib/api';
+import { downloadBase64 } from '@/lib/download';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
+import { fiscalResource, loadFiscalDocuments } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 
 export default function SaleDetailPage(): React.ReactNode {
@@ -23,11 +25,27 @@ export default function SaleDetailPage(): React.ReactNode {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pdfId, setPdfId] = useState<string | null>(null);
   const loader = useCallback(
     async () => normalizeOrder(await apiFetch(`sales/orders/${encodeURIComponent(id)}`)),
     [id],
   );
   const { data, error, loading, reload } = useResource(loader, `sales/orders/${id}`);
+  const documentsLoader = useCallback(() => loadFiscalDocuments(), []);
+  const documents = useResource(documentsLoader, fiscalResource);
+  const issued = (documents.data ?? []).filter(
+    (document) =>
+      document.salesOrderId === id &&
+      document.status !== 'CANCELED' &&
+      document.status !== 'REJECTED',
+  );
+  const nfce = issued.find((document) => document.kind === 'NFCE' && document.status === 'AUTHORIZED');
+  const nfe = issued.find(
+    (document) =>
+      document.kind === 'NFE' &&
+      document.status === 'AUTHORIZED' &&
+      document.purpose !== 'PURCHASE_ENTRY',
+  );
   const confirmable = data ? ['DRAFT', 'PENDING'].includes(data.status.toUpperCase()) : false;
   const returnable = data
     ? ['CONFIRMED', 'PICKING', 'SHIPPED'].includes(data.status.toUpperCase())
@@ -68,6 +86,21 @@ export default function SaleDetailPage(): React.ReactNode {
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function downloadNote(documentId: string) {
+    setPdfId(documentId);
+    setSubmitError(null);
+    try {
+      const file = await apiFetch<{ fileName: string; contentBase64: string }>(
+        `fiscal/documents/${encodeURIComponent(documentId)}/danfe`,
+      );
+      downloadBase64(file.fileName, file.contentBase64, 'application/pdf');
+    } catch (caught) {
+      setSubmitError(caught instanceof ApiError ? caught.message : 'Não foi possível baixar o PDF.');
+    } finally {
+      setPdfId(null);
     }
   }
 
@@ -165,21 +198,52 @@ export default function SaleDetailPage(): React.ReactNode {
           {data?.status.toUpperCase() === 'DRAFT' ? (
             <RailAction href={`/vendas/${data.id}/editar`} icon={IconPencil} label="Editar pedido" />
           ) : null}
-          {confirmable ? (
+          {confirmable && data?.channel !== 'COUNTER' ? (
             <Button className="w-full justify-start" onClick={() => setConfirmOpen(true)}>
               <IconCircleCheck className="size-5" />
               Confirmar venda
             </Button>
           ) : null}
+          {data?.status.toUpperCase() === 'DRAFT' && data.channel === 'COUNTER' ? (
+            <RailAction href="/caixa" icon={IconCircleCheck} label="Receber no caixa" />
+          ) : null}
           {data && ['CONFIRMED', 'PICKING', 'SHIPPED'].includes(data.status.toUpperCase()) ? (
-            <div className="px-2 py-2">
-              <IssueSaleNote salesOrderId={data.id} />
+            <div className="space-y-2 px-2 py-2">
+              {nfce?.status === 'AUTHORIZED' || nfe?.status === 'AUTHORIZED' ? (
+                <InlineAlert tone="danger">
+                  A nota desta venda já foi emitida. Por isso uma nova emissão não segue. Use Imprimir
+                  NFC-e ou Imprimir NF-e para abrir a nota.
+                </InlineAlert>
+              ) : null}
+              {data.channel !== 'COUNTER' ? (
+                <p className="text-xs text-muted">
+                  Pedido → Confirmação → {saleFiscalScenario(data).kind === 'NFE' ? 'NF-e' : 'NFC-e'} → Despacho
+                </p>
+              ) : null}
+              <IssueSaleNote
+                salesOrderId={data.id}
+                kind={saleFiscalScenario(data).kind}
+                reason={saleFiscalScenario(data).reason}
+              />
             </div>
           ) : null}
           {data ? (
             <>
-              <RailAction href={`/imprimir/venda/${data.id}?kind=RECEIPT`} icon={IconPrinter} label="Imprimir cupom" />
-              <RailAction href={`/imprimir/venda/${data.id}?kind=INVOICE`} icon={IconNotes} label="Imprimir nota" />
+              <RailAction href={`/imprimir/venda/${data.id}?kind=RECEIPT`} icon={IconPrinter} label="Nota para pagamento" />
+              <NoteFileAction
+                label="Baixar PDF NF-e"
+                documentId={nfe?.id}
+                busy={pdfId === nfe?.id}
+                onDownload={(noteId) => void downloadNote(noteId)}
+              />
+              <NoteFileAction
+                label="Baixar PDF NFC-e"
+                documentId={nfce?.id}
+                busy={pdfId === nfce?.id}
+                onDownload={(noteId) => void downloadNote(noteId)}
+              />
+              <NoteFileAction label="Imprimir NF-e" documentId={nfe?.id} href={nfe ? `/imprimir/fiscal/${nfe.id}` : undefined} />
+              <NoteFileAction label="Imprimir NFC-e" documentId={nfce?.id} href={nfce ? `/imprimir/fiscal/${nfce.id}` : undefined} />
             </>
           ) : null}
           {returnable ? (
@@ -244,6 +308,36 @@ export default function SaleDetailPage(): React.ReactNode {
         {submitError ? <InlineAlert>{submitError}</InlineAlert> : null}
       </Modal>
     </div>
+  );
+}
+
+function NoteFileAction({
+  label,
+  documentId,
+  href,
+  busy,
+  onDownload,
+}: {
+  label: string;
+  documentId?: string;
+  href?: string;
+  busy?: boolean;
+  onDownload?: (id: string) => void;
+}): React.ReactNode {
+  if (href && documentId) {
+    return <RailAction href={href} icon={IconPrinter} label={label} />;
+  }
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="w-full justify-start"
+      disabled={!documentId || busy}
+      title={documentId ? undefined : 'Esta nota ainda não foi emitida.'}
+      onClick={() => documentId && onDownload?.(documentId)}
+    >
+      {busy ? 'Gerando PDF...' : label}
+    </Button>
   );
 }
 

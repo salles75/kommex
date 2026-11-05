@@ -31,13 +31,14 @@ import {
 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 
 import { LogoMark } from '@/components/layout/logo-mark';
 import { NotificationBell } from '@/components/layout/notification-bell';
 import { canSession } from '@/lib/api';
 import { SessionAccessProvider } from '@/lib/access';
 import { initials } from '@/lib/format';
+import { notePageResume } from '@/lib/page-resume';
 import { prefetchRoute, warmShell } from '@/lib/preload';
 import { resetResourceCache } from '@/lib/resource-cache';
 import { clearSessionCache, loadSession, peekSession } from '@/lib/session';
@@ -130,21 +131,44 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
 
   useEffect(() => {
     let active = true;
+    function apply(session: Awaited<ReturnType<typeof loadSession>>, failure?: unknown) {
+      if (!active) return;
+      if (failure) {
+        setSessionError(failure instanceof Error ? failure.message : 'Não foi possível carregar a sessão.');
+        return;
+      }
+      if (!session) {
+        clearSessionCache();
+        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        return;
+      }
+      setSessionError(null);
+      setUser(session);
+    }
     void loadSession()
-      .then((session) => {
-        if (!active) return;
-        if (!session) {
-          router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-          return;
-        }
-        setUser(session);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setSessionError(error instanceof Error ? error.message : 'Não foi possível carregar a sessão.');
-      });
+      .then((session) => apply(session))
+      .catch((error: unknown) => apply(null, error));
+
+    function onVisible() {
+      if (document.visibilityState !== 'visible') return;
+      notePageResume();
+      void loadSession({ fresh: true })
+        .then((session) => apply(session))
+        .catch((error: unknown) => apply(null, error));
+    }
+    function onUnauthorized() {
+      clearSessionCache();
+      if (!active) return;
+      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    window.addEventListener('kommex-unauthorized', onUnauthorized);
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+      window.removeEventListener('kommex-unauthorized', onUnauthorized);
     };
   }, [pathname, router]);
 
@@ -493,31 +517,13 @@ function NavLink({
   );
 }
 
-function themeIsDark(): boolean {
-  return document.documentElement.dataset.theme === 'dark';
-}
-
 function ThemeToggle(): React.ReactNode {
-  const dark = useSyncExternalStore(
-    (notify) => {
-      const onStorage = (event: StorageEvent) => {
-        if (event.key === 'kommex-theme') notify();
-      };
-      window.addEventListener('kommex-theme-change', notify);
-      window.addEventListener('storage', onStorage);
-      return () => {
-        window.removeEventListener('kommex-theme-change', notify);
-        window.removeEventListener('storage', onStorage);
-      };
-    },
-    themeIsDark,
-    () => false,
-  );
-
   function toggle() {
-    const nextDark = !themeIsDark();
-    document.documentElement.dataset.theme = nextDark ? 'dark' : 'light';
-    localStorage.setItem('kommex-theme', nextDark ? 'dark' : 'light');
+    const nextDark = document.documentElement.dataset.theme !== 'dark';
+    const theme = nextDark ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    localStorage.setItem('kommex-theme', theme);
     window.dispatchEvent(new Event('kommex-theme-change'));
   }
 
@@ -525,11 +531,12 @@ function ThemeToggle(): React.ReactNode {
     <button
       type="button"
       className="grid size-10 place-items-center rounded-full text-muted hover:bg-surface-subtle hover:text-foreground"
-      aria-label={dark ? 'Ativar tema claro' : 'Ativar tema escuro'}
-      title={dark ? 'Tema claro' : 'Tema escuro'}
+      aria-label="Alternar tema"
+      title="Alternar tema"
       onClick={toggle}
     >
-      {dark ? <IconSun className="size-5" /> : <IconMoon className="size-5" />}
+      <IconSun className="theme-when-dark size-5" />
+      <IconMoon className="theme-when-light size-5" />
     </button>
   );
 }

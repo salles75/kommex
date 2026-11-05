@@ -2,9 +2,11 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Module, Param, Pos
 import {
   IssueFiscalDocumentRequest,
   IssueReturnFiscalDocumentRequest,
+  CorrectFiscalDocumentRequest,
   UploadFiscalCertificateRequest,
   issueFiscalDocumentRequestSchema,
   issueReturnFiscalDocumentRequestSchema,
+  correctFiscalDocumentRequestSchema,
   uploadFiscalCertificateRequestSchema,
   uuidSchema,
 } from '@kommex/contracts';
@@ -21,6 +23,7 @@ import {
   branches,
   customers,
   fiscalCertificates,
+  fiscalCorrections,
   fiscalDocumentItems,
   fiscalDocuments,
   organizations,
@@ -44,7 +47,11 @@ import {
   FISCAL_CANCEL_WINDOW,
   FISCAL_PROVIDER_NOT_CONFIGURED,
   assertFiscalData,
+  assertFiscalKind,
   assertFiscalTransition,
+  assertCorrectionAllowed,
+  assertNfceAmount,
+  nfeOperationGaps,
   orderFiscalStatus,
   applySandboxStandIn,
   sandboxProtocol,
@@ -56,11 +63,11 @@ import { blockedIbsCbs, calculateIbsCbs, emptyIbsCbs, ibsCbsXmlLine, type IbsCbs
 import { renderNfceDanfe, type NfceReceipt } from './nfce-danfe';
 import { qrCodeUrl } from './sefaz/endpoints';
 import { nfceQrCode } from './sefaz/qrcode';
-import { calculateTaxSnapshot } from './tax-calculation';
+import { calculateDifal, calculateTaxSnapshot } from './tax-calculation';
 import { openSecret, sealSecret } from '../marketplace/marketplace-secret';
-import { buildRealNote, crtFromRegime, realFiscalGaps, signedCancel, signNote } from './sefaz/prepare';
+import { buildRealNote, crtFromRegime, realFiscalGaps, signedCancel, signedCorrection, signNote } from './sefaz/prepare';
 import { buildAccessKey, emissionStamp, numericCode } from './sefaz/access-key';
-import { openCertificate } from './sefaz/sign';
+import { hardwareCertificateMessage, inspectCertificate } from './sefaz/certificate-kind';
 import { authorizeNote, cancelNote, type SefazAnswer } from './sefaz/transmit';
 import { lineTaxAmounts } from './sefaz/xml';
 import { z } from 'zod';
@@ -160,7 +167,10 @@ export class FiscalController {
     const { signedXml, ...columns } = getTableColumns(fiscalDocuments);
     void signedXml;
     return this.database.db
-      .select(columns)
+      .select({
+        ...columns,
+        hasXml: sql<boolean>`(${fiscalDocuments.signedXml} is not null)`.as('has_xml'),
+      })
       .from(fiscalDocuments)
       .where(eq(fiscalDocuments.organizationId, principal.organizationId))
       .orderBy(sql`${fiscalDocuments.createdAt} desc`);
@@ -211,6 +221,32 @@ export class FiscalController {
     };
   }
 
+  @Get(':id/xml')
+  async xml(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(uuidSchema)) id: string,
+  ) {
+    const [existing] = await this.database.db
+      .select({
+        kind: fiscalDocuments.kind,
+        number: fiscalDocuments.number,
+        signedXml: fiscalDocuments.signedXml,
+      })
+      .from(fiscalDocuments)
+      .where(and(eq(fiscalDocuments.organizationId, principal.organizationId), eq(fiscalDocuments.id, id)))
+      .limit(1);
+    if (!existing) throw new DomainError('Fiscal document not found', HttpStatus.NOT_FOUND);
+    if (!existing.signedXml) {
+      throw new DomainError('Esta nota não tem XML assinado.', HttpStatus.CONFLICT);
+    }
+    const prefix = existing.kind === 'NFCE' ? 'nfce' : 'nfe';
+    const number = String(existing.number ?? 0).padStart(6, '0');
+    return {
+      fileName: `${prefix}-${number}.xml`,
+      contentBase64: Buffer.from(existing.signedXml, 'utf8').toString('base64'),
+    };
+  }
+
   @Post()
   async issue(
     @CurrentTenant() principal: AuthenticatedUser,
@@ -221,6 +257,7 @@ export class FiscalController {
     const prepared = await this.database.db.transaction((tx) => this.issueIn(tx, principal, input));
     if (!prepared.transmission) return visibleDocument(prepared.document);
     let answer: SefazAnswer;
+    let linkDown = false;
     try {
       answer = await authorizeNote({
         state: prepared.transmission.state,
@@ -231,6 +268,7 @@ export class FiscalController {
         password: prepared.transmission.password,
       });
     } catch (error) {
+      linkDown = true;
       answer = {
         authorized: false,
         canceled: false,
@@ -240,7 +278,7 @@ export class FiscalController {
       };
     }
     return this.database.db.transaction((tx) =>
-      this.finishSefaz(tx, principal, prepared.document.id, answer),
+      this.finishSefaz(tx, principal, prepared.document.id, answer, linkDown),
     );
   }
 
@@ -326,6 +364,138 @@ export class FiscalController {
     });
   }
 
+  @Post(':id/corrections')
+  async correct(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(uuidSchema)) id: string,
+    @Body(new ZodValidationPipe(correctFiscalDocumentRequestSchema))
+    input: CorrectFiscalDocumentRequest,
+  ) {
+    assertPermission(principal, 'fiscal.issue');
+    return this.database.db.transaction((tx) => this.correctIn(tx, principal, id, input));
+  }
+
+  private async correctIn(
+    tx: AppTransaction,
+    principal: AuthenticatedUser,
+    documentId: string,
+    input: CorrectFiscalDocumentRequest,
+  ) {
+    const document = await tx.query.fiscalDocuments.findFirst({
+      where: and(
+        eq(fiscalDocuments.organizationId, principal.organizationId),
+        eq(fiscalDocuments.id, documentId),
+      ),
+    });
+    if (!document) throw new DomainError('Fiscal document not found', HttpStatus.NOT_FOUND);
+    assertCorrectionAllowed(document.kind === 'NFCE' ? 'NFCE' : 'NFE', document.status);
+    const replay = await tx.query.fiscalCorrections.findFirst({
+      where: and(
+        eq(fiscalCorrections.organizationId, principal.organizationId),
+        eq(fiscalCorrections.idempotencyKey, input.idempotencyKey),
+      ),
+    });
+    if (replay) return { ...replay, idempotent: true, createdAt: replay.createdAt.toISOString() };
+    const [last] = await tx
+      .select({ sequence: fiscalCorrections.sequence })
+      .from(fiscalCorrections)
+      .where(
+        and(
+          eq(fiscalCorrections.organizationId, principal.organizationId),
+          eq(fiscalCorrections.fiscalDocumentId, document.id),
+        ),
+      )
+      .orderBy(desc(fiscalCorrections.sequence))
+      .limit(1);
+    const sequence = (last?.sequence ?? 0) + 1;
+    if (sequence > 20) {
+      throw domainProblem(
+        'FISCAL_CCE_LIMIT',
+        'A NF-e já tem o máximo de 20 cartas de correção.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const real =
+      Boolean(document.accessKey) &&
+      Boolean(document.providerProtocol) &&
+      !document.providerProtocol!.startsWith('SANDBOX');
+    let protocol = `SANDBOX-CCE-${document.id.slice(0, 8)}-${sequence}`;
+    if (real) {
+      const stored = await tx.query.fiscalCertificates.findFirst({
+        where: and(
+          eq(fiscalCertificates.organizationId, principal.organizationId),
+          eq(fiscalCertificates.branchId, document.branchId),
+        ),
+      });
+      const [organization, branch] = await Promise.all([
+        tx.query.organizations.findFirst({ where: eq(organizations.id, principal.organizationId) }),
+        tx.query.branches.findFirst({
+          where: and(eq(branches.organizationId, principal.organizationId), eq(branches.id, document.branchId)),
+        }),
+      ]);
+      if (!stored || !organization || !branch?.state) {
+        throw domainProblem(
+          'FISCAL_SEFAZ',
+          'O certificado desta filial não está mais disponível para a carta de correção.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      if (stored.keyMode === 'HARDWARE') {
+        throw domainProblem(
+          'FISCAL_CERTIFICATE_HARDWARE',
+          hardwareCertificateMessage(stored.kind),
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
+      const pfxBase64 = openSecret(stored.pfxSealed);
+      const password = openSecret(stored.passwordSealed);
+      const answer = await cancelNote({
+        state: branch.state,
+        model: '55',
+        environment: document.environment === 'PRODUCTION' ? 'PRODUCTION' : 'HOMOLOGATION',
+        eventXml: signedCorrection({
+          accessKey: document.accessKey!,
+          cnpj: branch.document ?? organization.document ?? '',
+          state: branch.state,
+          environment: document.environment === 'PRODUCTION' ? 'PRODUCTION' : 'HOMOLOGATION',
+          sequence: String(sequence),
+          text: input.text,
+          pfxBase64,
+          password,
+        }),
+        pfx: Buffer.from(pfxBase64, 'base64'),
+        password,
+      });
+      if (!answer.canceled) {
+        throw domainProblem('FISCAL_SEFAZ', answer.reason, HttpStatus.CONFLICT);
+      }
+      protocol = answer.protocol ?? protocol;
+    }
+    const [created] = await tx
+      .insert(fiscalCorrections)
+      .values({
+        organizationId: principal.organizationId,
+        fiscalDocumentId: document.id,
+        sequence,
+        text: input.text,
+        protocol,
+        idempotencyKey: input.idempotencyKey,
+        createdBy: principal.userId,
+      })
+      .returning();
+    await tx.insert(auditEvents).values(
+      this.audit.event({
+        organizationId: principal.organizationId,
+        actorUserId: principal.userId,
+        action: 'fiscal_document.corrected',
+        entityType: 'fiscal_document',
+        entityId: document.id,
+        payload: { sequence, protocol },
+      }),
+    );
+    return { ...created!, idempotent: false, createdAt: created!.createdAt.toISOString() };
+  }
+
   private async issueIn(
     tx: AppTransaction,
     principal: AuthenticatedUser,
@@ -381,6 +551,99 @@ export class FiscalController {
           ),
         })
       : undefined;
+    const channel = order.channel === 'COUNTER' || order.channel === 'FIELD' ? order.channel : 'ORDER';
+    assertFiscalKind({
+      kind: input.kind,
+      channel,
+      carrierName: order.carrierName,
+      customer: customer ? { taxPayerType: customer.taxPayerType } : null,
+      customerState: customer?.state,
+      issuerState: branch.state,
+    });
+    assertNfceAmount({
+      kind: input.kind,
+      total: order.total,
+      maxAmount: branch.nfceMaxAmount,
+      contingencyMaxAmount: branch.nfceContingencyMaxAmount,
+      contingency: input.contingency === true,
+    });
+    if (input.contingency && input.kind !== 'NFCE') {
+      throw domainProblem(
+        'FISCAL_CONTINGENCY',
+        'A contingência offline é só da NFC-e.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const queued = await tx.query.fiscalDocuments.findFirst({
+      where: and(
+        eq(fiscalDocuments.organizationId, principal.organizationId),
+        eq(fiscalDocuments.salesOrderId, order.id),
+        eq(fiscalDocuments.purpose, 'SALE'),
+        inArray(fiscalDocuments.status, ['QUEUED', 'SUBMITTED']),
+      ),
+    });
+    if (queued?.signedXml) {
+      const stored = await tx.query.fiscalCertificates.findFirst({
+        where: and(
+          eq(fiscalCertificates.organizationId, principal.organizationId),
+          eq(fiscalCertificates.branchId, queued.branchId),
+        ),
+      });
+      if (!stored || stored.keyMode === 'HARDWARE') {
+        throw domainProblem(
+          'FISCAL_PENDING',
+          'A nota já está assinada e na fila. Reimprima o cupom e retransmita quando o certificado em arquivo estiver disponível.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      const pfxBase64 = openSecret(stored.pfxSealed);
+      return {
+        document: { ...queued, idempotent: false },
+        transmission: {
+          state: branch.state ?? '',
+          model: queued.kind === 'NFCE' ? ('65' as const) : ('55' as const),
+          environment: queued.environment === 'PRODUCTION' ? ('PRODUCTION' as const) : ('HOMOLOGATION' as const),
+          signedXml: queued.signedXml,
+          pfx: Buffer.from(pfxBase64, 'base64'),
+          password: openSecret(stored.passwordSealed),
+        },
+      };
+    }
+    if (queued) {
+      const provider = environment().FISCAL_PROVIDER;
+      if (provider === 'sandbox' && branch.fiscalEnvironment === 'HOMOLOGATION') {
+        const number =
+          queued.number ??
+          (await nextFiscalNumber(tx, principal.organizationId, branch.id, queued.kind, queued.series));
+        const [authorizedDocument] = await tx
+          .update(fiscalDocuments)
+          .set({
+            status: 'AUTHORIZED',
+            number,
+            accessKey:
+              queued.accessKey ??
+              sandboxAccessKey({
+                state: branch.state ?? '',
+                document: branch.document,
+                series: queued.series,
+                number,
+                model: queued.kind === 'NFCE' ? '65' : '55',
+              }),
+            providerProtocol: sandboxProtocol(queued.id),
+            authorizedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(fiscalDocuments.id, queued.id))
+          .returning();
+        await refreshOrderFiscalStatus(tx, principal.organizationId, order.id);
+        return { document: { ...authorizedDocument!, idempotent: false }, transmission: null };
+      }
+      throw domainProblem(
+        'FISCAL_PENDING',
+        'A venda está paga e a nota ficou pendente. Reimprima a contingência ou tente de novo quando a SEFAZ responder.',
+        HttpStatus.CONFLICT,
+      );
+    }
 
     const orderLines = await tx
       .select({
@@ -399,6 +662,7 @@ export class FiscalController {
         pisCst: products.pisCst,
         cofinsCst: products.cofinsCst,
         icmsRate: products.icmsRate,
+        icmsDestinationRate: products.icmsDestinationRate,
         pisRate: products.pisRate,
         cofinsRate: products.cofinsRate,
         ibsCbsCst: products.ibsCbsCst,
@@ -471,7 +735,7 @@ export class FiscalController {
     if (!lines.length) {
       throw domainProblem(
         'FISCAL_NOTHING_TO_ISSUE',
-        'Nothing left to invoice',
+        'A nota desta venda já foi emitida. Não há itens pendentes para outra NFC-e ou NF-e.',
         HttpStatus.CONFLICT,
       );
     }
@@ -542,6 +806,18 @@ export class FiscalController {
     const icmsTotal = taxTotal('icmsAmount');
     const pisTotal = taxTotal('pisAmount');
     const cofinsTotal = taxTotal('cofinsAmount');
+    const consumerInterstate =
+      input.kind === 'NFE' && interstate && customer?.taxPayerType !== 'CONTRIBUTOR';
+    const difalTotal = consumerInterstate
+      ? lines.reduce((sum, line) => {
+          const part = calculateDifal({
+            taxBase: line.taxSnapshot.taxBase,
+            originRate: line.icmsRate,
+            destinationRate: line.icmsDestinationRate,
+          });
+          return part ? sum.plus(part) : sum;
+        }, new Decimal(0))
+      : null;
     const readyIbs = lines.filter((line) => line.ibsCbs.status === 'ready');
     const sumIbs = (pick: (item: IbsCbsCalculation) => string | null) =>
       readyIbs.length
@@ -565,6 +841,7 @@ export class FiscalController {
           note: sandbox
             ? 'Documento de teste da homologação. Não é NFC-e nem NF-e da SEFAZ. Campos que faltavam foram preenchidos só nesta emissão.'
             : 'Internal estimate from explicitly configured product rates. This is not a SEFAZ XML or legally validated taxation.',
+          difalTotal: difalTotal?.toFixed(2) ?? null,
         },
         taxBaseTotal: taxBaseTotal.toFixed(2),
         icmsTotal: icmsTotal?.toFixed(2) ?? null,
@@ -613,6 +890,13 @@ export class FiscalController {
     );
 
     if (certificate) {
+      if (certificate.keyMode === 'HARDWARE') {
+        throw domainProblem(
+          'FISCAL_CERTIFICATE_HARDWARE',
+          hardwareCertificateMessage(certificate.kind),
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
       const crt = crtFromRegime(branch.crt, organization.taxRegime);
       const issuer = {
         document: branch.document ?? organization.document ?? '',
@@ -665,6 +949,23 @@ export class FiscalController {
         })),
       }),
         ...(organization.ibsCbsEmission ? ibsCbsGaps(lines) : []),
+        ...(input.kind === 'NFE'
+          ? nfeOperationGaps({
+              channel,
+              carrierName: order.carrierName,
+              interstate,
+              customer: customer
+                ? {
+                    taxPayerType: customer.taxPayerType,
+                    stateRegistration: customer.stateRegistration,
+                  }
+                : null,
+              lines: lines.map((line) => ({
+                icmsRate: line.icmsRate,
+                icmsDestinationRate: line.icmsDestinationRate,
+              })),
+            })
+          : []),
       ];
       if (gaps.length) {
         throw domainProblem(
@@ -750,12 +1051,22 @@ export class FiscalController {
               orderNumber: order.number,
               customerDocument: customer?.document ?? null,
               sandbox: false,
-              note: 'XML assinado aguardando a resposta da SEFAZ.',
+              contingency: input.contingency === true,
+              note: input.contingency
+                ? 'NFC-e assinada em contingência offline. Ainda não foi enviada à SEFAZ.'
+                : 'XML assinado aguardando a resposta da SEFAZ.',
             },
             updatedAt: new Date(),
           })
           .where(eq(fiscalDocuments.id, document!.id))
           .returning();
+        if (input.contingency) {
+          await tx
+            .update(salesOrders)
+            .set({ fiscalStatus: 'PENDING', updatedAt: new Date() })
+            .where(eq(salesOrders.id, order.id));
+          return { document: { ...queued!, idempotent: false }, transmission: null };
+        }
         return {
           document: { ...queued!, idempotent: false },
           transmission: {
@@ -785,6 +1096,37 @@ export class FiscalController {
           HttpStatus.UNPROCESSABLE_ENTITY,
         );
       }
+    }
+
+    if (input.contingency) {
+      const number = await nextFiscalNumber(tx, principal.organizationId, branch.id, input.kind, series);
+      const [offline] = await tx
+        .update(fiscalDocuments)
+        .set({
+          number,
+          accessKey: sandboxAccessKey({
+            state: branch.state ?? organization.state,
+            document: branch.document ?? organization.document,
+            series,
+            number,
+            model: '65',
+          }),
+          payload: {
+            orderNumber: order.number,
+            customerDocument: customer?.document ?? null,
+            sandbox: true,
+            contingency: true,
+            note: 'NFC-e em contingência offline. A venda está paga e a nota ainda não foi enviada à SEFAZ.',
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(fiscalDocuments.id, document!.id))
+        .returning();
+      await tx
+        .update(salesOrders)
+        .set({ fiscalStatus: 'PENDING', updatedAt: new Date() })
+        .where(eq(salesOrders.id, order.id));
+      return { document: { ...offline!, idempotent: false }, transmission: null };
     }
 
     const provider = environment().FISCAL_PROVIDER;
@@ -1265,6 +1607,13 @@ export class FiscalController {
       : null;
 
     if (certificate) {
+      if (certificate.keyMode === 'HARDWARE') {
+        throw domainProblem(
+          'FISCAL_CERTIFICATE_HARDWARE',
+          hardwareCertificateMessage(certificate.kind),
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
       const crt = crtFromRegime(branch.crt, organization.taxRegime);
       const issuer = {
         document: branch.document ?? organization.document ?? '',
@@ -1482,8 +1831,15 @@ export class FiscalController {
       if (!stored || !organization || !branch?.state) {
         throw domainProblem(
           'FISCAL_SEFAZ',
-          'O certificado A1 desta filial não está mais disponível para cancelar na SEFAZ',
+          'O certificado desta filial não está mais disponível para cancelar na SEFAZ',
           HttpStatus.CONFLICT,
+        );
+      }
+      if (stored.keyMode === 'HARDWARE') {
+        throw domainProblem(
+          'FISCAL_CERTIFICATE_HARDWARE',
+          hardwareCertificateMessage(stored.kind),
+          HttpStatus.UNPROCESSABLE_ENTITY,
         );
       }
       const pfxBase64 = openSecret(stored.pfxSealed);
@@ -1562,6 +1918,7 @@ export class FiscalController {
         pisCst: products.pisCst,
         cofinsCst: products.cofinsCst,
         icmsRate: products.icmsRate,
+        icmsDestinationRate: products.icmsDestinationRate,
         pisRate: products.pisRate,
         cofinsRate: products.cofinsRate,
         ibsCbsCst: products.ibsCbsCst,
@@ -1888,6 +2245,7 @@ export class FiscalController {
       accessKey: document.accessKey,
       protocol: document.providerProtocol,
       authorized: document.status === 'AUTHORIZED',
+      contingency: (document.payload as { contingency?: boolean } | null)?.contingency === true,
       testDocument: document.environment !== 'PRODUCTION' || (document.providerProtocol ?? '').startsWith('SANDBOX'),
       consultUrl,
       qrPayload,
@@ -1930,7 +2288,10 @@ export class FiscalController {
           })
         : Promise.resolve(null),
     ]);
-    if (!organization || (!order && document.purpose !== 'PURCHASE_RETURN')) {
+    if (
+      !organization ||
+      (!order && document.purpose !== 'PURCHASE_RETURN' && document.purpose !== 'PURCHASE_ENTRY')
+    ) {
       throw new DomainError('Fiscal document not found', HttpStatus.NOT_FOUND);
     }
     const purchaseReturn = document.purchaseReturnId
@@ -1941,14 +2302,21 @@ export class FiscalController {
           ),
         })
       : null;
-    const purchase = purchaseReturn
+    const purchase = document.purchaseOrderId
       ? await this.database.db.query.purchaseOrders.findFirst({
           where: and(
             eq(purchaseOrders.organizationId, organizationId),
-            eq(purchaseOrders.id, purchaseReturn.purchaseOrderId),
+            eq(purchaseOrders.id, document.purchaseOrderId),
           ),
         })
-      : null;
+      : purchaseReturn
+        ? await this.database.db.query.purchaseOrders.findFirst({
+            where: and(
+              eq(purchaseOrders.organizationId, organizationId),
+              eq(purchaseOrders.id, purchaseReturn.purchaseOrderId),
+            ),
+          })
+        : null;
     const supplier = purchase
       ? await this.database.db.query.suppliers.findFirst({
           where: and(eq(suppliers.organizationId, organizationId), eq(suppliers.id, purchase.supplierId)),
@@ -2033,14 +2401,17 @@ export class FiscalController {
       number: document.number,
       series: document.series,
       emittedAt: document.authorizedAt ?? document.createdAt,
-      operation: document.purpose === 'SALE_RETURN' ? 'ENTRADA' : 'SAIDA',
+      operation:
+        document.purpose === 'SALE' ? 'SAIDA' : 'ENTRADA',
       nature:
         payload.nature ??
         (document.purpose === 'SALE_RETURN'
           ? 'Devolução de venda de mercadoria'
           : document.purpose === 'PURCHASE_RETURN'
             ? 'Devolução de compra para comercialização'
-            : 'Venda de mercadoria'),
+            : document.purpose === 'PURCHASE_ENTRY'
+              ? 'Compra para comercialização'
+              : 'Venda de mercadoria'),
       accessKey: document.accessKey,
       protocol: document.providerProtocol,
       environment: document.environment === 'PRODUCTION' ? 'PRODUCTION' : 'HOMOLOGATION',
@@ -2087,6 +2458,7 @@ export class FiscalController {
     principal: AuthenticatedUser,
     documentId: string,
     answer: SefazAnswer,
+    linkDown = false,
   ) {
     const document = await tx.query.fiscalDocuments.findFirst({
       where: and(
@@ -2123,6 +2495,47 @@ export class FiscalController {
       void signedXml;
       return { ...visible, idempotent: false };
     }
+    if (linkDown && document.kind === 'NFCE' && document.signedXml) {
+      const current =
+        document.payload && typeof document.payload === 'object'
+          ? (document.payload as Record<string, unknown>)
+          : {};
+      const deadline = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const [queued] = await tx
+        .update(fiscalDocuments)
+        .set({
+          status: 'QUEUED',
+          rejectionReason: null,
+          payload: {
+            ...current,
+            contingency: true,
+            contingencyDeadline: deadline,
+            note: 'SEFAZ sem resposta. NFC-e assinada em contingência offline. Transmitir em até 24 horas.',
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(fiscalDocuments.id, document.id))
+        .returning();
+      if (document.salesOrderId) {
+        await tx
+          .update(salesOrders)
+          .set({ fiscalStatus: 'PENDING', updatedAt: new Date() })
+          .where(eq(salesOrders.id, document.salesOrderId));
+      }
+      await tx.insert(auditEvents).values(
+        this.audit.event({
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'fiscal_document.contingency',
+          entityType: 'fiscal_document',
+          entityId: document.id,
+          payload: { deadline, reason: answer.reason },
+        }),
+      );
+      const { signedXml, ...visible } = queued!;
+      void signedXml;
+      return { ...visible, idempotent: false };
+    }
     assertFiscalTransition('QUEUED', 'REJECTED');
     const [rejected] = await tx
       .update(fiscalDocuments)
@@ -2140,7 +2553,7 @@ export class FiscalController {
   }
 }
 
-function sandboxAccessKey(input: {
+export function sandboxAccessKey(input: {
   state: string | null;
   document: string | null;
   series: string;
@@ -2165,7 +2578,7 @@ function sandboxAccessKey(input: {
   }
 }
 
-async function nextFiscalNumber(
+export async function nextFiscalNumber(
   tx: AppTransaction,
   organizationId: string,
   branchId: string,
@@ -2256,6 +2669,8 @@ export class FiscalCertificateController {
       .select({
         id: fiscalCertificates.id,
         branchId: fiscalCertificates.branchId,
+        kind: fiscalCertificates.kind,
+        keyMode: fiscalCertificates.keyMode,
         subject: fiscalCertificates.subject,
         notAfter: fiscalCertificates.notAfter,
         createdAt: fiscalCertificates.createdAt,
@@ -2278,26 +2693,29 @@ export class FiscalCertificateController {
       ),
     });
     if (!branch) throw new DomainError('Branch not found', HttpStatus.NOT_FOUND);
-    let opened: ReturnType<typeof openCertificate>;
+    let opened: ReturnType<typeof inspectCertificate>;
     try {
-      opened = openCertificate(input.pfxBase64, input.password);
+      opened = inspectCertificate(input.pfxBase64, input.password);
     } catch (error) {
       throw domainProblem(
         'FISCAL_CERTIFICATE',
-        error instanceof Error ? error.message : 'Certificado A1 inválido',
+        error instanceof Error ? error.message : 'Certificado inválido',
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
     if (opened.notAfter.getTime() < Date.now()) {
-      throw domainProblem('FISCAL_CERTIFICATE', 'Certificado A1 vencido', HttpStatus.UNPROCESSABLE_ENTITY);
+      throw domainProblem('FISCAL_CERTIFICATE', `Certificado ${opened.kind} vencido`, HttpStatus.UNPROCESSABLE_ENTITY);
     }
+    const storedPassword = opened.keyMode === 'FILE' ? input.password : '';
     const [saved] = await this.database.db
       .insert(fiscalCertificates)
       .values({
         organizationId: principal.organizationId,
         branchId: branch.id,
         pfxSealed: sealSecret(input.pfxBase64),
-        passwordSealed: sealSecret(input.password),
+        passwordSealed: sealSecret(storedPassword),
+        kind: opened.kind,
+        keyMode: opened.keyMode,
         subject: opened.subject,
         notAfter: opened.notAfter,
       })
@@ -2305,7 +2723,9 @@ export class FiscalCertificateController {
         target: [fiscalCertificates.organizationId, fiscalCertificates.branchId],
         set: {
           pfxSealed: sealSecret(input.pfxBase64),
-          passwordSealed: sealSecret(input.password),
+          passwordSealed: sealSecret(storedPassword),
+          kind: opened.kind,
+          keyMode: opened.keyMode,
           subject: opened.subject,
           notAfter: opened.notAfter,
         },
@@ -2313,6 +2733,8 @@ export class FiscalCertificateController {
       .returning({
         id: fiscalCertificates.id,
         branchId: fiscalCertificates.branchId,
+        kind: fiscalCertificates.kind,
+        keyMode: fiscalCertificates.keyMode,
         subject: fiscalCertificates.subject,
         notAfter: fiscalCertificates.notAfter,
       });
@@ -2323,7 +2745,7 @@ export class FiscalCertificateController {
         action: 'fiscal_certificate.saved',
         entityType: 'fiscal_certificate',
         entityId: saved!.id,
-        payload: { branchId: branch.id, subject: opened.subject },
+        payload: { branchId: branch.id, subject: opened.subject, kind: opened.kind, keyMode: opened.keyMode },
       }),
     );
     return saved;

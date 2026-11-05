@@ -1,10 +1,22 @@
 'use client';
 
-import { IconPencil, IconPlus, IconUsers } from '@tabler/icons-react';
+import {
+  IconDotsVertical,
+  IconEye,
+  IconEyeOff,
+  IconLock,
+  IconMail,
+  IconPencil,
+  IconPercentage,
+  IconUser,
+  IconUserOff,
+  IconUserPlus,
+} from '@tabler/icons-react';
 import Link from 'next/link';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/fields';
 import { Modal } from '@/components/ui/modal';
@@ -29,15 +41,59 @@ function roleTitle(member: Member): string {
   return member.roleName || (member.role === 'OWNER' ? 'Proprietário' : 'Sem função');
 }
 
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
+}
+
+function commissionLabel(value: Member['commissionPercent']): string {
+  if (value == null || value === '') return 'Sem comissão';
+  const text = String(value);
+  return `${text.replace('.', ',')}%`;
+}
+
+function strongPassword(): string {
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const digits = '23456789';
+  const symbols = '!@#$%*-_';
+  const all = lower + upper + digits + symbols;
+  const pick = (set: string) => set[crypto.getRandomValues(new Uint8Array(1))[0]! % set.length]!;
+  const chars = [pick(lower), pick(upper), pick(digits), pick(symbols)];
+  for (const byte of crypto.getRandomValues(new Uint8Array(12))) chars.push(all[byte % all.length]!);
+  const order = crypto.getRandomValues(new Uint8Array(chars.length));
+  return chars
+    .map((char, index) => ({ char, sort: order[index]! }))
+    .sort((left, right) => left.sort - right.sort)
+    .map((item) => item.char)
+    .join('');
+}
+
 export default function UsersPage(): React.ReactNode {
   const loader = useCallback(() => loadUsers(), []);
   const functionsLoader = useCallback(() => loadJobFunctions(), []);
   const { data, error, loading, reload } = useResource(loader, userResource);
   const functions = useResource(functionsLoader, jobFunctionResource);
   const [editing, setEditing] = useState<Member | 'new' | null>(null);
+  const [passwordFor, setPasswordFor] = useState<Member | null>(null);
+  const [statusFor, setStatusFor] = useState<Member | null>(null);
+  const [menuId, setMenuId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const assignable = (functions.data ?? []).filter((item) => item.active && !item.protected);
+
+  useEffect(() => {
+    if (!menuId) return;
+    function close(event: MouseEvent): void {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setMenuId(null);
+    }
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menuId]);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -88,6 +144,46 @@ export default function UsersPage(): React.ReactNode {
     }
   }
 
+  async function changePassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!passwordFor) return;
+    const password = String(new FormData(event.currentTarget).get('password') ?? '');
+    if (password.length < 12) {
+      setFailure('A senha precisa ter no mínimo 12 caracteres.');
+      return;
+    }
+    setFailure(null);
+    setSaving(true);
+    try {
+      await apiFetch(`users/${encodeURIComponent(passwordFor.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ password }),
+      });
+      setPasswordFor(null);
+    } catch (caught) {
+      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível alterar a senha.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function setActive(member: Member, active: boolean) {
+    setFailure(null);
+    setSaving(true);
+    try {
+      await apiFetch(`users/${encodeURIComponent(member.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active }),
+      });
+      setStatusFor(null);
+      await reload();
+    } catch (caught) {
+      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível alterar o acesso.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -96,10 +192,10 @@ export default function UsersPage(): React.ReactNode {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" asChild>
-              <Link href="/funcoes">Funções</Link>
+              <Link href="/funcoes">Gerenciar funções</Link>
             </Button>
             <Button onClick={() => setEditing('new')} disabled={functions.data != null && !assignable.length}>
-              <IconPlus className="size-4" />
+              <IconUserPlus className="size-4" />
               Novo usuário
             </Button>
           </div>
@@ -122,55 +218,126 @@ export default function UsersPage(): React.ReactNode {
           message="Cadastre a primeira pessoa que trabalhará nesta organização."
           action={
             <Button onClick={() => setEditing('new')} disabled={!assignable.length}>
+              <IconUserPlus className="size-4" />
               Novo usuário
             </Button>
           }
         />
       ) : null}
       {data?.length ? (
-        <Card>
-          <div className="divide-y">
-            {data.map((member) => (
-              <article
-                key={member.id}
-                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-                    <IconUsers className="size-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">{member.name}</p>
-                    <p className="truncate text-sm text-muted">{member.email}</p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={member.active ? 'success' : 'neutral'}>
-                    {member.active ? 'Ativo' : 'Inativo'}
-                  </Badge>
-                  <span className="text-sm text-muted">{roleTitle(member)}</span>
-                  {!isOwner(member) && member.commissionPercent != null ? (
-                    <span className="text-sm">{member.commissionPercent}%</span>
-                  ) : null}
-                  <Button
-                    variant="ghost"
-                    className="min-h-9 px-3"
-                    onClick={() => setEditing(member)}
-                  >
-                    <IconPencil className="size-4" />
-                    Editar
-                  </Button>
-                </div>
-              </article>
-            ))}
+        <Card className="overflow-hidden p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead className="border-b bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Usuário</th>
+                  <th className="px-4 py-3 font-semibold">Função</th>
+                  <th className="px-4 py-3 font-semibold">Comissão</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 text-right font-semibold">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.map((member) => (
+                  <tr key={member.id} className="border-b last:border-b-0">
+                    <td className="px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-semibold text-primary">
+                          {initials(member.name)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold">{member.name}</p>
+                          <p className="truncate text-muted">{member.email}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge tone={isOwner(member) ? 'success' : 'neutral'}>{roleTitle(member)}</Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge>{commissionLabel(member.commissionPercent)}</Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge tone={member.active ? 'success' : 'neutral'}>
+                        {member.active ? 'Ativo' : 'Inativo'}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div
+                        className="relative inline-flex"
+                        ref={menuId === member.id ? menuRef : undefined}
+                      >
+                        <Button
+                          variant="ghost"
+                          className="size-9 min-h-9 px-0"
+                          aria-label={`Ações de ${member.name}`}
+                          aria-expanded={menuId === member.id}
+                          onClick={() => setMenuId((current) => (current === member.id ? null : member.id))}
+                        >
+                          <IconDotsVertical className="size-4" />
+                        </Button>
+                        {menuId === member.id ? (
+                          <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-border bg-surface p-1 text-left shadow-card">
+                            <MenuButton
+                              icon={IconPencil}
+                              label="Editar"
+                              onClick={() => {
+                                setFailure(null);
+                                setMenuId(null);
+                                setEditing(member);
+                              }}
+                            />
+                            <MenuButton
+                              icon={IconLock}
+                              label="Alterar senha"
+                              onClick={() => {
+                                setFailure(null);
+                                setMenuId(null);
+                                setPasswordFor(member);
+                              }}
+                            />
+                            {isOwner(member) ? null : (
+                              <MenuButton
+                                icon={IconUserOff}
+                                label={member.active ? 'Desativar' : 'Reativar'}
+                                danger={member.active}
+                                onClick={() => {
+                                  setFailure(null);
+                                  setMenuId(null);
+                                  setStatusFor(member);
+                                }}
+                              />
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </Card>
       ) : null}
       <Modal
         open={editing !== null}
-        title={editing === 'new' ? 'Novo usuário' : 'Editar acesso'}
-        description="O papel vem das funções desta empresa."
+        title={
+          editing === 'new' ? (
+            <span className="inline-flex items-center gap-2">
+              <IconUserPlus className="size-5 text-primary" aria-hidden="true" />
+              Adicionar novo usuário
+            </span>
+          ) : (
+            'Editar acesso'
+          )
+        }
+        description={
+          editing === 'new'
+            ? 'O papel vem das funções desta empresa. A senha inicial não fica visível depois de salvar.'
+            : 'Nome e e-mail identificam a pessoa. O papel e a comissão são os dados que esta tela altera.'
+        }
         onClose={() => {
+          if (saving) return;
           setEditing(null);
           setFailure(null);
         }}
@@ -188,73 +355,219 @@ export default function UsersPage(): React.ReactNode {
         <form
           id="user-form"
           key={editing === 'new' ? 'new' : editing?.id ?? 'closed'}
-          className="grid gap-5 sm:grid-cols-2"
+          className="grid gap-6"
           onSubmit={(event) => void save(event)}
         >
-          {failure ? (
-            <div className="sm:col-span-2">
-              <InlineAlert tone="danger">{failure}</InlineAlert>
-            </div>
+          {failure && editing ? (
+            <InlineAlert tone="danger">{failure}</InlineAlert>
           ) : null}
           {editing === 'new' ? (
-            <>
-              <Field id="user-name" label="Nome" required>
-                <Input id="user-name" name="name" required autoFocus />
-              </Field>
-              <Field id="user-email" label="E-mail" required>
-                <Input id="user-email" name="email" type="email" required />
-              </Field>
-              <div className="sm:col-span-2">
-                <Field
-                  id="user-password"
-                  label="Senha inicial"
-                  required
-                  hint="Use pelo menos 12 caracteres."
-                >
-                  <Input
-                    id="user-password"
-                    name="password"
-                    type="password"
-                    minLength={12}
-                    required
-                  />
+            <section className="grid gap-4">
+              <h3 className="text-sm font-semibold">Credenciais de acesso</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field id="user-name" label="Nome completo" required>
+                  <IconInput icon={IconUser}>
+                    <Input id="user-name" name="name" required autoFocus className="pl-10" />
+                  </IconInput>
                 </Field>
+                <Field id="user-email" label="E-mail" required>
+                  <IconInput icon={IconMail}>
+                    <Input id="user-email" name="email" type="email" required autoComplete="off" className="pl-10" />
+                  </IconInput>
+                </Field>
+                <div className="sm:col-span-2">
+                  <PasswordField id="user-password" label="Senha inicial" />
+                </div>
               </div>
-            </>
+            </section>
+          ) : editing ? (
+            <div className="rounded-xl border border-border bg-surface-subtle px-3 py-2.5 text-sm">
+              <p className="font-semibold">{editing.name}</p>
+              <p className="text-muted">{editing.email}</p>
+            </div>
           ) : null}
-          <RoleField
-            editing={editing}
-            assignable={assignable}
-            functionsReady={functions.data != null}
-          />
-          {editing && editing !== 'new' && isOwner(editing) ? null : (
-            <Field id="user-commission" label="Comissão (%)" hint="Vazio significa sem comissão.">
-              <Input
-                id="user-commission"
-                name="commissionPercent"
-                type="number"
-                min="0"
-                max="100"
-                step="0.01"
-                defaultValue={editing && editing !== 'new' ? (editing.commissionPercent ?? '') : ''}
+          <section className="grid gap-4">
+            <h3 className="text-sm font-semibold">Atribuição de perfil e comissão</h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <RoleField
+                editing={editing}
+                assignable={assignable}
+                functionsReady={functions.data != null}
               />
-            </Field>
-          )}
-          {editing && editing !== 'new' ? (
-            <label className="flex min-h-11 items-center gap-3 rounded-xl border px-3 text-sm font-medium sm:col-span-2">
-              <input
-                name="active"
-                type="checkbox"
-                defaultChecked={editing.active}
-                disabled={isOwner(editing)}
-                className="size-4 accent-primary"
-              />
-              Pode acessar o sistema
-            </label>
-          ) : null}
+              {editing && editing !== 'new' && isOwner(editing) ? null : (
+                <Field
+                  id="user-commission"
+                  label="Comissão (%)"
+                  hint="Deixe zerado caso o usuário não receba comissão."
+                >
+                  <IconInput icon={IconPercentage}>
+                    <Input
+                      id="user-commission"
+                      name="commissionPercent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      placeholder="0.00"
+                      className="pl-10"
+                      defaultValue={editing && editing !== 'new' ? (editing.commissionPercent ?? '') : ''}
+                    />
+                  </IconInput>
+                </Field>
+              )}
+              {editing && editing !== 'new' ? (
+                <label className="flex min-h-11 items-center gap-3 rounded-xl border border-border px-3 text-sm font-medium sm:col-span-2">
+                  <input
+                    name="active"
+                    type="checkbox"
+                    defaultChecked={editing.active}
+                    disabled={isOwner(editing)}
+                    className="size-4 accent-primary"
+                  />
+                  Pode acessar o sistema
+                </label>
+              ) : null}
+            </div>
+          </section>
         </form>
       </Modal>
+      <Modal
+        open={passwordFor !== null}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <IconLock className="size-5 text-primary" aria-hidden="true" />
+            Alterar senha
+          </span>
+        }
+        description={passwordFor ? `Nova senha de ${passwordFor.name}. A senha anterior deixa de valer.` : undefined}
+        onClose={() => {
+          if (saving) return;
+          setPasswordFor(null);
+          setFailure(null);
+        }}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPasswordFor(null)} disabled={saving}>
+              Cancelar
+            </Button>
+            <Button type="submit" form="password-form" disabled={saving}>
+              {saving ? 'Salvando...' : 'Alterar senha'}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="password-form"
+          key={passwordFor?.id ?? 'closed'}
+          className="grid gap-4"
+          onSubmit={(event) => void changePassword(event)}
+        >
+          {failure && passwordFor ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
+          <PasswordField id="user-new-password" label="Nova senha" />
+        </form>
+      </Modal>
+      <ConfirmModal
+        open={statusFor !== null}
+        title={statusFor?.active ? 'Desativar usuário' : 'Reativar usuário'}
+        description={
+          statusFor?.active
+            ? `${statusFor.name} deixa de entrar nesta empresa. A conta não é apagada.`
+            : `${statusFor?.name ?? 'Esta pessoa'} volta a entrar com a senha atual.`
+        }
+        confirmLabel={statusFor?.active ? 'Desativar' : 'Reativar'}
+        pendingLabel="Salvando..."
+        submitting={saving}
+        error={failure}
+        danger={statusFor?.active === true}
+        onClose={() => {
+          if (saving) return;
+          setStatusFor(null);
+          setFailure(null);
+        }}
+        onConfirm={() => {
+          if (statusFor) void setActive(statusFor, !statusFor.active);
+        }}
+      />
     </div>
+  );
+}
+
+function MenuButton({
+  icon: Icon,
+  label,
+  danger = false,
+  onClick,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  danger?: boolean;
+  onClick: () => void;
+}): React.ReactNode {
+  return (
+    <button
+      type="button"
+      className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium hover:bg-surface-subtle ${danger ? 'text-danger' : ''}`}
+      onClick={onClick}
+    >
+      <Icon className="size-4" />
+      {label}
+    </button>
+  );
+}
+
+function IconInput({
+  icon: Icon,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+}): React.ReactNode {
+  return (
+    <div className="relative">
+      <Icon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+      {children}
+    </div>
+  );
+}
+
+function PasswordField({ id, label }: { id: string; label: string }): React.ReactNode {
+  const [value, setValue] = useState('');
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field id={id} label={label} required hint="Mínimo de 12 caracteres.">
+      <div className="relative">
+        <IconLock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+        <Input
+          id={id}
+          name="password"
+          type={visible ? 'text' : 'password'}
+          autoComplete="new-password"
+          minLength={12}
+          required
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className="pr-11 pl-10"
+        />
+        <button
+          type="button"
+          className="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-surface-subtle hover:text-foreground"
+          aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
+          onClick={() => setVisible((current) => !current)}
+        >
+          {visible ? <IconEyeOff className="size-4" /> : <IconEye className="size-4" />}
+        </button>
+      </div>
+      <button
+        type="button"
+        className="mt-2 text-xs font-semibold text-primary"
+        onClick={() => {
+          setValue(strongPassword());
+          setVisible(true);
+        }}
+      >
+        Gerar senha forte
+      </button>
+    </Field>
   );
 }
 

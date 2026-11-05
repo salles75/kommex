@@ -18,6 +18,19 @@ export function ProductImportPanel({
   const [uploading, setUploading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
+  async function downloadProducts() {
+    setDownloading(true);
+    setFailure(null);
+    try {
+      const file = await apiFetch<{ fileName: string; contentBase64: string }>('products/export');
+      downloadBase64(file.fileName, file.contentBase64);
+    } catch (caught) {
+      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível baixar os produtos.');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   async function downloadTemplate() {
     setDownloading(true);
     setFailure(null);
@@ -47,7 +60,7 @@ export function ProductImportPanel({
       });
       setOpen(false);
       await onImported(
-        `${result.created} produto(s) cadastrado(s). Detalhes fiscais e medidas ficam na edição.`,
+        `${result.created} produto(s) cadastrado(s). Impostos enviados na planilha já ficam no produto.`,
       );
     } catch (caught) {
       setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível importar a planilha.');
@@ -58,13 +71,17 @@ export function ProductImportPanel({
 
   return (
     <>
+      {!open && failure ? <InlineAlert>{failure}</InlineAlert> : null}
+      <Button variant="secondary" disabled={downloading || uploading} onClick={() => void downloadProducts()}>
+        {downloading ? 'Baixando...' : 'Baixar produtos'}
+      </Button>
       <Button variant="secondary" onClick={() => setOpen(true)}>
         Importar planilha
       </Button>
       <Modal
         open={open}
         title="Cadastrar produtos por planilha"
-        description="Nome, tipo, situação, categoria, unidade, preços e código de barras. O saldo de estoque não entra por aqui."
+        description="Nome, tipo, situação, categoria, unidade, preços, código de barras e os impostos do produto. O saldo de estoque não entra por aqui."
         onClose={() => setOpen(false)}
         footer={
           <Button variant="secondary" onClick={() => setOpen(false)} disabled={downloading || uploading}>
@@ -94,7 +111,7 @@ export function ProductImportPanel({
             </label>
           </div>
           <p className="text-sm text-muted">
-            Tipo e situação são listas: Produto ou Serviço, À venda ou Fora de venda. NCM, peso e medidas continuam na edição de cada produto.
+            Tipo e situação são listas. NCM, CEST, origem, CFOP, ICMS, PIS e COFINS são opcionais. CEST é o código da substituição tributária. O cadastro não guarda IPI.
           </p>
         </div>
       </Modal>

@@ -18,7 +18,7 @@ export class ReportsController {
     @Query(new ZodValidationPipe(salesDayQuerySchema)) query: SalesDayQuery,
   ) {
     assertPermission(principal, 'reports.read');
-    return loadSalesDay(this.database, principal.organizationId, query.date);
+    return loadSalesDay(this.database, principal.organizationId, query.date, query.span === '7' ? 7 : 1);
   }
 
   @Get('charts')
@@ -36,7 +36,12 @@ export class ReportsController {
     @Query(new ZodValidationPipe(salesDayQuerySchema)) query: SalesDayQuery,
   ) {
     assertPermission(principal, 'reports.read');
-    return buildReportsWorkbook(this.database, principal.organizationId, query.date);
+    return buildReportsWorkbook(
+      this.database,
+      principal.organizationId,
+      query.date,
+      query.span === '7' ? 7 : 1,
+    );
   }
 
   @Get('commissions')

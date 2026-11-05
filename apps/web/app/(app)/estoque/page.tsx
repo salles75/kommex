@@ -16,11 +16,12 @@ import { InventoryNav } from '@/components/layout/inventory-nav';
 import { usePermission } from '@/lib/access';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/fields';
-import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
+import { CountLabel, EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch } from '@/lib/api';
+import { createIdempotencyKey } from '@/lib/idempotency';
 import type { CreateInventoryMovementRequest } from '@/lib/contract-types';
 import { formatLocationOccupancy, formatNumber } from '@/lib/format';
 import { searchByKeywords } from '@/lib/product-search';
@@ -156,16 +157,12 @@ export default function InventoryPage(): React.ReactNode {
               ],
             },
           ]}
-          count={
-            <>
-              {filtered.length} {filtered.length === 1 ? 'saldo' : 'saldos'}
-            </>
-          }
+          count={<CountLabel loading={loading} value={filtered.length} singular="saldo" plural="saldos" />}
         />
       }
     >
-      {data?.stock.length ? (
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+      {data ? (
+        <div className="mb-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <InventoryMetric label="Saldo total" value={formatNumber(totalQuantity)} icon={IconBoxMultiple} />
           <InventoryMetric
             label="Reservado"
@@ -258,16 +255,16 @@ export default function InventoryPage(): React.ReactNode {
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[720px] text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
+                <thead className="sticky top-0 z-10 bg-surface-subtle text-xs font-medium uppercase tracking-wide text-muted">
                   <tr>
-                    <th className="px-3 py-2 font-semibold">Produto</th>
-                    <th className="px-3 py-2 font-semibold">Depósito</th>
-                    <th className="px-3 py-2 font-semibold">Endereço</th>
-                    <th className="px-3 py-2 text-right font-semibold">Físico</th>
-                    <th className="px-3 py-2 text-right font-semibold">Reservado</th>
-                    <th className="px-3 py-2 text-right font-semibold">Disponível</th>
-                    <th className="px-3 py-2 text-right font-semibold">Mínimo</th>
-                    <th className="px-3 py-2 font-semibold">Situação</th>
+                    <th className="px-3 py-2">Produto</th>
+                    <th className="px-3 py-2">Depósito</th>
+                    <th className="px-3 py-2">Endereço WMS</th>
+                    <th className="px-3 py-2 text-right">Físico</th>
+                    <th className="px-3 py-2 text-right">Reservado</th>
+                    <th className="px-3 py-2 text-right">Disponível</th>
+                    <th className="px-3 py-2 text-right">Mínimo</th>
+                    <th className="px-3 py-2">Situação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -275,7 +272,7 @@ export default function InventoryPage(): React.ReactNode {
                     const low =
                       item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
                     return (
-                      <tr key={item.id} className="hover:bg-surface-subtle">
+                      <tr key={item.id} className="transition-colors hover:bg-surface-subtle">
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
                             <span className="rounded-md p-1.5 text-muted">
@@ -350,14 +347,20 @@ function InventoryMetric({
   attention?: boolean;
 }): React.ReactNode {
   return (
-    <Card className="p-3">
+    <Card className="p-4">
       <div className="flex items-center gap-2">
-        <span className={attention ? 'rounded-md p-1.5 text-warning' : 'rounded-md p-1.5 text-muted'}>
+        <span
+          className={
+            attention
+              ? 'grid size-8 place-items-center rounded-lg bg-warning-soft text-warning'
+              : 'grid size-8 place-items-center rounded-lg bg-primary-soft text-primary'
+          }
+        >
           <Icon className="size-4" />
         </span>
         <p className="text-xs font-medium text-muted">{label}</p>
       </div>
-      <p className="mt-2 text-xl font-semibold tracking-tight">{value}</p>
+      <p className="mt-3 text-xl font-semibold tracking-tight tabular-nums">{value}</p>
     </Card>
   );
 }
@@ -402,7 +405,7 @@ function MovementForm({
       type: String(form.get('type') ?? 'RECEIPT') as CreateInventoryMovementRequest['type'],
       quantity: Number(form.get('quantity')),
       reason: String(form.get('reason') ?? '').trim(),
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: createIdempotencyKey(),
     };
 
     try {

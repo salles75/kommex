@@ -39,13 +39,58 @@ function tokenize(value: string): string[] {
     .map((token) => UNIT_WORDS[token] ?? token);
 }
 
-function tokenHit(productToken: string, queryToken: string): 'exact' | 'prefix' | null {
+function tokenHit(productToken: string, queryToken: string): 'exact' | 'prefix' | 'near' | null {
   if (productToken === queryToken) return 'exact';
   if (queryToken.length < 2) return null;
   if (/^\d+$/.test(queryToken)) {
     return queryToken.length >= 4 && productToken.startsWith(queryToken) ? 'prefix' : null;
   }
-  return productToken.startsWith(queryToken) ? 'prefix' : null;
+  if (productToken.startsWith(queryToken)) return 'prefix';
+  if (queryToken.length < 5 || productToken.length < 5) return null;
+  const limit = queryToken.length >= 8 ? 2 : 1;
+  if (editDistance(queryToken, productToken) <= limit) return 'near';
+  const queryKey = phoneticKey(queryToken);
+  const productKey = phoneticKey(productToken);
+  if (queryKey.length >= 3 && queryKey === productKey) return 'near';
+  return null;
+}
+
+function phoneticKey(token: string): string {
+  return token
+    .replace(/ch/g, 'x')
+    .replace(/lh/g, 'l')
+    .replace(/nh/g, 'n')
+    .replace(/ph/g, 'f')
+    .replace(/qu/g, 'k')
+    .replace(/ss/g, 's')
+    .replace(/rr/g, 'r')
+    .replace(/sc/g, 's')
+    .replace(/[ckq]/g, 'k')
+    .replace(/[sz]/g, 's')
+    .replace(/h/g, '')
+    .replace(/y/g, 'i')
+    .replace(/w/g, 'v')
+    .replace(/[aeiou]/g, '');
+}
+
+function editDistance(left: string, right: string): number {
+  if (Math.abs(left.length - right.length) > 2) return 3;
+  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= left.length; row += 1) {
+    let diagonal = previous[0] ?? 0;
+    previous[0] = row;
+    let best = row;
+    for (let column = 1; column <= right.length; column += 1) {
+      const saved = previous[column] ?? 0;
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1;
+      const next = Math.min((previous[column - 1] ?? 0) + 1, saved + 1, diagonal + cost);
+      diagonal = saved;
+      previous[column] = next;
+      if (next < best) best = next;
+    }
+    if (best > 2) return 3;
+  }
+  return previous[right.length] ?? 3;
 }
 
 function scoreText(parts: Array<string | null | undefined>, query: string): number | null {
@@ -55,7 +100,7 @@ function scoreText(parts: Array<string | null | undefined>, query: string): numb
   const tokens = tokenize(present.join(' '));
   let score = 0;
   for (const queryToken of queryTokens) {
-    let best: 'exact' | 'prefix' | null = null;
+    let best: 'exact' | 'prefix' | 'near' | null = null;
     for (const token of tokens) {
       const hit = tokenHit(token, queryToken);
       if (hit === 'exact') {
@@ -63,9 +108,10 @@ function scoreText(parts: Array<string | null | undefined>, query: string): numb
         break;
       }
       if (hit === 'prefix') best = 'prefix';
+      else if (hit === 'near' && best === null) best = 'near';
     }
     if (!best) return null;
-    score += best === 'exact' ? 20 : 8;
+    score += best === 'exact' ? 20 : best === 'prefix' ? 8 : 4;
   }
   const compactQuery = fold(query).replace(/[^a-z0-9]/g, '');
   if (

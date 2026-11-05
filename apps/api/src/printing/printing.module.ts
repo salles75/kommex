@@ -67,6 +67,14 @@ export class PrintingController {
     return this.printing.spoolSale(principal, id, kind);
   }
 
+  @Get('sales/:id/slip')
+  paymentSlip(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.printing.paymentSlip(principal, id);
+  }
+
   @Get('sales/:id')
   sale(
     @CurrentTenant() principal: AuthenticatedUser,

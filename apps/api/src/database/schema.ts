@@ -155,7 +155,11 @@ export const branches = pgTable(
       .default('HOMOLOGATION'),
     crt: varchar('crt', { length: 1 }),
     nfeSeries: varchar('nfe_series', { length: 10 }).notNull().default('1'),
-    nfceSeries: varchar('nfce_series', { length: 10 }).notNull().default('1'),
+    nfceSeries: varchar('nfce_series', { length: 10 }).notNull().default('100'),
+    nfceMaxAmount: numeric('nfce_max_amount', { precision: 14, scale: 2 }).notNull().default('10000'),
+    nfceContingencyMaxAmount: numeric('nfce_contingency_max_amount', { precision: 14, scale: 2 })
+      .notNull()
+      .default('200000'),
     nfceCscId: varchar('nfce_csc_id', { length: 10 }),
     nfceCscToken: varchar('nfce_csc_token', { length: 80 }),
     nfceCancelMinutes: integer('nfce_cancel_minutes').notNull().default(30),
@@ -373,6 +377,7 @@ export const products = pgTable(
     pisCst: varchar('pis_cst', { length: 2 }),
     cofinsCst: varchar('cofins_cst', { length: 2 }),
     icmsRate: numeric('icms_rate', { precision: 7, scale: 4 }),
+    icmsDestinationRate: numeric('icms_destination_rate', { precision: 7, scale: 4 }),
     pisRate: numeric('pis_rate', { precision: 7, scale: 4 }),
     cofinsRate: numeric('cofins_rate', { precision: 7, scale: 4 }),
     ibsCbsCst: varchar('ibs_cbs_cst', { length: 3 }),
@@ -1472,6 +1477,7 @@ export const salePayments = pgTable('sale_payments', {
   method: varchar('method', { length: 20 }).notNull(),
   amount: numeric('amount', { precision: 19, scale: 4 }).notNull(),
   voucherId: uuid('voucher_id'),
+  authorizationCode: varchar('authorization_code', { length: 40 }),
   createdBy: uuid('created_by')
     .notNull()
     .references(() => users.id),
@@ -1512,6 +1518,8 @@ export const fiscalCertificates = pgTable(
     branchId: uuid('branch_id').notNull(),
     pfxSealed: text('pfx_sealed').notNull(),
     passwordSealed: text('password_sealed').notNull(),
+    kind: varchar('kind', { length: 2 }).notNull().default('A1'),
+    keyMode: varchar('key_mode', { length: 16 }).notNull().default('FILE'),
     subject: text('subject').notNull(),
     notAfter: timestamp('not_after', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1531,6 +1539,7 @@ export const fiscalDocuments = pgTable(
       .references(() => organizations.id),
     branchId: uuid('branch_id').notNull(),
     salesOrderId: uuid('sales_order_id'),
+    purchaseOrderId: uuid('purchase_order_id'),
     purpose: varchar('purpose', { length: 20 }).notNull().default('SALE'),
     referencedAccessKey: varchar('referenced_access_key', { length: 44 }),
     salesReturnId: uuid('sales_return_id'),
@@ -1565,6 +1574,41 @@ export const fiscalDocuments = pgTable(
   (table) => [
     uniqueIndex('fiscal_documents_org_id_uq').on(table.organizationId, table.id),
     uniqueIndex('fiscal_documents_org_key_uq').on(table.organizationId, table.idempotencyKey),
+  ],
+);
+
+export const fiscalCorrections = pgTable(
+  'fiscal_corrections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    fiscalDocumentId: uuid('fiscal_document_id').notNull(),
+    sequence: integer('sequence').notNull(),
+    text: text('text').notNull(),
+    protocol: varchar('protocol', { length: 60 }),
+    idempotencyKey: varchar('idempotency_key', { length: 120 }).notNull(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('fiscal_corrections_org_id_uq').on(table.organizationId, table.id),
+    uniqueIndex('fiscal_corrections_org_key_uq').on(table.organizationId, table.idempotencyKey),
+    uniqueIndex('fiscal_corrections_document_sequence_uq').on(
+      table.organizationId,
+      table.fiscalDocumentId,
+      table.sequence,
+    ),
+    foreignKey({
+      name: 'fiscal_corrections_document_fk',
+      columns: [table.organizationId, table.fiscalDocumentId],
+      foreignColumns: [fiscalDocuments.organizationId, fiscalDocuments.id],
+    }),
+    check('fiscal_corrections_sequence_ck', sql`${table.sequence} between 1 and 20`),
+    check('fiscal_corrections_text_ck', sql`char_length(btrim(${table.text})) between 15 and 1000`),
   ],
 );
 
@@ -1691,6 +1735,8 @@ export const printers = pgTable(
     active: boolean('active').notNull().default(true),
     isDefault: boolean('is_default').notNull().default(false),
     systemName: varchar('system_name', { length: 120 }),
+    networkHost: varchar('network_host', { length: 80 }),
+    networkPort: integer('network_port').notNull().default(9100),
     ...timestamps,
   },
   (table) => [
@@ -1702,6 +1748,7 @@ export const printers = pgTable(
     check('printers_role_ck', sql`${table.role} in ('RECEIPT', 'QUOTE', 'INVOICE')`),
     check('printers_paper_ck', sql`${table.paper} in ('THERMAL_58', 'THERMAL_80', 'A4')`),
     check('printers_copies_ck', sql`${table.copies} between 1 and 5`),
+    check('printers_network_port_ck', sql`${table.networkPort} between 1 and 65535`),
     check(
       'printers_system_name_ck',
       sql`${table.systemName} is null or length(btrim(${table.systemName})) > 0`,

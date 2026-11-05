@@ -7,19 +7,28 @@ export function FormSection({
   title,
   description,
   disabled = false,
+  icon: Icon,
   children,
 }: {
   id: string;
   title: string;
   description?: string;
   disabled?: boolean;
+  icon?: React.ComponentType<{ className?: string }>;
   children: React.ReactNode;
 }): React.ReactNode {
   return (
     <Card className="scroll-mt-24 p-5 sm:p-6">
-      <div id={id}>
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+      <div id={id} className="flex items-start gap-3">
+        {Icon ? (
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+            <Icon className="size-5" aria-hidden="true" />
+          </span>
+        ) : null}
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+        </div>
       </div>
       <fieldset disabled={disabled} className="m-0 mt-5 grid min-w-0 gap-5 border-0 p-0 sm:grid-cols-2">
         {children}

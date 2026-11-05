@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Public_Sans, Source_Serif_4 } from 'next/font/google';
 
 import '@/app/globals.css';
+import { PwaRegister } from '@/components/layout/pwa-register';
 import { ThemeSync } from '@/components/layout/theme-sync';
 
 const sans = Public_Sans({
@@ -20,14 +21,11 @@ export const metadata: Metadata = {
     template: '%s | Kommex',
   },
   description: 'Gestão comercial, estoque e vendas em um só lugar.',
+  applicationName: 'Kommex',
+  appleWebApp: { capable: true, title: 'Kommex' },
 };
 
-const themeScript = `
-  try {
-    const saved = localStorage.getItem("kommex-theme");
-    document.documentElement.dataset.theme = saved === "dark" ? "dark" : "light";
-  } catch {}
-`;
+const themeScript = `(function(){try{var saved=localStorage.getItem("kommex-theme");var theme=saved==="dark"?"dark":"light";var root=document.documentElement;root.dataset.theme=theme;root.style.colorScheme=theme;}catch(e){}})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
@@ -36,7 +34,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="font-sans antialiased">
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <ThemeSync />
+        <PwaRegister />
         {children}
       </body>
     </html>

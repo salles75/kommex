@@ -89,6 +89,8 @@ export const updateBranchRequestSchema = z
       .optional(),
     nfeSeries: z.string().trim().min(1).max(10).optional(),
     nfceSeries: z.string().trim().min(1).max(10).optional(),
+    nfceMaxAmount: decimalInputSchema.positive().max(999_999_999).optional(),
+    nfceContingencyMaxAmount: decimalInputSchema.positive().max(999_999_999).optional(),
     nfceCscId: optionalText(10),
     nfceCscToken: optionalText(80),
     nfceCancelMinutes: z.number().int().min(1).max(10080).optional(),
@@ -113,6 +115,7 @@ export const updateUserRequestSchema = z
     roleId: uuidSchema.optional(),
     active: z.boolean().optional(),
     commissionPercent: decimalInputSchema.min(0).max(100).nullable().optional(),
+    password: z.string().min(12).max(200).optional(),
   })
   .strict();
 
@@ -172,7 +175,7 @@ export const uploadFiscalCertificateRequestSchema = z
   .object({
     branchId: uuidSchema,
     pfxBase64: z.string().trim().min(32).max(200_000),
-    password: z.string().min(1).max(200),
+    password: z.string().max(200),
   })
   .strict();
 export type UploadFiscalCertificateRequest = z.infer<typeof uploadFiscalCertificateRequestSchema>;
@@ -181,6 +184,7 @@ export const issueFiscalDocumentRequestSchema = z
   .object({
     salesOrderId: uuidSchema,
     kind: fiscalKindSchema,
+    contingency: z.boolean().optional(),
     idempotencyKey: idempotencyKeySchema,
     items: z
       .array(
@@ -197,6 +201,14 @@ export const issueFiscalDocumentRequestSchema = z
   })
   .strict();
 export type IssueFiscalDocumentRequest = z.infer<typeof issueFiscalDocumentRequestSchema>;
+
+export const correctFiscalDocumentRequestSchema = z
+  .object({
+    text: z.string().trim().min(15).max(1000),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+export type CorrectFiscalDocumentRequest = z.infer<typeof correctFiscalDocumentRequestSchema>;
 
 export const issueReturnFiscalDocumentRequestSchema = z
   .object({
@@ -282,6 +294,7 @@ export type CreatePriceBreakRequest = z.infer<typeof createPriceBreakRequestSche
 export const salesDayQuerySchema = z
   .object({
     date: isoDateSchema,
+    span: z.enum(['1', '7']).optional(),
   })
   .strict();
 export type SalesDayQuery = z.infer<typeof salesDayQuerySchema>;

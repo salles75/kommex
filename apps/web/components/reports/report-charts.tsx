@@ -48,11 +48,13 @@ export function ColumnChart({
   formatValue,
   empty,
   activeLabel,
+  onSelect,
 }: {
-  rows: Array<{ label: string; value: number }>;
+  rows: Array<{ label: string; value: number; id?: string }>;
   formatValue: (value: number) => string;
   empty: string;
   activeLabel?: string;
+  onSelect?: (id: string) => void;
 }): React.ReactNode {
   if (rows.length === 0) return <p className="text-sm text-muted">{empty}</p>;
   const max = Math.max(...rows.map((row) => row.value), 1);
@@ -62,19 +64,22 @@ export function ColumnChart({
         const active = row.label === activeLabel;
         const height = row.value <= 0 ? 0 : Math.max((row.value / max) * 100, 8);
         return (
-          <li
-            key={row.label}
-            className={`rounded-lg border px-2 py-2 ${active ? 'border-primary bg-primary-soft' : 'border-border'}`}
-          >
-            <p className={`text-xs ${active ? 'font-semibold' : 'text-muted'}`}>{row.label}</p>
-            <div className="mt-2 flex h-16 items-end rounded-md bg-surface-subtle">
-              <div
-                className={`w-full rounded-md ${active ? 'bg-primary' : 'bg-primary/55'}`}
-                style={{ height: `${height}%` }}
-                title={formatValue(row.value)}
-              />
-            </div>
-            <p className={`mt-2 text-xs tabular-nums ${active ? 'font-semibold' : ''}`}>{formatValue(row.value)}</p>
+          <li key={row.id ?? row.label}>
+            <button
+              type="button"
+              className={`w-full rounded-lg border px-2 py-2 text-left ${active ? 'border-primary bg-primary-soft' : 'border-border hover:border-primary/40'}`}
+              onClick={() => (row.id && onSelect ? onSelect(row.id) : undefined)}
+            >
+              <p className={`text-xs ${active ? 'font-semibold' : 'text-muted'}`}>{row.label}</p>
+              <div className="mt-2 flex h-16 items-end rounded-md bg-surface-subtle">
+                <div
+                  className={`w-full rounded-md ${active ? 'bg-primary' : 'bg-primary/55'}`}
+                  style={{ height: `${height}%` }}
+                  title={formatValue(row.value)}
+                />
+              </div>
+              <p className={`mt-2 text-xs tabular-nums ${active ? 'font-semibold' : ''}`}>{formatValue(row.value)}</p>
+            </button>
           </li>
         );
       })}
@@ -132,7 +137,10 @@ export function PieChart({
               />
               <span className="truncate">{slice.label}</span>
             </span>
-            <span className="shrink-0 tabular-nums text-muted">{formatValue(slice.value)}</span>
+            <span className="shrink-0 tabular-nums text-muted">
+              {((slice.value / total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ·{' '}
+              {formatValue(slice.value)}
+            </span>
           </li>
         ))}
       </ul>
