@@ -17,6 +17,7 @@ import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
 import { cashResource, loadCash, loadSales, salesLoadedFromCache, salesResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 type Dialog = 'terminal' | 'supply' | 'withdrawal' | 'close' | null;
 
@@ -123,7 +124,7 @@ export default function CashPage(): React.ReactNode {
       setDialog(null);
       await reload();
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : message);
+      setFailure(describeFailure(caught, message));
     } finally {
       setBusy(false);
     }
@@ -381,7 +382,7 @@ export default function CashPage(): React.ReactNode {
                                 : `Venda ${order.number} recebida. A NFC-e abriu na tela porque não há impressora de cupom vinculada.`,
                           );
                         } catch (caught) {
-                          const reason = caught instanceof ApiError ? caught.message : 'não foi possível emitir a NFC-e';
+                          const reason = describeFailure(caught, 'não foi possível emitir a NFC-e');
                           setPaidNote(
                             `Venda ${order.number} está paga, com estoque e financeiro baixados. A NFC-e ficou pendente: ${reason}`,
                           );

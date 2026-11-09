@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { describeFailure } from '@/lib/failure';
 import { pageResumeGeneration, subscribePageResume } from '@/lib/page-resume';
 import {
   loadResource,
@@ -72,7 +73,7 @@ export function useResource<T>(
         if (!active) return;
         const visible = cacheKey ? readResourceSnapshot(cacheKey) : localRef.current;
         if (visible) return;
-        setError(caught instanceof Error ? caught.message : 'Não foi possível carregar os dados.');
+        setError(describeFailure(caught, 'Não foi possível carregar os dados.'));
       });
 
     return () => {

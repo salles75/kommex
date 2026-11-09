@@ -1,6 +1,10 @@
+'use client';
+
 import { IconAlertCircle, IconInbox } from '@tabler/icons-react';
+import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { detailFor } from '@/lib/failure';
 import { cn } from '@/lib/styles';
 
 export function LoadingState({
@@ -101,6 +105,7 @@ export function ErrorState({
       </span>
       <h3 className="mt-4 font-semibold">{title}</h3>
       <p className="mt-1 max-w-md text-sm text-muted">{message}</p>
+      <ErrorDetails detail={detailFor(message)} />
       {onRetry ? (
         <Button className="mt-5" variant="secondary" onClick={onRetry}>
           Tentar novamente
@@ -129,6 +134,29 @@ export function InlineAlert({
       role={tone === 'danger' ? 'alert' : 'status'}
     >
       {children}
+      {tone === 'danger' && typeof children === 'string' ? <ErrorDetails detail={detailFor(children)} /> : null}
+    </div>
+  );
+}
+
+function ErrorDetails({ detail }: { detail: string | null }): React.ReactNode {
+  const [open, setOpen] = useState(false);
+  if (!detail) return null;
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        className="text-xs font-semibold underline decoration-current underline-offset-2"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {open ? 'Ocultar informações' : 'Exibir mais informações'}
+      </button>
+      {open ? (
+        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface px-2 py-2 text-left font-mono text-xs text-foreground">
+          {detail}
+        </pre>
+      ) : null}
     </div>
   );
 }

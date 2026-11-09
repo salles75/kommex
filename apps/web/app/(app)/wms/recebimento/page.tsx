@@ -14,6 +14,7 @@ import { bipe } from '@/lib/bipe';
 import { loadPurchaseOrders } from '@/lib/screen-data';
 import type { PurchaseOrderItemView, PurchaseOrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 type Sugestao = {
   code: string | null;
@@ -32,7 +33,7 @@ function mesmoCodigo(item: PurchaseOrderItemView, code: string): boolean {
 
 function mensagem(error: unknown): string {
   if (error instanceof ApiError) return error.message || 'Não foi possível registrar a entrada.';
-  return error instanceof Error ? error.message : 'Não foi possível registrar a entrada.';
+  return describeFailure(error, 'Não foi possível registrar a entrada.');
 }
 
 export default function WmsRecebimentoPage(): React.ReactNode {

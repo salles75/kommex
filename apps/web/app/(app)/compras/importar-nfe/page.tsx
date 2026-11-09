@@ -17,6 +17,7 @@ import { formatCurrency, formatNumber } from '@/lib/format';
 import { loadActiveWarehouses, warehouseResource } from '@/lib/screen-data';
 import type { NfePreviewView, WarehouseView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 export default function ImportNfePage(): React.ReactNode {
   const router = useRouter();
@@ -53,7 +54,7 @@ export default function ImportNfePage(): React.ReactNode {
       );
       setPreview(result);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível ler o XML da NF-e.');
+      setError(describeFailure(caught, 'Não foi possível ler o XML da NF-e.'));
     } finally {
       setWorking(null);
     }
@@ -77,7 +78,7 @@ export default function ImportNfePage(): React.ReactNode {
       router.push(created.id ? `/compras/${created.id}` : '/compras');
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível importar a NF-e.');
+      setError(describeFailure(caught, 'Não foi possível importar a NF-e.'));
     } finally {
       setWorking(null);
     }

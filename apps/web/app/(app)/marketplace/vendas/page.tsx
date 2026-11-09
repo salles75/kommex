@@ -13,6 +13,7 @@ import { formatCurrency, formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
 
 import { ChannelLogo } from '../channel-logo';
+import { describeFailure } from '@/lib/failure';
 
 const CHANNELS: Record<MarketplaceChannel, string> = {
   MERCADO_LIVRE: 'Mercado Livre',
@@ -58,7 +59,7 @@ export default function MarketplaceSalesPage(): React.ReactNode {
       setNotice(`${result.imported} venda(s) nova(s).${extra}`);
       reload();
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível buscar as vendas.');
+      setFailure(describeFailure(caught, 'Não foi possível buscar as vendas.'));
     } finally {
       setPending(false);
     }

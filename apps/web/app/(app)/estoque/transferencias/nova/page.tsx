@@ -17,6 +17,7 @@ import type { CreateInventoryTransferRequest } from '@/lib/contract-types';
 import { formatNumber } from '@/lib/format';
 import { searchProducts } from '@/lib/product-search';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 interface DraftItem {
   key: number;
@@ -81,7 +82,7 @@ export default function NewTransferPage(): React.ReactNode {
       router.refresh();
     } catch (caught) {
       setSubmitError(
-        caught instanceof Error ? caught.message : 'Não foi possível criar a transferência.',
+        describeFailure(caught, 'Não foi possível criar a transferência.',)
       );
     } finally {
       setSubmitting(false);

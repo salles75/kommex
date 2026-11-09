@@ -14,6 +14,7 @@ import { ApiError, apiFetch } from '@/lib/api';
 import { optionalNumber } from '@/lib/form-utils';
 import { loadOrganization, organizationResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 type StoredCertificate = {
   branchId: string;
@@ -111,7 +112,7 @@ export default function CompanyPage(): React.ReactNode {
       setSaved(true);
       await reload();
     } catch (saveError) {
-      setFailure(saveError instanceof ApiError ? saveError.message : 'Não foi possível salvar.');
+      setFailure(describeFailure(saveError, 'Não foi possível salvar.'));
     } finally {
       setSaving(false);
     }
@@ -148,7 +149,7 @@ export default function CompanyPage(): React.ReactNode {
       setCertificateNote(certificateSummary(savedCertificate));
       event.currentTarget.reset();
     } catch (uploadError) {
-      setFailure(uploadError instanceof ApiError ? uploadError.message : 'Não foi possível gravar o certificado.');
+      setFailure(describeFailure(uploadError, 'Não foi possível gravar o certificado.'));
     } finally {
       setUploading(false);
     }

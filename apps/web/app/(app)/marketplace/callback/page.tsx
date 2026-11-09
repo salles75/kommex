@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
 import { ApiError, apiFetch } from '@/lib/api';
+import { describeFailure } from '@/lib/failure';
 
 function callbackProblem(search: string): string | null {
   const params = new URLSearchParams(search);
@@ -49,7 +50,7 @@ export default function MarketplaceCallbackPage(): React.ReactNode {
     })
       .then(() => router.replace('/marketplace'))
       .catch((caught: unknown) => {
-        setAsyncFailure(caught instanceof ApiError ? caught.message : 'Não foi possível conectar a conta.');
+        setAsyncFailure(describeFailure(caught, 'Não foi possível conectar a conta.'));
       });
   }, [router, search]);
 

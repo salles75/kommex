@@ -25,6 +25,7 @@ import {
 } from '@/lib/purchase-utils';
 import type { ProductView, PurchaseOrderView, SupplierView, WarehouseView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 interface PurchaseDependencies {
   suppliers: SupplierView[];
@@ -172,7 +173,7 @@ export function PurchaseOrderForm({ order }: { order?: PurchaseOrderView }): Rea
       router.push(order ? `/compras/${order.id}` : '/compras');
       router.refresh();
     } catch (caught) {
-      setSubmitError(caught instanceof Error ? caught.message : 'Não foi possível criar a compra.');
+      setSubmitError(describeFailure(caught, 'Não foi possível criar a compra.'));
     } finally {
       setSubmitting(false);
     }

@@ -8,6 +8,7 @@ import { InlineAlert } from '@/components/ui/feedback';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { createIdempotencyKey } from '@/lib/idempotency';
+import { describeFailure } from '@/lib/failure';
 
 export function EmitReturnNote({
   salesReturnId,
@@ -48,7 +49,7 @@ export function EmitReturnNote({
       );
     } catch (error) {
       setFailure(
-        error instanceof ApiError ? error.message : 'Não foi possível emitir a nota de devolução.',
+        describeFailure(error, 'Não foi possível emitir a nota de devolução.',)
       );
     } finally {
       setBusy(false);

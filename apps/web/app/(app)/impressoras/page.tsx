@@ -12,6 +12,7 @@ import { ApiError, apiFetch } from '@/lib/api';
 import { listarImpressorasQz } from '@/lib/impressao-service';
 import { loadPrinters, printerResource, type PrinterView } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 const ROLES: Record<PrinterView['role'], string> = {
   RECEIPT: 'NFC-e / Cupom térmico',
@@ -67,7 +68,7 @@ export default function PrintersPage(): React.ReactNode {
       setSaved('Impressora registrada.');
       await reload();
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível registrar a impressora.');
+      setFailure(describeFailure(caught, 'Não foi possível registrar a impressora.'));
     } finally {
       setSaving(false);
     }
@@ -86,7 +87,7 @@ export default function PrintersPage(): React.ReactNode {
     } catch (caught) {
       setQzStatus('missing');
       setQzPrinters([]);
-      setFailure(caught instanceof Error ? caught.message : 'Não foi possível falar com o QZ Tray.');
+      setFailure(describeFailure(caught, 'Não foi possível falar com o QZ Tray.'));
     } finally {
       setScanning(false);
     }
@@ -119,7 +120,7 @@ export default function PrintersPage(): React.ReactNode {
       setSaved(`${deviceName} vinculada para ${ROLES[deviceRole]}.`);
       await reload();
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível vincular a impressora.');
+      setFailure(describeFailure(caught, 'Não foi possível vincular a impressora.'));
     }
   }
 
@@ -133,7 +134,7 @@ export default function PrintersPage(): React.ReactNode {
       });
       await reload();
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível atualizar a impressora.');
+      setFailure(describeFailure(caught, 'Não foi possível atualizar a impressora.'));
     }
   }
 

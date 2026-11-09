@@ -14,6 +14,7 @@ import { ApiError, apiFetch } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
 
 import { ChannelLogo } from '../channel-logo';
+import { describeFailure } from '@/lib/failure';
 
 const CHANNELS: Record<
   MarketplaceChannel,
@@ -95,7 +96,7 @@ export default function MarketplaceApisPage(): React.ReactNode {
       setConnectSaved(success);
       accounts.reload();
     } catch (caught) {
-      setConnectError(caught instanceof ApiError ? caught.message : 'Não foi possível concluir a conexão.');
+      setConnectError(describeFailure(caught, 'Não foi possível concluir a conexão.'));
     } finally {
       setPending(null);
     }
@@ -258,7 +259,7 @@ function AppCard({
       setClientSecret('');
       onSaved();
     } catch (error) {
-      if (error instanceof ApiError) setFailure(error.message);
+      if (error instanceof ApiError) setFailure(describeFailure(error, 'Não foi possível salvar o aplicativo.'));
       else if (error instanceof TypeError) setFailure('Informe um endereço de retorno válido.');
       else setFailure('Não foi possível salvar o aplicativo.');
     } finally {

@@ -15,6 +15,7 @@ import { codigoEndereco } from '@/lib/form-utils';
 import { formatLocationOccupancy, humanizeStatus } from '@/lib/format';
 import type { WarehouseLocationView, WarehouseView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 interface LocationResource {
   locations: WarehouseLocationView[];
@@ -261,7 +262,7 @@ function LocationForm({
       onCreated();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : 'Não foi possível salvar a localização.',
+        describeFailure(caught, 'Não foi possível salvar a localização.',)
       );
     } finally {
       setSubmitting(false);

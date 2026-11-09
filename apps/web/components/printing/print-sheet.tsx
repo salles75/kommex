@@ -7,6 +7,7 @@ import { InlineAlert } from '@/components/ui/feedback';
 import { ApiError, apiFetch } from '@/lib/api';
 import { spoolReceipt } from '@/lib/silent-print';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
+import { describeFailure } from '@/lib/failure';
 
 export interface PrintSheetData {
   kind: string;
@@ -144,7 +145,7 @@ export function PrintSheet({
               window.print();
             })()
               .catch((caught: unknown) =>
-                setPrintError(caught instanceof ApiError ? caught.message : 'Não foi possível imprimir.'),
+                setPrintError(describeFailure(caught, 'Não foi possível imprimir.'),)
               )
               .finally(() => setPrinting(false));
           }}

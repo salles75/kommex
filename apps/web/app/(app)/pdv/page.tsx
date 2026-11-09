@@ -44,6 +44,7 @@ import type {
   WarehouseView,
 } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 function isTypingField(node: HTMLElement): boolean {
   return node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || node.isContentEditable;
@@ -265,9 +266,7 @@ export default function PdvPage(): React.ReactNode {
       window.open('/imprimir/orcamento', '_blank', 'noopener');
     } catch (quoteError) {
       setFailure(
-        quoteError instanceof ApiError
-          ? quoteError.message
-          : 'Não foi possível montar o orçamento.',
+        describeFailure(quoteError, 'Não foi possível montar o orçamento.',)
       );
     } finally {
       setSaving(false);
@@ -319,7 +318,7 @@ export default function PdvPage(): React.ReactNode {
     } catch (error) {
       if (error instanceof ApiError) {
         reservaKey.current = null;
-        setFailure(error.message);
+        setFailure(describeFailure(error, 'Não foi possível concluir a operação.'));
       } else {
         await enqueueSale({
           id: idempotencyKey,
@@ -561,7 +560,7 @@ export default function PdvPage(): React.ReactNode {
     } catch (error) {
       if (error instanceof ApiError) {
         reservaKey.current = null;
-        setFailure(error.message);
+        setFailure(describeFailure(error, 'Não foi possível concluir a operação.'));
         setSaving(false);
         return;
       }
@@ -592,7 +591,7 @@ export default function PdvPage(): React.ReactNode {
         body: JSON.stringify({ sessionId: openSession.id, tenders }),
       });
     } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : 'Não foi possível receber esta venda.');
+      setFailure(describeFailure(error, 'Não foi possível receber esta venda.'));
       setSaving(false);
       return;
     }
@@ -626,7 +625,7 @@ export default function PdvPage(): React.ReactNode {
     try {
       await emitirNfce(reserved.id, reserved.number);
     } catch (error) {
-      const reason = error instanceof ApiError ? error.message : 'não foi possível emitir a NFC-e';
+      const reason = describeFailure(error, 'não foi possível emitir a NFC-e');
       setMessage(`Venda ${reserved.number ?? ''} está paga, com estoque e financeiro baixados. A NFC-e ficou pendente: ${reason}`);
     } finally {
       setSaving(false);
@@ -727,7 +726,7 @@ export default function PdvPage(): React.ReactNode {
         } catch (error) {
           if (!(error instanceof ApiError)) return;
           await dropQueuedSale(row.id);
-          setFailure(error.message);
+          setFailure(describeFailure(error, 'Não foi possível concluir a operação.'));
         }
       }
       if (!stopped) await refreshCounter();
@@ -876,7 +875,7 @@ export default function PdvPage(): React.ReactNode {
                         disabled={saving}
                         onClick={() =>
                           void emitirNfce(cupom.id, cupom.number).catch((error: unknown) => {
-                            setFailure(error instanceof ApiError ? error.message : 'Não foi possível emitir a NFC-e.');
+                            setFailure(describeFailure(error, 'Não foi possível emitir a NFC-e.'));
                           })
                         }
                       >

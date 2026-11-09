@@ -32,6 +32,7 @@ import type {
   WarehouseView,
 } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 interface SaleDependencies {
   customers: CustomerView[];
@@ -168,7 +169,7 @@ export function SaleOrderForm({ order }: { order?: OrderView }): React.ReactNode
             );
           } catch (caught) {
             nextErrors[item.key] =
-              caught instanceof Error ? caught.message : 'Não foi possível calcular o preço.';
+              describeFailure(caught, 'Não foi possível calcular o preço.');
           }
         }),
       );
@@ -300,7 +301,7 @@ export function SaleOrderForm({ order }: { order?: OrderView }): React.ReactNode
       router.push(order ? `/vendas/${order.id}` : '/vendas');
       router.refresh();
     } catch (caught) {
-      setSubmitError(caught instanceof Error ? caught.message : 'Não foi possível criar a venda.');
+      setSubmitError(describeFailure(caught, 'Não foi possível criar a venda.'));
     } finally {
       setSubmitting(false);
     }

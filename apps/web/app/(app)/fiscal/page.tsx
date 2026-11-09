@@ -26,6 +26,7 @@ import {
 } from '@/lib/screen-data';
 import type { OrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 const INVOICEABLE = new Set(['CONFIRMED', 'PICKING', 'SHIPPED']);
 
@@ -87,7 +88,7 @@ function FiscalScreen(): React.ReactNode {
       );
       downloadBase64(file.fileName, file.contentBase64, 'application/pdf');
     } catch (downloadError) {
-      setFailure(downloadError instanceof ApiError ? downloadError.message : 'Não foi possível baixar o DANFE.');
+      setFailure(describeFailure(downloadError, 'Não foi possível baixar o DANFE.'));
     } finally {
       setPdfId(null);
     }
@@ -102,7 +103,7 @@ function FiscalScreen(): React.ReactNode {
       );
       downloadBase64(file.fileName, file.contentBase64, 'application/xml');
     } catch (downloadError) {
-      setFailure(downloadError instanceof ApiError ? downloadError.message : 'Não foi possível baixar o XML.');
+      setFailure(describeFailure(downloadError, 'Não foi possível baixar o XML.'));
     } finally {
       setXmlId(null);
     }
@@ -115,7 +116,7 @@ function FiscalScreen(): React.ReactNode {
       documentsState.reload();
       ordersState.reload();
     } catch (cancelError) {
-      setFailure(cancelError instanceof ApiError ? cancelError.message : 'Não foi possível cancelar a nota.');
+      setFailure(describeFailure(cancelError, 'Não foi possível cancelar a nota.'));
     }
   }
 
@@ -138,7 +139,7 @@ function FiscalScreen(): React.ReactNode {
           : 'Espelho baixado. Ele não tem valor fiscal. Se estiver certo, use Validar e emitir.',
       );
     } catch (mirrorError) {
-      setFailure(mirrorError instanceof ApiError ? mirrorError.message : 'Não foi possível gerar o espelho.');
+      setFailure(describeFailure(mirrorError, 'Não foi possível gerar o espelho.'));
     } finally {
       setMirroring(false);
     }
@@ -186,7 +187,7 @@ function FiscalScreen(): React.ReactNode {
       documentsState.reload();
       ordersState.reload();
     } catch (issueError) {
-      setFailure(issueError instanceof ApiError ? issueError.message : 'Não foi possível emitir.');
+      setFailure(describeFailure(issueError, 'Não foi possível emitir.'));
     }
   }
 
@@ -408,7 +409,7 @@ function CorrectionForm({ documentId }: { documentId: string }): React.ReactNode
       setDone(`Carta de correção ${result.sequence} registrada. Protocolo ${result.protocol ?? 'sem protocolo'}.`);
       setText('');
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Não foi possível registrar a carta de correção.');
+      setError(describeFailure(caught, 'Não foi possível registrar a carta de correção.'));
     } finally {
       setBusy(false);
     }

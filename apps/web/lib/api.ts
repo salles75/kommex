@@ -52,7 +52,7 @@ type JsonRecord = Record<string, unknown>;
 function readContract<T>(
   schema: {
     passthrough: () => {
-      safeParse: (value: unknown) => { success: true; data: T } | { success: false };
+      safeParse: (value: unknown) => { success: true; data: T } | { success: false; error?: { issues?: unknown } };
     };
   },
   payload: unknown,
@@ -60,7 +60,13 @@ function readContract<T>(
 ): T & Record<string, unknown> {
   const parsed = schema.passthrough().safeParse(unwrapObject(payload));
   if (!parsed.success) {
-    throw new ApiError(`A resposta de ${label} não segue o contrato.`, 502, 'CONTRACT');
+    const issues = parsed.error?.issues;
+    throw new ApiError(
+      `A resposta de ${label} não segue o contrato.`,
+      502,
+      'CONTRACT',
+      issues ? JSON.stringify(issues, null, 2) : `A resposta de ${label} não segue o contrato.`,
+    );
   }
   return parsed.data as T & Record<string, unknown>;
 }
@@ -70,13 +76,17 @@ function contractNumber(value: unknown): number | null {
 }
 
 export class ApiError extends Error {
+  readonly detail: string | null;
+
   constructor(
     message: string,
     public readonly status: number,
     public readonly code?: string,
+    detail: string | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
+    this.detail = detail;
   }
 }
 
@@ -177,9 +187,7 @@ async function performApiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   if (response.status === 401 && typeof window !== 'undefined') {
     window.dispatchEvent(new Event('kommex-unauthorized'));
   }
-  if (!response.ok) {
-    throw new ApiError(readApiMessage(payload), response.status, readApiErrorCode(payload));
-  }
+  if (!response.ok) throw httpError(payload, response.status);
 
   return payload as T;
 }
@@ -209,7 +217,22 @@ export function fiscalDataMessage(payload: unknown): string {
 }
 
 export function readApiMessage(payload: unknown): string {
+  return httpError(payload, statusOf(payload)).message;
+}
+
+export function httpError(payload: unknown, status = statusOf(payload)): ApiError {
   const code = readApiErrorCode(payload);
+  const text = problemText(payload, code);
+  const detail = complexProblem(payload, status, code) ? technicalProblem(payload, status, code) : null;
+  return new ApiError(text, status, code, detail);
+}
+
+function statusOf(payload: unknown): number {
+  const status = asRecord(payload).status;
+  return typeof status === 'number' && Number.isFinite(status) ? status : 400;
+}
+
+function problemText(payload: unknown, code: string | undefined): string {
   if (code === 'FISCAL_DATA_MISSING') return fiscalDataMessage(payload);
   if (code && PROBLEM_MESSAGES[code]) return PROBLEM_MESSAGES[code];
   const record = asRecord(payload);
@@ -217,7 +240,45 @@ export function readApiMessage(payload: unknown): string {
   if (fields) return fields;
   const message = pickString(record, ['message', 'error', 'detail', 'title']);
   if (!message) return 'Não foi possível concluir a operação.';
-  return KNOWN_PROBLEMS[message] ?? message;
+  return KNOWN_PROBLEMS[message] ?? (plainPortuguese(message) ? message : 'Não foi possível concluir a operação.');
+}
+
+function complexProblem(payload: unknown, status: number, code: string | undefined): boolean {
+  if (status >= 500 || code === 'CONTRACT') return true;
+  if (status === 0 || status === 401 || status === 403 || status === 404 || status === 408) return false;
+  const record = asRecord(payload);
+  if (formatFieldErrors(record.errors)) return false;
+  if (code && (PROBLEM_MESSAGES[code] || code === 'FISCAL_DATA_MISSING')) return false;
+  if (status === 400 || status === 409 || status === 422) {
+    const message = pickString(record, ['message', 'error', 'detail', 'title']);
+    return Boolean(message && !KNOWN_PROBLEMS[message] && !plainPortuguese(message));
+  }
+  const message = pickString(record, ['message', 'error', 'detail', 'title']);
+  return Boolean(message && !plainPortuguese(message));
+}
+
+function technicalProblem(payload: unknown, status: number, code: string | undefined): string {
+  const record = asRecord(payload);
+  const message = pickString(record, ['message', 'error', 'detail', 'title']);
+  const lines = [`HTTP ${status}`];
+  if (code) lines.push(`Código: ${code}`);
+  if (message) lines.push(`Mensagem: ${message}`);
+  if (payload && typeof payload === 'object') {
+    try {
+      lines.push('', JSON.stringify(payload, null, 2));
+    } catch {
+      lines.push('', String(payload));
+    }
+  }
+  return lines.join('\n');
+}
+
+function plainPortuguese(message: string): boolean {
+  if (!message.trim() || message.includes('\n')) return false;
+  if (/[áàâãéêíóôõúç]/i.test(message)) return true;
+  return /\b(não|nao|senha|campo|estoque|venda|cliente|caixa|nota|produto|permiss|invalido|informe|confira|tente|impressora|deposito|usuario|função|funcao)\b/i.test(
+    message,
+  );
 }
 
 const KNOWN_PROBLEMS: Record<string, string> = {
@@ -347,7 +408,7 @@ function translateIssue(message: string): string {
   const arrayMin = message.match(/^Array must contain at least (\d+) element\(s\)$/);
   if (arrayMin) return arrayMin[1] === '1' ? 'informe pelo menos 1 item' : `informe pelo menos ${arrayMin[1]} itens`;
   if (message.startsWith('Invalid enum value')) return 'escolha uma das opções válidas';
-  return message;
+  return plainPortuguese(message) ? message : 'o valor não foi aceito';
 }
 
 function typeLabel(value: string): string {

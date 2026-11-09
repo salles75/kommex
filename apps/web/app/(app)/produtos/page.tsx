@@ -17,6 +17,7 @@ import { formatCurrency } from '@/lib/format';
 import { searchProducts } from '@/lib/product-search';
 import { loadProducts, productResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 export default function ProductsPage(): React.ReactNode {
   const [search, setSearch] = useState('');
@@ -57,7 +58,7 @@ export default function ProductsPage(): React.ReactNode {
       setRepriceOpen(false);
       await reload();
     } catch (caught) {
-      setRepriceError(caught instanceof ApiError ? caught.message : 'Não foi possível recalcular os preços.');
+      setRepriceError(describeFailure(caught, 'Não foi possível recalcular os preços.'));
     } finally {
       setRepricing(false);
     }

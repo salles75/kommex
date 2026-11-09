@@ -11,6 +11,7 @@ import type {
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { InlineAlert } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { isListingImage, listingImageSrc } from '@/lib/listing-photo';
 import { ListingFee, parseReais, reaisFromAmount, reaisFromTyping, warmListingFee } from './listing-fee';
@@ -21,6 +22,7 @@ import { searchProducts } from '@/lib/product-search';
 import { AmazonFields, amazonExtraAttributes } from './amazon-fields';
 import { ChannelLogo } from './channel-logo';
 import type { ListingDraft } from './listing-form';
+import { describeFailure, detailFor } from '@/lib/failure';
 
 const STEPS = ['Canal', 'Produto', 'Título', 'Preço', 'Detalhes', 'Revisão'] as const;
 
@@ -229,7 +231,7 @@ export function ListingWizard({
       setNotice(result.notice);
     } catch (error) {
       setFields([]);
-      setNotice(error instanceof Error ? error.message : 'Não foi possível consultar a categoria.');
+      setNotice(describeFailure(error, 'Não foi possível consultar a categoria.'));
     } finally {
       setLoadingFields(false);
     }
@@ -614,7 +616,9 @@ export function ListingWizard({
             <Button type="button" variant="secondary" disabled={loadingFields || !categoryId.trim()} onClick={() => void loadAttributes()}>
               {loadingFields ? 'Consultando...' : 'Carregar campos da categoria'}
             </Button>
-            {notice ? <p className="text-sm text-muted">{notice}</p> : null}
+            {notice ? (
+              detailFor(notice) ? <InlineAlert>{notice}</InlineAlert> : <p className="text-sm text-muted">{notice}</p>
+            ) : null}
           </div>
           {fields.map((field) => (
             <Field key={field.id} id={`attr-${field.id}`} label={field.name} required={field.required} hint={field.hint ?? undefined}>

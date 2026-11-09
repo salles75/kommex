@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { describeFailure } from '@/lib/failure';
 
 interface NotificationItem {
   id: string;
@@ -27,7 +28,7 @@ export function NotificationBell(): React.ReactNode {
       setItems(Array.isArray(rows) ? rows : []);
       setFailure(null);
     } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : 'Não foi possível ler as notificações.');
+      setFailure(describeFailure(error, 'Não foi possível ler as notificações.'));
     }
   }
 
@@ -54,7 +55,7 @@ export function NotificationBell(): React.ReactNode {
       await apiFetch('notifications/read', { method: 'POST' });
       await load();
     } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : 'Não foi possível atualizar as notificações.');
+      setFailure(describeFailure(error, 'Não foi possível atualizar as notificações.'));
     }
   }
 
@@ -64,7 +65,7 @@ export function NotificationBell(): React.ReactNode {
       setItems([]);
       setFailure(null);
     } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : 'Não foi possível limpar as notificações.');
+      setFailure(describeFailure(error, 'Não foi possível limpar as notificações.'));
     }
   }
 

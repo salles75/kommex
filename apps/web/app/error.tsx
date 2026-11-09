@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 
 import { ErrorState } from '@/components/ui/feedback';
+import { describeFailure } from '@/lib/failure';
 
 export default function GlobalError({
   error,
@@ -19,7 +20,7 @@ export default function GlobalError({
     <div className="grid min-h-screen place-items-center p-6">
       <ErrorState
         title="Não foi possível abrir esta página"
-        message="Ocorreu um erro inesperado. Tente novamente."
+        message={describeFailure(error, 'Ocorreu um erro inesperado. Tente novamente.')}
         onRetry={reset}
       />
     </div>

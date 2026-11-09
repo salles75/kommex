@@ -16,6 +16,7 @@ import { downloadBase64 } from '@/lib/download';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import { fiscalResource, loadFiscalDocuments } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 export default function SaleDetailPage(): React.ReactNode {
   const { id } = useParams<{ id: string }>();
@@ -65,7 +66,7 @@ export default function SaleDetailPage(): React.ReactNode {
       router.refresh();
     } catch (caught) {
       setSubmitError(
-        caught instanceof Error ? caught.message : 'Não foi possível cancelar a venda.',
+        describeFailure(caught, 'Não foi possível cancelar a venda.',)
       );
     } finally {
       setSubmitting(false);
@@ -82,7 +83,7 @@ export default function SaleDetailPage(): React.ReactNode {
       router.refresh();
     } catch (caught) {
       setSubmitError(
-        caught instanceof Error ? caught.message : 'Não foi possível confirmar a venda.',
+        describeFailure(caught, 'Não foi possível confirmar a venda.',)
       );
     } finally {
       setSubmitting(false);
@@ -98,7 +99,7 @@ export default function SaleDetailPage(): React.ReactNode {
       );
       downloadBase64(file.fileName, file.contentBase64, 'application/pdf');
     } catch (caught) {
-      setSubmitError(caught instanceof ApiError ? caught.message : 'Não foi possível baixar o PDF.');
+      setSubmitError(describeFailure(caught, 'Não foi possível baixar o PDF.'));
     } finally {
       setPdfId(null);
     }

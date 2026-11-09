@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/fields';
 import { InlineAlert } from '@/components/ui/feedback';
 import type { LoginRequest } from '@/lib/contract-types';
-import { readApiMessage } from '@/lib/api';
+import { ApiError, httpError } from '@/lib/api';
+import { describeFailure } from '@/lib/failure';
 import { prefetchRoute } from '@/lib/preload';
 import { resetResourceCache } from '@/lib/resource-cache';
 import { clearSessionCache, loadSession } from '@/lib/session';
@@ -47,10 +48,15 @@ export function LoginForm({ destination }: { destination: string }): React.React
         try {
           payload = JSON.parse(raw) as unknown;
         } catch {
-          throw new Error('O servidor de autenticação não respondeu corretamente.');
+          throw new ApiError(
+            'O servidor de autenticação não respondeu corretamente.',
+            response.status,
+            'CONTRACT',
+            raw.slice(0, 2000),
+          );
         }
       }
-      if (!response.ok) throw new Error(readApiMessage(payload));
+      if (!response.ok) throw httpError(payload, response.status);
       resetResourceCache();
       clearSessionCache();
       await Promise.race([
@@ -61,7 +67,7 @@ export function LoginForm({ destination }: { destination: string }): React.React
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : 'Não foi possível entrar. Tente novamente.',
+        describeFailure(caught, 'Não foi possível entrar. Tente novamente.'),
       );
     } finally {
       setSubmitting(false);

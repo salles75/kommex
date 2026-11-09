@@ -24,6 +24,7 @@ import { parseLocalizedDecimal } from '@/lib/form-utils';
 import { financeResource, loadFinance } from '@/lib/screen-data';
 import { cn } from '@/lib/styles';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 interface Title {
   id: string;
@@ -112,7 +113,7 @@ export default function FinancePage(): React.ReactNode {
       await reload();
     } catch (settleError) {
       setFailure(
-        settleError instanceof ApiError ? settleError.message : 'Não foi possível baixar o título.',
+        describeFailure(settleError, 'Não foi possível baixar o título.',)
       );
     } finally {
       setSettling(false);

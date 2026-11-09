@@ -18,6 +18,7 @@ export function renderPaymentSlip(document: PrintDocument): Promise<Buffer> {
   const height = measure(width, (doc) => draw(doc, document, width, copies > 1 ? 'Via 1/1' : null));
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: [width, height], margin: 0, compress: false });
+    keepThermalPage(doc);
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -35,11 +36,28 @@ function measure(width: number, drawPage: (doc: Pdf) => number): number {
   doc.on('data', () => undefined);
   const bottom = drawPage(doc);
   doc.end();
-  return Math.max(Math.ceil(bottom + 8), 48);
+  // A página mais larga do que alta vira paisagem. A bobina de 80 mm gira esse
+  // PDF e estica o cupom. A altura acompanha o que foi impresso e, no mínimo,
+  // passa da largura para a folha continuar em pé, como o DANFE da NFC-e.
+  return Math.max(Math.ceil(bottom + 8), Math.ceil(width) + 1);
+}
+
+function keepThermalPage(doc: Pdf): void {
+  const editable = doc as Pdf & {
+    ref?: (data: object) => unknown;
+    _root?: { data: Record<string, unknown> };
+  };
+  if (!editable.ref || !editable._root) return;
+  editable._root.data.ViewerPreferences = editable.ref({
+    PrintScaling: 'None',
+    PickTrayByPDFSize: true,
+  });
 }
 
 function draw(doc: Pdf, document: PrintDocument, width: number, via: string | null): number {
-  const margin = 8;
+  // A bobina de 80 mm só imprime cerca de 72 mm. Margem de 8 pt entra na faixa
+  // morta e a térmica corta a primeira letra e o último dígito.
+  const margin = 16;
   const content = width - margin * 2;
   let y = 10;
 

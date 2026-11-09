@@ -20,6 +20,7 @@ import { downloadBase64 } from '@/lib/download';
 import { formatCurrency, formatNumber } from '@/lib/format';
 import { loadReports } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 type Period = 'today' | 'yesterday' | 'week' | 'custom';
 
@@ -65,7 +66,7 @@ export default function ReportsPage(): React.ReactNode {
       );
       downloadBase64(file.fileName, file.contentBase64);
     } catch (caught) {
-      setExportError(caught instanceof ApiError ? caught.message : 'Não foi possível exportar o Excel.');
+      setExportError(describeFailure(caught, 'Não foi possível exportar o Excel.'));
     } finally {
       setExporting(false);
     }

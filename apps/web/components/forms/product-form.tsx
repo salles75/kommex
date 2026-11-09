@@ -22,6 +22,7 @@ import { formatCurrency, formatNumber } from '@/lib/format';
 import { productSectionSignals, type ProductDraft } from '@/lib/product-readiness';
 import type { ProductView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 const units: Array<[NonNullable<ProductPayload['unit']>, string]> = [
   ['UN', 'Unidade'],
@@ -128,7 +129,7 @@ export function ProductForm({
       reloadPackages();
     } catch (caught) {
       setPackageError(
-        caught instanceof Error ? caught.message : 'Não foi possível criar a embalagem.',
+        describeFailure(caught, 'Não foi possível criar a embalagem.',)
       );
     }
   }
@@ -140,7 +141,7 @@ export function ProductForm({
       reloadPackages();
     } catch (caught) {
       setPackageError(
-        caught instanceof Error ? caught.message : 'Não foi possível remover a embalagem.',
+        describeFailure(caught, 'Não foi possível remover a embalagem.',)
       );
     }
   }
@@ -265,7 +266,7 @@ export function ProductForm({
       router.push(id ? `/produtos/${encodeURIComponent(id)}` : '/produtos');
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível salvar o produto.');
+      setError(describeFailure(caught, 'Não foi possível salvar o produto.'));
     } finally {
       setSubmitting(false);
     }

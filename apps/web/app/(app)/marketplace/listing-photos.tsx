@@ -3,9 +3,11 @@
 import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { InlineAlert } from '@/components/ui/feedback';
 import { FieldHelp, Input } from '@/components/ui/fields';
 import { apiFetch } from '@/lib/api';
 import { isListingImage, listingImageSrc, prepareListingPhoto } from '@/lib/listing-photo';
+import { describeFailure } from '@/lib/failure';
 
 export function ListingPreview({ src, className }: { src: string; className: string }): React.ReactNode {
   return (
@@ -42,7 +44,7 @@ export function ListingPhotos({
       );
       onChange([...photos, `media:${saved.id}`]);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível guardar a foto.');
+      setError(describeFailure(cause, 'Não foi possível guardar a foto.'));
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -67,7 +69,7 @@ export function ListingPhotos({
       onChange([...photos, checked.url]);
       setLink('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível usar esse link.');
+      setError(describeFailure(cause, 'Não foi possível usar esse link.'));
     } finally {
       setBusy(false);
     }
@@ -106,7 +108,7 @@ export function ListingPhotos({
           Usar link
         </Button>
       </div>
-      {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
+      {error ? <InlineAlert>{error}</InlineAlert> : null}
       {cover ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <figure>

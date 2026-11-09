@@ -14,10 +14,11 @@ import { ApiError, apiFetch } from '@/lib/api';
 import { bipe } from '@/lib/bipe';
 import { formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 function getWmsErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) {
-    return error instanceof Error ? error.message : 'Erro inesperado';
+    return describeFailure(error, 'Erro inesperado');
   }
 
   const errorMessages: Record<string, string> = {
@@ -33,7 +34,7 @@ function getWmsErrorMessage(error: unknown): string {
     return errorMessages[error.code];
   }
 
-  return error.message || 'Erro ao executar operação';
+  return describeFailure(error, 'Erro ao executar operação');
 }
 
 type PickingTaskItem = {

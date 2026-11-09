@@ -14,6 +14,7 @@ import { usePermission } from '@/lib/access';
 import { apiFetch, normalizeWarehouses } from '@/lib/api';
 import type { WarehouseView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 interface Branch {
   id: string;
@@ -119,7 +120,7 @@ export default function WarehousesPage(): React.ReactNode {
       setEditing(null);
       await reload();
     } catch (caught) {
-      setFailure(caught instanceof Error ? caught.message : 'Não foi possível salvar o depósito.');
+      setFailure(describeFailure(caught, 'Não foi possível salvar o depósito.'));
     } finally {
       setSaving(false);
     }

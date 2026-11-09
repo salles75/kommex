@@ -23,6 +23,7 @@ import { apiFetch, normalizePurchaseOrder } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import type { PurchaseOrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 type PurchaseAction = 'approve' | 'receive' | 'cancel';
 
@@ -85,7 +86,7 @@ export default function PurchaseDetailPage(): React.ReactNode {
       router.refresh();
     } catch (caught) {
       setSubmitError(
-        caught instanceof Error ? caught.message : 'Não foi possível atualizar esta compra.',
+        describeFailure(caught, 'Não foi possível atualizar esta compra.',)
       );
     } finally {
       setSubmitting(false);
@@ -143,7 +144,7 @@ export default function PurchaseDetailPage(): React.ReactNode {
                     })
                     .catch((caught: unknown) => {
                       setSubmitError(
-                        caught instanceof Error ? caught.message : 'Não foi possível gerar a nota de entrada.',
+                        describeFailure(caught, 'Não foi possível gerar a nota de entrada.',)
                       );
                     })
                     .finally(() => setEntryBusy(false));

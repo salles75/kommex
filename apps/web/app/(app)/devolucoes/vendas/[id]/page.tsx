@@ -14,6 +14,7 @@ import { PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { apiFetch, normalizeSalesReturn } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 type ReturnAction = 'confirm' | 'cancel';
 
@@ -42,7 +43,7 @@ export default function SalesReturnDetailPage(): React.ReactNode {
       router.refresh();
     } catch (caught) {
       setSubmitError(
-        caught instanceof Error ? caught.message : 'Não foi possível concluir a operação.',
+        describeFailure(caught, 'Não foi possível concluir a operação.',)
       );
     } finally {
       setSubmitting(false);

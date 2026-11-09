@@ -13,6 +13,7 @@ import { ApiError, apiFetch } from '@/lib/api';
 import { permissionGroups } from '@/lib/job-functions';
 import { jobFunctionResource, loadJobFunctions, type JobFunction } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 type Draft = { mode: 'new' } | { mode: 'edit'; role: JobFunction };
 
@@ -33,7 +34,7 @@ export default function JobFunctionsPage(): React.ReactNode {
       setRemoving(null);
       await reload();
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível excluir a função.');
+      setFailure(describeFailure(caught, 'Não foi possível excluir a função.'));
     } finally {
       setSaving(false);
     }
@@ -161,7 +162,7 @@ export default function JobFunctionsPage(): React.ReactNode {
             setDraft(null);
             await reload();
           } catch (caught) {
-            setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível salvar a função.');
+            setFailure(describeFailure(caught, 'Não foi possível salvar a função.'));
           } finally {
             setSaving(false);
           }

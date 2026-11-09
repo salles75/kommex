@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { ApiError, apiFetch } from '@/lib/api';
 import { usePermission } from '@/lib/access';
+import { describeFailure } from '@/lib/failure';
 
 export function DeleteProductButton({
   productId,
@@ -37,7 +38,7 @@ export function DeleteProductButton({
       if (onDeleted) await onDeleted();
       else router.push('/produtos');
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Não foi possível excluir o produto.');
+      setError(describeFailure(caught, 'Não foi possível excluir o produto.'));
     } finally {
       setSubmitting(false);
     }

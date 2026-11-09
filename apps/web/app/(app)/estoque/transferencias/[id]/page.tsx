@@ -14,6 +14,7 @@ import { usePermission } from '@/lib/access';
 import { apiFetch, normalizeTransfer } from '@/lib/api';
 import { formatDate, formatNumber, humanizeStatus } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 type TransferAction = 'complete' | 'cancel';
 
@@ -42,7 +43,7 @@ export default function TransferDetailPage(): React.ReactNode {
       router.refresh();
     } catch (caught) {
       setSubmitError(
-        caught instanceof Error ? caught.message : 'Não foi possível concluir a operação.',
+        describeFailure(caught, 'Não foi possível concluir a operação.',)
       );
     } finally {
       setSubmitting(false);

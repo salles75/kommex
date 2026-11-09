@@ -12,6 +12,7 @@ import type {
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { InlineAlert } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { apiFetch } from '@/lib/api';
 import { isListingImage } from '@/lib/listing-photo';
@@ -19,6 +20,7 @@ import { isListingImage } from '@/lib/listing-photo';
 import { AmazonFields, amazonExtraAttributes } from './amazon-fields';
 import { ListingFee, parseReais, reaisFromAmount, reaisFromTyping } from './listing-fee';
 import { ListingPhotos } from './listing-photos';
+import { describeFailure, detailFor } from '@/lib/failure';
 
 const CHANNELS: Record<MarketplaceChannel, string> = {
   MERCADO_LIVRE: 'Mercado Livre',
@@ -170,7 +172,7 @@ export function ListingForm({
       setNotice(result.notice);
     } catch (error) {
       setFields([]);
-      setNotice(error instanceof Error ? error.message : 'Não foi possível consultar a categoria.');
+      setNotice(describeFailure(error, 'Não foi possível consultar a categoria.'));
     } finally {
       setLoadingFields(false);
     }
@@ -569,7 +571,9 @@ export function ListingForm({
         <Button type="button" variant="secondary" disabled={loadingFields || !categoryId.trim()} onClick={() => void loadAttributes()}>
           {loadingFields ? 'Consultando...' : 'Carregar campos da categoria'}
         </Button>
-        {notice ? <p className="text-sm text-muted">{notice}</p> : null}
+        {notice ? (
+          detailFor(notice) ? <InlineAlert>{notice}</InlineAlert> : <p className="text-sm text-muted">{notice}</p>
+        ) : null}
       </div>
       {fields.map((field) => (
         <Field key={field.id} id={fieldId(`attr-${field.id}`)} label={field.name} required={field.required} hint={field.hint ?? undefined}>

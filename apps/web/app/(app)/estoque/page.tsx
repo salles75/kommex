@@ -29,6 +29,7 @@ import { loadStock, stockResource } from '@/lib/screen-data';
 import type { ProductView, StockView, WarehouseLocationView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 import { useRenderWindow } from '@/components/ui/render-window';
+import { describeFailure } from '@/lib/failure';
 
 function addressText(item: StockView): Array<string | null> {
   return [
@@ -416,7 +417,7 @@ function MovementForm({
       onCreated();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : 'Não foi possível registrar a movimentação.',
+        describeFailure(caught, 'Não foi possível registrar a movimentação.',)
       );
     } finally {
       setSubmitting(false);

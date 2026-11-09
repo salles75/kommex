@@ -14,6 +14,7 @@ import { omitLockedFields, usePermission } from '@/lib/access';
 import { apiFetch } from '@/lib/api';
 import { maskPhone, optionalText, unmask } from '@/lib/form-utils';
 import type { SupplierPayload, SupplierView } from '@/lib/types';
+import { describeFailure } from '@/lib/failure';
 
 const sections = [
   { id: 'identificacao', label: 'Identificação' },
@@ -104,7 +105,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierView }): React.R
       router.push(id ? `/fornecedores/${encodeURIComponent(id)}` : '/fornecedores');
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível salvar o fornecedor.');
+      setError(describeFailure(caught, 'Não foi possível salvar o fornecedor.'));
     } finally {
       setSubmitting(false);
     }

@@ -68,7 +68,39 @@ describe('nota para pagamento', () => {
     expect(text).not.toContain('Desconto');
     expect(text).not.toContain('Acréscimo');
     expect(text).not.toContain('Troco');
-    expect(height).toBeGreaterThan(80);
+    expect(height).toBeGreaterThan(226);
     expect(height).toBeLessThan(700);
+    const left = [...pdf.toString('latin1').matchAll(/1 0 0 1 ([\d.]+) [\d.-]+ Tm/g)].map((match) => Number(match[1]));
+    expect(left.length).toBeGreaterThan(0);
+    expect(Math.min(...left)).toBeGreaterThanOrEqual(16);
+    expect(pdf.toString('latin1')).toContain('/PrintScaling /None');
+    expect(pdf.toString('latin1')).toContain('/PickTrayByPDFSize true');
+  });
+
+  it('keeps a short slip portrait so the 80 mm roll does not stretch it', async () => {
+    const pdf = await renderPaymentSlip({
+      ...document,
+      issuerDocument: null,
+      issuerAddress: null,
+      customerName: null,
+      items: [{ name: 'Cimento', sku: null, quantity: 1, unitPrice: 45, discountAmount: 0, lineTotal: 45 }],
+      total: 45,
+      payments: [{ method: 'PIX', amount: 45 }],
+      operatorName: 'Administrador',
+    });
+    const media = pdf.toString('latin1').match(/\/MediaBox\s*\[([^\]]+)\]/);
+    const parts = (media?.[1] ?? '').trim().split(/\s+/).map(Number);
+    const width = parts[2] ?? 0;
+    const height = parts[3] ?? 0;
+    const text = pdfText(pdf);
+
+    expect(width).toBeGreaterThan(220);
+    expect(width).toBeLessThan(230);
+    expect(height).toBeGreaterThan(width);
+    expect(height).toBeLessThan(500);
+    expect(text).toContain('Cimento');
+    expect(text).toContain('Pix');
+    expect(text).not.toContain('Dinheiro');
+    expect(text).not.toContain('Desconto');
   });
 });

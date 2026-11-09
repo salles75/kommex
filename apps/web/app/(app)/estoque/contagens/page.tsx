@@ -26,6 +26,7 @@ import { findProductByCode } from '@/lib/product-code';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
 import type { ProductView, WarehouseView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 interface CountRow {
   id: string;
@@ -133,7 +134,7 @@ export default function CountsPage(): React.ReactNode {
       await reload();
     } catch (caught) {
       setFailure(
-        caught instanceof ApiError ? caught.message : 'Não foi possível salvar a contagem.',
+        describeFailure(caught, 'Não foi possível salvar a contagem.',)
       );
     } finally {
       setSaving(false);
@@ -145,7 +146,7 @@ export default function CountsPage(): React.ReactNode {
     try {
       setDetail(await apiFetch<CountDetail>(`inventory/counts/${encodeURIComponent(id)}`));
     } catch (caught) {
-      setFailure(caught instanceof Error ? caught.message : 'Não foi possível abrir a contagem.');
+      setFailure(describeFailure(caught, 'Não foi possível abrir a contagem.'));
     }
   }
 
@@ -158,7 +159,7 @@ export default function CountsPage(): React.ReactNode {
       setDetail(null);
       await reload();
     } catch (caught) {
-      setFailure(caught instanceof Error ? caught.message : 'Não foi possível lançar a contagem.');
+      setFailure(describeFailure(caught, 'Não foi possível lançar a contagem.'));
     } finally {
       setSaving(false);
     }

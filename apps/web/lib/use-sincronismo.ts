@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, normalizeProducts } from '@/lib/api';
 import { bulkPutProdutos, hydrateProdutos, listProdutos } from '@/lib/pdv-catalog';
 import type { ProductView } from '@/lib/types';
+import { describeFailure } from '@/lib/failure';
 
 export function useSincronismo(): {
   products: ProductView[];
@@ -38,7 +39,7 @@ export function useSincronismo(): {
       setProducts(active);
     } catch (error) {
       if (run.current === token && !local.length) {
-        setFailure(error instanceof Error ? error.message : 'Não foi possível sincronizar o catálogo.');
+        setFailure(describeFailure(error, 'Não foi possível sincronizar o catálogo.'));
       }
     } finally {
       if (run.current === token) setSyncing(false);

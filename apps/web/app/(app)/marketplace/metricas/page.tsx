@@ -22,6 +22,7 @@ import { cn } from '@/lib/styles';
 import { useResource } from '@/lib/use-resource';
 
 import { ChannelLogo } from '../channel-logo';
+import { describeFailure } from '@/lib/failure';
 
 const PERIODS = [
   { days: 1, label: 'Hoje' },
@@ -241,7 +242,7 @@ function Pricer(): React.ReactNode {
       setResult(preview);
     } catch (caught) {
       setResult(null);
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível simular.');
+      setFailure(describeFailure(caught, 'Não foi possível simular.'));
     } finally {
       setPending(false);
     }

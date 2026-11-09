@@ -13,6 +13,7 @@ import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 function listingBody(draft: ListingDraft): Omit<ListingDraft, 'productId' | 'channel'> {
   const { productId, channel, ...body } = draft;
@@ -44,7 +45,7 @@ export default function MarketplacePage(): React.ReactNode {
       setSaved(success);
       reload();
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível concluir a operação.');
+      setFailure(describeFailure(caught, 'Não foi possível concluir a operação.'));
     } finally {
       setPending(null);
     }

@@ -14,6 +14,7 @@ import { ApiError, apiFetch } from '@/lib/api';
 import { formatCurrency, formatNumber } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
 import { ListingPreview } from '../listing-photos';
+import { describeFailure } from '@/lib/failure';
 
 function money(value: string | null): string {
   if (value == null) return 'Não informado';
@@ -63,7 +64,7 @@ export default function MarketIntelligencePage(): React.ReactNode {
       if (nextQuery) setQuery(nextQuery);
       else if (!q && next.query) setQuery(next.query);
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível consultar o mercado.');
+      setFailure(describeFailure(caught, 'Não foi possível consultar o mercado.'));
     } finally {
       setPending(false);
     }

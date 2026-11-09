@@ -7,6 +7,7 @@ import { InlineAlert } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/modal';
 import { ApiError, apiFetch } from '@/lib/api';
 import { downloadBase64, fileToBase64 } from '@/lib/download';
+import { describeFailure } from '@/lib/failure';
 
 export function ProductImportPanel({
   onImported,
@@ -25,7 +26,7 @@ export function ProductImportPanel({
       const file = await apiFetch<{ fileName: string; contentBase64: string }>('products/export');
       downloadBase64(file.fileName, file.contentBase64);
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível baixar os produtos.');
+      setFailure(describeFailure(caught, 'Não foi possível baixar os produtos.'));
     } finally {
       setDownloading(false);
     }
@@ -38,7 +39,7 @@ export function ProductImportPanel({
       const file = await apiFetch<{ fileName: string; contentBase64: string }>('products/import-template');
       downloadBase64(file.fileName, file.contentBase64);
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível baixar o modelo.');
+      setFailure(describeFailure(caught, 'Não foi possível baixar o modelo.'));
     } finally {
       setDownloading(false);
     }
@@ -63,7 +64,7 @@ export function ProductImportPanel({
         `${result.created} produto(s) cadastrado(s). Impostos enviados na planilha já ficam no produto.`,
       );
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível importar a planilha.');
+      setFailure(describeFailure(caught, 'Não foi possível importar a planilha.'));
     } finally {
       setUploading(false);
     }

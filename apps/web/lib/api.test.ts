@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ApiError,
   collectionFrom,
+  httpError,
   normalizeCustomers,
   normalizePurchaseOrder,
   normalizePurchaseOrders,
@@ -261,5 +262,23 @@ describe('API adapters', () => {
         detail: 'Falta a UF da empresa ou da outra parte para definir o CFOP da devolução.',
       }),
     ).toBe('Falta a UF da empresa ou da outra parte para definir o CFOP da devolução.');
+  });
+
+  it('keeps a wrong password simple and opens the technical detail for a server failure', () => {
+    const login = httpError({ message: 'Invalid credentials' }, 401);
+    expect(login.message).toBe('E-mail ou senha não conferem. Confira a organização, o e-mail e a senha.');
+    expect(login.detail).toBeNull();
+
+    const fields = httpError(
+      { message: 'One or more fields are invalid', errors: { email: ['Invalid email'] } },
+      400,
+    );
+    expect(fields.message).toContain('E-mail');
+    expect(fields.detail).toBeNull();
+
+    const server = httpError({ message: 'Cannot read properties of undefined', stack: 'TypeError: boom' }, 500);
+    expect(server.message).toBe('Não foi possível concluir a operação.');
+    expect(server.detail).toContain('HTTP 500');
+    expect(server.detail).toContain('Cannot read properties of undefined');
   });
 });

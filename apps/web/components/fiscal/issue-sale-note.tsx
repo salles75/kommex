@@ -11,6 +11,7 @@ import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { createIdempotencyKey } from '@/lib/idempotency';
 import type { FiscalDocument } from '@/lib/screen-data';
+import { describeFailure } from '@/lib/failure';
 
 export function saleFiscalScenario(order: {
   channel?: string | null;
@@ -61,7 +62,7 @@ export function IssueSaleNote({
       });
       setDone(document);
     } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : 'Não foi possível emitir.');
+      setFailure(describeFailure(error, 'Não foi possível emitir.'));
     } finally {
       setBusy(null);
     }

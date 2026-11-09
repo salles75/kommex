@@ -25,6 +25,7 @@ import { formatCurrency } from '@/lib/format';
 import type { CustomerView } from '@/lib/types';
 import { loadPriceLists, priceListResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 const sections = [
   { id: 'identificacao', label: 'Identificação' },
@@ -121,7 +122,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
       router.push(id ? `/clientes/${encodeURIComponent(id)}` : '/clientes');
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível salvar o cliente.');
+      setError(describeFailure(caught, 'Não foi possível salvar o cliente.'));
     } finally {
       setSubmitting(false);
     }

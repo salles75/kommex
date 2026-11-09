@@ -32,6 +32,7 @@ import {
   type Member,
 } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 function isOwner(member: Member): boolean {
   return member.protected === true || member.role === 'OWNER';
@@ -137,7 +138,7 @@ export default function UsersPage(): React.ReactNode {
       await reload();
     } catch (caught) {
       setFailure(
-        caught instanceof ApiError ? caught.message : 'Não foi possível salvar o usuário.',
+        describeFailure(caught, 'Não foi possível salvar o usuário.',)
       );
     } finally {
       setSaving(false);
@@ -161,7 +162,7 @@ export default function UsersPage(): React.ReactNode {
       });
       setPasswordFor(null);
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível alterar a senha.');
+      setFailure(describeFailure(caught, 'Não foi possível alterar a senha.'));
     } finally {
       setSaving(false);
     }
@@ -178,7 +179,7 @@ export default function UsersPage(): React.ReactNode {
       setStatusFor(null);
       await reload();
     } catch (caught) {
-      setFailure(caught instanceof ApiError ? caught.message : 'Não foi possível alterar o acesso.');
+      setFailure(describeFailure(caught, 'Não foi possível alterar o acesso.'));
     } finally {
       setSaving(false);
     }

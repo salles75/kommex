@@ -16,6 +16,7 @@ import { optionalNumber, parseLocalizedDecimal } from '@/lib/form-utils';
 import { searchProducts } from '@/lib/product-search';
 import type { PriceListKind, PriceListView, ProductView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 export function PriceListForm({
   priceList,
@@ -73,7 +74,7 @@ export function PriceListForm({
       setBreakPrice('');
       reloadBreaks();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível criar a faixa.');
+      setError(describeFailure(caught, 'Não foi possível criar a faixa.'));
     }
   }
 
@@ -87,7 +88,7 @@ export function PriceListForm({
       );
       reloadBreaks();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível remover a faixa.');
+      setError(describeFailure(caught, 'Não foi possível remover a faixa.'));
     }
   }
 
@@ -112,7 +113,7 @@ export function PriceListForm({
         ),
       );
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível aplicar o markup.');
+      setError(describeFailure(caught, 'Não foi possível aplicar o markup.'));
     } finally {
       setSubmitting(false);
     }
@@ -137,7 +138,7 @@ export function PriceListForm({
           return { productId, price };
         });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Há um preço inválido.');
+      setError(describeFailure(caught, 'Há um preço inválido.'));
       setSubmitting(false);
       return;
     }
@@ -171,7 +172,7 @@ export function PriceListForm({
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : 'Não foi possível salvar a lista de preço.',
+        describeFailure(caught, 'Não foi possível salvar a lista de preço.',)
       );
     } finally {
       setSubmitting(false);

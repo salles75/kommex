@@ -16,6 +16,7 @@ import { loadSales, salesLoadedFromCache, salesResource } from '@/lib/screen-dat
 import type { OrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 import { useRenderWindow } from '@/components/ui/render-window';
+import { describeFailure } from '@/lib/failure';
 
 export default function SalesPage(): React.ReactNode {
   const [confirmation, setConfirmation] = useState<OrderView | null>(null);
@@ -419,7 +420,7 @@ function ConfirmOrder({
       setConfirmedId(order.id);
       onConfirmed();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível confirmar a venda.');
+      setError(describeFailure(caught, 'Não foi possível confirmar a venda.'));
     } finally {
       setSubmitting(false);
     }

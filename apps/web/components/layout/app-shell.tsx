@@ -44,6 +44,7 @@ import { resetResourceCache } from '@/lib/resource-cache';
 import { clearSessionCache, loadSession, peekSession } from '@/lib/session';
 import { cn } from '@/lib/styles';
 import type { SessionUserView } from '@/lib/types';
+import { describeFailure } from '@/lib/failure';
 
 type NavItem = {
   href: string;
@@ -134,7 +135,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
     function apply(session: Awaited<ReturnType<typeof loadSession>>, failure?: unknown) {
       if (!active) return;
       if (failure) {
-        setSessionError(failure instanceof Error ? failure.message : 'Não foi possível carregar a sessão.');
+        setSessionError(describeFailure(failure, 'Não foi possível carregar a sessão.'));
         return;
       }
       if (!session) {

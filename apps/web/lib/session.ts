@@ -1,6 +1,6 @@
 'use client';
 
-import { normalizeSession, readApiMessage } from '@/lib/api';
+import { httpError, normalizeSession } from '@/lib/api';
 import type { SessionUserView } from '@/lib/types';
 
 let cached: SessionUserView | null | undefined;
@@ -30,7 +30,7 @@ export function loadSession(options?: { fresh?: boolean }): Promise<SessionUserV
     .then(async (response) => {
       if (response.status === 401) return null;
       const payload = (await response.json()) as unknown;
-      if (!response.ok) throw new Error(readApiMessage(payload));
+      if (!response.ok) throw httpError(payload, response.status);
       cached = normalizeSession(payload);
       return cached;
     })

@@ -15,6 +15,7 @@ import { createIdempotencyKey } from '@/lib/idempotency';
 import { formatCurrency } from '@/lib/format';
 import type { OrderView, PurchaseOrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
+import { describeFailure } from '@/lib/failure';
 
 interface DraftItem {
   key: number;
@@ -94,7 +95,7 @@ export default function NewReturnPage(): React.ReactNode {
       router.refresh();
     } catch (caught) {
       setSubmitError(
-        caught instanceof Error ? caught.message : 'Não foi possível criar a devolução.',
+        describeFailure(caught, 'Não foi possível criar a devolução.',)
       );
     } finally {
       setSubmitting(false);
