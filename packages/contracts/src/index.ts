@@ -15,3 +15,4 @@ export * from './store';
 export * from './fiscal-scenario';
 export * from './printing';
 export * from './marketplace';
+export * from './system';

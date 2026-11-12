@@ -112,6 +112,10 @@ const PROBLEM_MESSAGES: Record<string, string> = {
   FISCAL_ALREADY_AUTHORIZED: 'Cancele o documento fiscal autorizado antes de cancelar a venda.',
   TITLE_SETTLED: 'Há recebimento baixado neste pedido. Estorne o título antes de cancelar.',
   CUSTOMER_REQUIRED: 'Venda a prazo precisa de um cliente.',
+  UPDATE_NOT_AVAILABLE: 'Este Kommex já está na versão lançada.',
+  UPDATER_MISSING: 'Esta instalação não tem o atualizador.',
+  UPDATE_IN_PROGRESS: 'A atualização já está em andamento.',
+  UPDATE_REJECTED: 'O atualizador não aceitou esta versão.',
 };
 
 export function readApiErrorCode(payload: unknown): string | undefined {
@@ -127,11 +131,11 @@ export function readApiErrorCode(payload: unknown): string | undefined {
 export async function apiFetch<T = unknown>(
   path: string,
   init?: RequestInit,
-  options?: { skipInvalidate?: boolean },
+  options?: { skipInvalidate?: boolean; fresh?: boolean },
 ): Promise<T> {
   const normalized = path.replace(/^\/+/, '');
   const method = (init?.method ?? 'GET').toUpperCase();
-  if (method === 'GET' || method === 'HEAD') {
+  if ((method === 'GET' || method === 'HEAD') && !options?.fresh) {
     const cached = readFreshGet<T>(normalized);
     if (cached !== undefined) return cached;
     const flight = readGetFlight(normalized);

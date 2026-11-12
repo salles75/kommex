@@ -14,7 +14,9 @@ RUN rm -rf apps/api/dist apps/api/tsconfig.tsbuildinfo \
     && pnpm --filter @kommex/api deploy --prod --legacy /production/api
 
 FROM node:22.19-alpine
+ARG KOMMEX_VERSION=0.1.0
 ENV NODE_ENV=production
+ENV KOMMEX_VERSION=$KOMMEX_VERSION
 RUN addgroup -S kommex && adduser -S -G kommex -u 10001 kommex
 WORKDIR /app
 COPY --from=build --chown=kommex:kommex /production/api ./

@@ -35,6 +35,8 @@ postgres_data/
 # Local tooling
 tmp/
 temp/
+tools/installer/output/
+tools/installer/.build-key
 .cursor/*
 !.cursor/rules/
 !.cursor/rules/**

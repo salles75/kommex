@@ -51,6 +51,28 @@ const environmentSchema = z.object({
   SHOPEE_PARTNER_KEY: optionalEnv,
   SHOPEE_REDIRECT_URI: optionalUrl,
   SHOPEE_HOST: optionalUrl,
+  KOMMEX_VERSION: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .regex(/^\d+(?:\.\d+){1,3}$/)
+      .optional(),
+  ),
+  KOMMEX_RELEASE_URL: optionalUrl,
+  KOMMEX_UPDATER_URL: optionalUrl,
+  KOMMEX_UPDATER_TOKEN: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().min(32).optional(),
+  ),
+}).superRefine((value, context) => {
+  const hasUpdater = Boolean(value.KOMMEX_UPDATER_URL);
+  const hasToken = Boolean(value.KOMMEX_UPDATER_TOKEN);
+  if (hasUpdater === hasToken) return;
+  context.addIssue({
+    code: z.ZodIssueCode.custom,
+    path: ['KOMMEX_UPDATER_URL'],
+    message: 'KOMMEX_UPDATER_URL and KOMMEX_UPDATER_TOKEN must be set together',
+  });
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

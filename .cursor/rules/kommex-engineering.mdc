@@ -17,3 +17,4 @@ Leia o módulo, contratos e testes antes de alterar. Mudança mínima. Não rees
 - Schema: SQL novo em `apps/api/src/database/migrations/000N_*.sql` + `schema.ts`. Não editar migration aplicada (ADR-0006).
 - Ao alterar arquivo gordo (controller+service juntos), fatiar no mesmo PR.
 - Não apagar testes para passar o build. Dúvida de negócio: não inventar; registrar.
+- Tema claro/escuro já existe no app. Não forçar dark mode numa tela, mesmo se o pedido pedir.

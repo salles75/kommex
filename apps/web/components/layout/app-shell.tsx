@@ -35,6 +35,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 
 import { LogoMark } from '@/components/layout/logo-mark';
 import { NotificationBell } from '@/components/layout/notification-bell';
+import { UpdateButton } from '@/components/layout/update-button';
 import { canSession } from '@/lib/api';
 import { SessionAccessProvider } from '@/lib/access';
 import { initials } from '@/lib/format';
@@ -336,6 +337,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
             <p className="truncate text-sm font-medium text-muted">{currentSection}</p>
           </div>
           <div className="flex items-center gap-2">
+            <UpdateButton />
             <NotificationBell />
             <ThemeToggle />
             <div className="flex items-center gap-3 rounded-full border border-border bg-surface py-1 pl-1 pr-1.5 shadow-card">

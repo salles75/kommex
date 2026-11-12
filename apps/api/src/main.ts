@@ -51,9 +51,10 @@ export async function createApplication(): Promise<NestFastifyApplication> {
 
 async function bootstrap(): Promise<void> {
   const config = environment();
+  const host = process.env.HOST?.trim() || '0.0.0.0';
   const app = await createApplication();
-  await app.listen(config.PORT, '0.0.0.0');
-  Logger.log(`Kommex API listening on port ${config.PORT}`, 'Bootstrap');
+  await app.listen(config.PORT, host);
+  Logger.log(`Kommex API listening on ${host}:${config.PORT}`, 'Bootstrap');
 }
 
 if (require.main === module) {

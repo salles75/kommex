@@ -21,6 +21,7 @@ import { PrintingModule } from './printing/printing.module';
 import { ReportsModule } from './reports/reports.module';
 import { UsersModule } from './users/users.module';
 import { MarketplaceModule } from './marketplace/marketplace.module';
+import { SystemModule } from './system/system.module';
 import { WmsModule } from './wms/wms.module';
 
 @Controller('actuator')
@@ -59,6 +60,7 @@ export class HealthController {
     PrintingModule,
     ReportsModule,
     UsersModule,
+    SystemModule,
   ],
   controllers: [HealthController],
 })
