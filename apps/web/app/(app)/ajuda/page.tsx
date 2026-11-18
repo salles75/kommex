@@ -1,8 +1,39 @@
 'use client';
 
+import {
+  IconArchive,
+  IconArrowBackUp,
+  IconBasket,
+  IconBook,
+  IconBoxMultiple,
+  IconBuildingStore,
+  IconBuildingWarehouse,
+  IconChartBar,
+  IconChevronLeft,
+  IconChevronRight,
+  IconCreditCard,
+  IconGauge,
+  IconHelp,
+  IconKey,
+  IconLayoutDashboard,
+  IconNotes,
+  IconPackage,
+  IconPercentage,
+  IconPrinter,
+  IconReceipt,
+  IconSearch,
+  IconShield,
+  IconShoppingCart,
+  IconTruck,
+  IconUsers,
+  IconWallet,
+  IconWorld,
+} from '@tabler/icons-react';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/fields';
+import { Card } from '@/components/ui/page';
 import { cn } from '@/lib/styles';
 
 interface Topic {
@@ -17,6 +48,62 @@ interface Topic {
 }
 
 const GROUPS = ['Balcão', 'Loja', 'Depósito', 'Canais', 'Gestão'] as const;
+
+const GROUP_LOOK: Record<(typeof GROUPS)[number], { tile: string; chip: string; bar: string }> = {
+  Balcão: {
+    tile: 'bg-success-soft text-success',
+    chip: 'border-transparent bg-success-soft text-success',
+    bar: 'bg-success',
+  },
+  Loja: {
+    tile: 'bg-primary-soft text-primary',
+    chip: 'border-transparent bg-primary-soft text-primary',
+    bar: 'bg-primary',
+  },
+  Depósito: {
+    tile: 'bg-warning-soft text-warning',
+    chip: 'border-transparent bg-warning-soft text-warning',
+    bar: 'bg-warning',
+  },
+  Canais: {
+    tile: 'bg-primary-soft text-primary',
+    chip: 'border-transparent bg-primary-soft text-primary',
+    bar: 'bg-primary',
+  },
+  Gestão: {
+    tile: 'bg-surface-subtle text-foreground',
+    chip: 'border-transparent bg-surface-subtle text-foreground',
+    bar: 'bg-foreground/25',
+  },
+};
+
+const TOPIC_ICON: Record<string, typeof IconBook> = {
+  pdv: IconBuildingStore,
+  caixa: IconWallet,
+  vendas: IconShoppingCart,
+  inicio: IconLayoutDashboard,
+  clientes: IconUsers,
+  financas: IconCreditCard,
+  produtos: IconPackage,
+  fornecedores: IconTruck,
+  precos: IconPercentage,
+  estoque: IconBoxMultiple,
+  compras: IconBasket,
+  devolucoes: IconArrowBackUp,
+  wms: IconBuildingWarehouse,
+  anuncios: IconWorld,
+  inteligencia: IconGauge,
+  apis: IconKey,
+  fiscal: IconReceipt,
+  relatorios: IconChartBar,
+  empresa: IconBuildingStore,
+  impressoras: IconPrinter,
+  funcoes: IconShield,
+  usuarios: IconUsers,
+  backup: IconArchive,
+  auditoria: IconNotes,
+  duvidas: IconHelp,
+};
 
 const TOPICS: Topic[] = [
   {
@@ -467,43 +554,63 @@ export default function HelpPage(): React.ReactNode {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }
 
+  const selectedLook = lookOf(selected?.group);
+  const SelectedIcon = selected ? (TOPIC_ICON[selected.id] ?? IconBook) : IconBook;
+  const groupsInView = GROUPS.filter((item) => visible.some((topic) => topic.group === item));
+
   return (
     <div className="space-y-4">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.03em]">Manual</h1>
-          <p className="mt-1 text-sm text-muted">Um assunto de cada vez.</p>
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#0c3f48] text-white">
+              <IconBook className="size-6" stroke={1.75} aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-3xl font-semibold tracking-[-0.04em]">Manual</h1>
+              <p className="mt-1 max-w-xl text-sm text-muted">
+                Um assunto de cada vez. Escolha a área ou procure pela palavra da rotina.
+              </p>
+            </div>
+          </div>
+          <div className="relative w-full lg:max-w-sm">
+            <IconSearch className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+            <Input
+              id="help-search"
+              aria-label="Procurar no manual"
+              className="pl-9"
+              value={query}
+              placeholder="sangria, nota, prazo"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
         </div>
-        <div className="w-full sm:max-w-xs">
-          <Input
-            id="help-search"
-            aria-label="Procurar no manual"
-            value={query}
-            placeholder="sangria, nota, prazo"
-            onChange={(event) => setQuery(event.target.value)}
-          />
+        <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
+          {['Todos', ...GROUPS].map((item) => {
+            const count = item === 'Todos' ? TOPICS.length : TOPICS.filter((topic) => topic.group === item).length;
+            const active = group === item;
+            return (
+              <button
+                key={item}
+                type="button"
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+                  active
+                    ? 'border-primary bg-primary-soft text-primary'
+                    : 'border-border bg-surface text-muted hover:border-primary/25 hover:text-foreground',
+                )}
+                aria-pressed={active}
+                onClick={() => setGroup(item)}
+              >
+                {item}
+                <span className={cn('text-xs', active ? 'text-primary' : 'text-muted')}>{count}</span>
+              </button>
+            );
+          })}
         </div>
-      </header>
+      </Card>
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {['Todos', ...GROUPS].map((item) => (
-          <button
-            key={item}
-            type="button"
-            className={cn(
-              'shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium',
-              group === item
-                ? 'border-primary bg-primary-soft text-primary'
-                : 'border-border bg-surface text-muted hover:text-foreground',
-            )}
-            onClick={() => setGroup(item)}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className="lg:hidden">
           <Select
             aria-label="Assunto"
@@ -512,112 +619,162 @@ export default function HelpPage(): React.ReactNode {
           >
             {visible.map((topic) => (
               <option key={topic.id} value={topic.id}>
-                {topic.title}
+                {topic.group} · {topic.title}
               </option>
             ))}
           </Select>
         </div>
         <nav
-          className="hidden max-h-[calc(100dvh-8rem)] overflow-auto rounded-xl border border-border bg-surface p-2 lg:sticky lg:top-4 lg:block"
+          className="hidden max-h-[calc(100dvh-8rem)] overflow-auto rounded-2xl border border-border bg-surface p-3 shadow-card lg:sticky lg:top-4 lg:block"
           aria-label="Assuntos"
         >
           {visible.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-muted">Nenhum assunto com essa palavra.</p>
+            <p className="px-2 py-6 text-center text-sm text-muted">Nenhum assunto com essa palavra.</p>
           ) : (
-            <ul className="space-y-0.5">
-              {visible.map((topic) => {
-                const active = topic.id === selected?.id;
-                return (
-                  <li key={topic.id}>
-                    <button
-                      type="button"
-                      className={cn(
-                        'w-full rounded-lg px-2.5 py-2 text-left text-sm',
-                        active ? 'bg-primary-soft font-semibold text-primary' : 'hover:bg-surface-subtle',
-                      )}
-                      aria-current={active ? 'true' : undefined}
-                      onClick={() => open(topic.id)}
-                    >
-                      {topic.title}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            groupsInView.map((item) => (
+              <div key={item} className="mt-4 first:mt-0">
+                <p className="px-2.5 pb-1.5 text-[0.68rem] font-semibold tracking-[0.14em] text-muted uppercase">
+                  {item}
+                </p>
+                <ul className="space-y-0.5">
+                  {visible
+                    .filter((topic) => topic.group === item)
+                    .map((topic) => {
+                      const active = topic.id === selected?.id;
+                      const TopicIcon = TOPIC_ICON[topic.id] ?? IconBook;
+                      return (
+                        <li key={topic.id}>
+                          <button
+                            type="button"
+                            className={cn(
+                              'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm',
+                              active
+                                ? 'bg-primary-soft font-semibold text-primary'
+                                : 'text-foreground hover:bg-surface-subtle',
+                            )}
+                            aria-current={active ? 'true' : undefined}
+                            onClick={() => open(topic.id)}
+                          >
+                            <TopicIcon className="size-4 shrink-0" stroke={1.75} aria-hidden="true" />
+                            <span className="min-w-0 truncate">{topic.title}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                </ul>
+              </div>
+            ))
           )}
         </nav>
 
         {selected ? (
-          <article className="rounded-xl border border-border bg-surface p-4 sm:p-5">
-            <p className="inline-flex rounded-full bg-surface-subtle px-2.5 py-1 text-xs font-medium text-muted">
-              {selected.where}
-            </p>
-            <h2 className="mt-1 text-xl font-semibold tracking-[-0.02em]">{selected.title}</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{selected.summary}</p>
-
-            <ul className="mt-4 space-y-2">
-              {selected.points.map((point) => (
-                <li key={point} className="flex gap-3 text-sm leading-6">
-                  <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                  <span>{point}</span>
-                </li>
-              ))}
-            </ul>
-
-            {selected.steps ? (
-              <section className="mt-5">
-                <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Passo a passo</h3>
-                <ol className="mt-3 space-y-2">
-                  {selected.steps.map((step, stepIndex) => (
-                    <li key={step} className="flex items-start gap-3 text-sm leading-6">
-                      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
-                        {stepIndex + 1}
+          <Card className="overflow-hidden">
+            <div className={cn('h-1.5', selectedLook.bar)} />
+            <article>
+              <header className="border-b border-border px-5 py-5 sm:px-6">
+                <div className="flex items-start gap-4">
+                  <span className={cn('grid size-12 shrink-0 place-items-center rounded-2xl', selectedLook.tile)}>
+                    <SelectedIcon className="size-6" stroke={1.75} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', selectedLook.chip)}>
+                        {selected.group}
                       </span>
-                      <span className="pt-0.5">{step}</span>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            ) : null}
-
-            {selected.words ? (
-              <section className="mt-5">
-                <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Palavras</h3>
-                <dl className="mt-3 grid gap-2 sm:grid-cols-2">
-                  {selected.words.map((word) => (
-                    <div key={word.term} className="rounded-lg bg-surface-subtle px-3 py-2.5">
-                      <dt className="text-sm font-semibold">{word.term}</dt>
-                      <dd className="mt-1 text-sm leading-5 text-muted">{word.meaning}</dd>
+                      <span className="text-xs text-muted">{selected.where}</span>
                     </div>
-                  ))}
-                </dl>
-              </section>
-            ) : null}
+                    <h2 className="mt-2 text-2xl font-semibold tracking-[-0.03em]">{selected.title}</h2>
+                    <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{selected.summary}</p>
+                  </div>
+                </div>
+              </header>
 
-            <div className="mt-6 flex items-center justify-between gap-3 border-t pt-3">
-              <button
-                type="button"
-                className="text-sm font-medium text-muted disabled:opacity-40"
-                disabled={index <= 0}
-                onClick={() => index > 0 && open(visible[index - 1]!.id)}
-              >
-                Anterior
-              </button>
-              <span className="text-xs text-muted">
-                {index + 1} de {visible.length}
-              </span>
-              <button
-                type="button"
-                className="text-sm font-medium text-primary disabled:opacity-40"
-                disabled={index < 0 || index >= visible.length - 1}
-                onClick={() => index >= 0 && index < visible.length - 1 && open(visible[index + 1]!.id)}
-              >
-                Próximo
-              </button>
-            </div>
-          </article>
-        ) : null}
+              <div className="space-y-6 px-5 py-5 sm:px-6">
+                <section>
+                  <h3 className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted uppercase">Nesta tela</h3>
+                  <ul className="mt-3 space-y-2">
+                    {selected.points.map((point) => (
+                      <li
+                        key={point}
+                        className="flex gap-3 rounded-xl border border-border bg-surface-subtle/60 px-3.5 py-3 text-sm leading-6"
+                      >
+                        <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                        <span>{point}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+
+                {selected.steps ? (
+                  <section>
+                    <h3 className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted uppercase">Passo a passo</h3>
+                    <ol className="mt-3">
+                      {selected.steps.map((step, stepIndex) => (
+                        <li key={step} className="relative flex gap-3 pb-4 last:pb-0">
+                          {stepIndex < selected.steps!.length - 1 ? (
+                            <span className="absolute top-7 bottom-0 left-[13px] w-px bg-border" aria-hidden="true" />
+                          ) : null}
+                          <span className="relative z-10 grid size-7 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-on-primary">
+                            {stepIndex + 1}
+                          </span>
+                          <span className="pt-0.5 text-sm leading-6">{step}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                ) : null}
+
+                {selected.words ? (
+                  <section>
+                    <h3 className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted uppercase">Palavras</h3>
+                    <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {selected.words.map((word) => (
+                        <div key={word.term} className="rounded-xl border border-border bg-surface px-3.5 py-3">
+                          <dt className="text-sm font-semibold text-primary">{word.term}</dt>
+                          <dd className="mt-1 text-sm leading-5 text-muted">{word.meaning}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+                ) : null}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-border px-5 py-4 sm:px-6">
+                <Button
+                  variant="secondary"
+                  className="px-4"
+                  disabled={index <= 0}
+                  onClick={() => index > 0 && open(visible[index - 1]!.id)}
+                >
+                  <IconChevronLeft className="size-4" aria-hidden="true" />
+                  Anterior
+                </Button>
+                <p className="text-xs font-medium text-muted">
+                  {index + 1} de {visible.length}
+                </p>
+                <Button
+                  className="px-4"
+                  disabled={index < 0 || index >= visible.length - 1}
+                  onClick={() => index >= 0 && index < visible.length - 1 && open(visible[index + 1]!.id)}
+                >
+                  Próximo
+                  <IconChevronRight className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </article>
+          </Card>
+        ) : (
+          <Card className="px-6 py-16 text-center">
+            <p className="text-sm font-medium">Nenhum assunto com essa palavra.</p>
+            <p className="mt-1 text-sm text-muted">Tente o nome da tela, como caixa, nota ou estoque.</p>
+          </Card>
+        )}
       </div>
     </div>
   );
+}
+
+function lookOf(group: string | undefined): (typeof GROUP_LOOK)[keyof typeof GROUP_LOOK] {
+  if (group && group in GROUP_LOOK) return GROUP_LOOK[group as keyof typeof GROUP_LOOK];
+  return GROUP_LOOK.Gestão;
 }
