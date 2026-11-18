@@ -1,6 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  IconCash,
+  IconCashBanknote,
+  IconCircleCheck,
+  IconCreditCard,
+  IconPlayerPause,
+  IconQrcode,
+  IconSearch,
+  IconX,
+} from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
 import { BuscaProdutoPDV, type BuscaProdutoPDVHandle } from '@/components/pdv/busca-produto-pdv';
 import { ModalPagamentoPDV, type ModalPagamentoPDVHandle } from '@/components/pdv/modal-pagamento-pdv';
@@ -55,6 +65,13 @@ function rotuloFiscal(status: string | undefined): string {
   if (status === 'PENDING' || status === 'PARTIAL') return 'NFC-e pendente';
   if (status === 'REJECTED') return 'NFC-e recusada';
   return 'Sem NFC-e';
+}
+
+interface AtalhoPdv {
+  tecla: string;
+  nome: string;
+  icon: typeof IconSearch;
+  run: () => void;
 }
 
 interface CartLine {
@@ -407,8 +424,19 @@ export default function PdvPage(): React.ReactNode {
     definirQuantidade(String(next));
   }
 
+  function destinoDoTeclado(): 'codigo' | 'qtd' | 'preco' {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      if (active.id === 'pdv-price') return 'preco';
+      if (active.id === 'pdv-qty') return 'qtd';
+      if (active.id === 'pdv-search') return 'codigo';
+    }
+    return alvo;
+  }
+
   function digitar(char: string) {
-    if (alvo === 'codigo') {
+    const destino = destinoDoTeclado();
+    if (destino === 'codigo') {
       if (char === '⌫') buscaRef.current?.backspace();
       else if (char === 'C') buscaRef.current?.clear();
       else if (char === 'OK') buscaRef.current?.confirm();
@@ -416,7 +444,7 @@ export default function PdvPage(): React.ReactNode {
       return;
     }
     const atual =
-      alvo === 'qtd'
+      destino === 'qtd'
         ? selectedId
           ? (cart.find((line) => line.product.id === selectedId)?.quantity ?? '')
           : launchQty
@@ -424,7 +452,7 @@ export default function PdvPage(): React.ReactNode {
           ? (cart.find((line) => line.product.id === selectedId)?.unitPrice ?? '')
           : manualPrice;
     if (char === 'OK') {
-      if (alvo === 'qtd' && buscaPreview) addProduct(buscaPreview);
+      if (destino === 'qtd' && buscaPreview) addProduct(buscaPreview);
       return;
     }
     const proximo =
@@ -435,7 +463,7 @@ export default function PdvPage(): React.ReactNode {
           : char === ',' && atual.includes(',')
             ? atual
             : `${atual}${char}`;
-    if (alvo === 'qtd') definirQuantidade(proximo);
+    if (destino === 'qtd') definirQuantidade(proximo);
     else definirPreco(proximo);
   }
 
@@ -787,6 +815,32 @@ export default function PdvPage(): React.ReactNode {
     },
   });
 
+  const recebimentoRef = useRef({
+    dinheiro: () => {},
+    cartao: () => {},
+    pix: () => {},
+  });
+  recebimentoRef.current = {
+    dinheiro: () => abrirRecebimento('DINHEIRO'),
+    cartao: () => abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' }),
+    pix: () => abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) }),
+  };
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || pagamento) return;
+      if (event.key !== '1' && event.key !== '2' && event.key !== '3') return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && isTypingField(active)) return;
+      event.preventDefault();
+      if (event.key === '1') recebimentoRef.current.dinheiro();
+      if (event.key === '2') recebimentoRef.current.cartao();
+      if (event.key === '3') recebimentoRef.current.pix();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pagamento]);
+
   if (!data && sync.products.length === 0) {
     return (
       <div className="space-y-4">
@@ -803,11 +857,72 @@ export default function PdvPage(): React.ReactNode {
     );
   }
 
+  const atalhos: AtalhoPdv[] = [
+    { tecla: 'F1', nome: 'Buscar', icon: IconSearch, run: () => { setAlvo('codigo'); buscaRef.current?.focus(); } },
+    { tecla: 'F7', nome: 'Espera', icon: IconPlayerPause, run: () => void holdSale() },
+    { tecla: 'F8', nome: 'Pagamento', icon: IconCash, run: () => abrirPagamento() },
+    { tecla: '1', nome: 'Dinheiro', icon: IconCashBanknote, run: () => recebimentoRef.current.dinheiro() },
+    { tecla: '2', nome: 'Cartão', icon: IconCreditCard, run: () => recebimentoRef.current.cartao() },
+    { tecla: '3', nome: 'Pix', icon: IconQrcode, run: () => recebimentoRef.current.pix() },
+    {
+      tecla: 'F10',
+      nome: 'Fechar',
+      icon: IconCircleCheck,
+      run: () => (pagamento ? pagamentoRef.current?.finalizar() : abrirPagamento()),
+    },
+    {
+      tecla: 'Esc',
+      nome: 'Cancelar',
+      icon: IconX,
+      run: () => {
+        if (pagamento) {
+          setPagamento(false);
+          buscaRef.current?.focus();
+          return;
+        }
+        if (pedidoReservado) {
+          setFailure('Esta venda já está reservada. F10 conclui o recebimento.');
+          return;
+        }
+        limparBalcao();
+        buscaRef.current?.focus();
+      },
+    },
+  ];
+
   return (
-    <div className="space-y-4">
+    <div className="flex h-[calc(100dvh-6.5rem)] min-h-0 flex-col gap-2">
       <PageHeader
         title="PDV"
         description="Bipe, receba e emita a NFC-e neste balcão. Varejo presencial ou entrega local. Sem correio e sem transportadora."
+        actions={
+          <div role="tablist" aria-label="Seções do PDV" className="flex gap-2">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={aba === 'venda'}
+              className={cn(
+                'min-h-10 rounded-full px-4 text-sm font-medium',
+                aba === 'venda' ? 'bg-primary text-on-primary' : 'border border-border text-foreground',
+              )}
+              onClick={() => setAba('venda')}
+            >
+              Venda atual
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={aba === 'historico'}
+              className={cn(
+                'min-h-10 rounded-full px-4 text-sm font-medium',
+                aba === 'historico' ? 'bg-primary text-on-primary' : 'border border-border text-foreground',
+              )}
+              onClick={() => setAba('historico')}
+            >
+              Histórico de cupons
+            </button>
+          </div>
+        }
       />
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
@@ -822,37 +937,8 @@ export default function PdvPage(): React.ReactNode {
           {queuedCount === 1 ? '1 pré-venda' : `${queuedCount} pré-vendas`} neste caixa, aguardando a rede para reservar.
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Seções do PDV" className="flex gap-2">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={aba === 'venda'}
-            className={cn(
-              'min-h-11 rounded-full px-4 text-sm font-medium',
-              aba === 'venda' ? 'bg-primary text-on-primary' : 'border border-border text-foreground',
-            )}
-            onClick={() => setAba('venda')}
-          >
-            Venda atual
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={aba === 'historico'}
-            className={cn(
-              'min-h-11 rounded-full px-4 text-sm font-medium',
-              aba === 'historico' ? 'bg-primary text-on-primary' : 'border border-border text-foreground',
-            )}
-            onClick={() => setAba('historico')}
-          >
-            Histórico de cupons
-          </button>
-        </div>
-        <p className="text-xs text-muted">F1 busca · F7 espera · F8 pagamento · 1 dinheiro · 2 cartão · 3 pix · F10 fecha · Esc cancela</p>
-      </div>
       {aba === 'historico' ? (
-        <section className="rounded-xl border border-border bg-surface p-4">
+        <section className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-surface p-4">
           <h2 className="text-sm font-semibold">Cupons deste caixa</h2>
           {cuponsLocais ? (
             <p className="mt-1 text-sm text-muted">A lista é a cópia salva neste navegador. Reimprimir continua na API.</p>
@@ -923,8 +1009,8 @@ export default function PdvPage(): React.ReactNode {
             }}
             onConcluir={(pagamentos) => void fecharVenda(pagamentos)}
           />
-          <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-card">
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-primary px-4 py-3 text-on-primary">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-card">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 bg-primary px-4 py-3 text-on-primary">
               <div>
                 <p className="text-sm font-semibold">{access.user?.organization?.name ?? warehouseRow?.name ?? 'PDV'}</p>
                 <p className="text-xs text-on-primary/80">Mod. venda · {warehouseRow?.name ?? 'Escolha o depósito'}</p>
@@ -934,8 +1020,8 @@ export default function PdvPage(): React.ReactNode {
                 <p className="text-xs text-on-primary/80">Vendedor {access.user?.name ?? '—'}</p>
               </div>
             </div>
-            <div className="grid xl:grid-cols-[minmax(0,1fr)_22rem]">
-              <div className="min-w-0">
+            <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)]">
+              <div className="flex min-h-0 min-w-0 flex-col">
                 {held.length > 0 ? (
                   <ul className="divide-y border-b">
                     {held.map((sale) => (
@@ -951,9 +1037,9 @@ export default function PdvPage(): React.ReactNode {
                     ))}
                   </ul>
                 ) : null}
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[44rem] text-sm">
-                    <thead className="bg-surface-subtle text-xs font-medium uppercase tracking-wide text-muted">
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <table className="w-full min-w-[40rem] text-sm">
+                    <thead className="sticky top-0 z-10 bg-surface-subtle text-xs font-medium uppercase tracking-wide text-muted">
                       <tr>
                         <th className="px-3 py-2 text-left font-medium">Item</th>
                         <th className="px-3 py-2 text-left font-medium">Cód.</th>
@@ -1095,11 +1181,143 @@ export default function PdvPage(): React.ReactNode {
                     </tbody>
                   </table>
                 </div>
+                <div className="grid shrink-0 gap-2 border-t p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_12rem_auto] lg:items-end">
+                  <div className="contents">
+                    <Field id="pdv-warehouse" label="Depósito">
+                      <Select
+                        id="pdv-warehouse"
+                        value={warehouse}
+                        disabled={Boolean(sessionWarehouseId)}
+                        onChange={(event) => setWarehouseId(event.target.value)}
+                      >
+                        {(data?.warehouses ?? []).map((item: WarehouseView) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field id="pdv-customer" label="Cliente">
+                      <Select id="pdv-customer" value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
+                        <option value="">Consumidor</option>
+                        {(data?.customers ?? []).map((customer: CustomerView) => (
+                          <option key={customer.id} value={customer.id}>
+                            {customer.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field id="pdv-order-discount" label="Desconto (%)">
+                      <Input
+                        id="pdv-order-discount"
+                        inputMode="decimal"
+                        placeholder="0"
+                        value={orderDiscount}
+                        onChange={(event) => {
+                          const parsed = percent(event.target.value);
+                          setOrderDiscount(parsed > 100 ? '100' : event.target.value);
+                        }}
+                      />
+                    </Field>
+                  </div>
+                  <div className="text-right">
+                    {subtotal > total ? <p className="text-xs text-muted">Tabela {formatCurrency(subtotal)}</p> : null}
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted">Total a pagar</p>
+                    <p className="text-4xl font-semibold tracking-tight tabular-nums">{formatCurrency(valorDaVenda())}</p>
+                    <CartProfit profits={pricedCart.map((line) => resolvedPrices[line.product.id]?.lineProfit)} />
+                  </div>
+                </div>
+                {interstate ? (
+                  <p className="px-4 pb-2 text-xs text-danger">NFC-e é só interna. Este cliente é de outro estado: emita NF-e em Vendas.</p>
+                ) : null}
+                {overNfceLimit ? (
+                  <p className="px-4 pb-2 text-xs text-danger">
+                    O valor passa do limite da NFC-e ({formatCurrency(nfceLimit)}). Emita NF-e em Vendas.
+                  </p>
+                ) : null}
+                <div
+                  className="grid shrink-0 gap-2 border-t p-3 sm:grid-cols-2 lg:grid-cols-4 [&_button]:cursor-pointer"
+                  onMouseDown={(event) => {
+                    if (event.button !== 0) return;
+                    if (!(event.target instanceof Element) || !event.target.closest('button')) return;
+                    event.preventDefault();
+                  }}
+                >
+                  <Button type="button" className="min-h-11" disabled={(!cart.length && !pedidoReservado) || saving} onClick={() => void emitirNota()}>
+                    {saving ? 'Emitindo...' : 'Emitir nota ao caixa'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11"
+                    disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                    onClick={() => abrirPagamento()}
+                  >
+                    Pagamento (F8)
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 bg-success-soft text-success"
+                    disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                    onClick={() => abrirRecebimento('DINHEIRO')}
+                  >
+                    Dinheiro com troco
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 bg-success-soft text-success"
+                    disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                    onClick={() => abrirRecebimento('DINHEIRO', { dinheiro: moneyInput(valorDaVenda()) })}
+                  >
+                    Dinheiro sem troco
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11"
+                    disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                    onClick={() => abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) })}
+                  >
+                    Pix
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 bg-warning-soft text-warning"
+                    disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                    onClick={() =>
+                      abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' })
+                    }
+                  >
+                    Cartão de crédito
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 bg-warning-soft text-warning"
+                    disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
+                    onClick={() =>
+                      abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de débito' })
+                    }
+                  >
+                    Cartão de débito
+                  </Button>
+                  <Button type="button" variant="secondary" className="min-h-11" disabled={cart.length === 0 && held.length === 0} onClick={() => void holdSale()}>
+                    Espera (F7)
+                  </Button>
+                </div>
+                <p className="shrink-0 px-4 py-2 text-xs text-muted">
+                  A nota reserva o estoque e o caixa recebe depois. O Pix gera o QR da chave cadastrada em Empresa. O cartão continua na maquininha.
+                </p>
               </div>
-              <aside className="border-t p-4 xl:border-t-0 xl:border-l">
+              <aside className="flex min-h-0 flex-col overflow-x-hidden overflow-y-auto border-t lg:border-t-0 lg:border-l">
+                <div className="px-3 py-2">
                 <BuscaProdutoPDV
                   ref={buscaRef}
                   compact
+                  onFoco={() => setAlvo('codigo')}
                   onProdutoSelecionado={addProduct}
                   onDestaque={setBuscaPreview}
                   detalhe={(product) =>
@@ -1115,11 +1333,11 @@ export default function PdvPage(): React.ReactNode {
                       .join(' · ')
                   }
                 />
-                <div className="mt-4 space-y-3">
+                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                   <Field id="pdv-price" label="Preço R$">
                     <Input
                       id="pdv-price"
-                      className="text-right text-lg font-semibold"
+                      className="text-right font-semibold"
                       inputMode="decimal"
                       placeholder={
                         preview
@@ -1127,270 +1345,112 @@ export default function PdvPage(): React.ReactNode {
                           : '0,00'
                       }
                       value={precoPainel}
+                      onPointerDown={() => setAlvo('preco')}
                       onFocus={() => setAlvo('preco')}
                       onChange={(event) => definirPreco(event.target.value)}
                     />
                   </Field>
                   <Field id="pdv-qty" label="Quantidade">
-                    <div className="flex gap-2">
+                    <div className="flex gap-1">
                       <Input
                         id="pdv-qty"
-                        className="text-right text-lg font-semibold"
+                        className="w-16 text-right font-semibold"
                         inputMode="decimal"
                         value={quantidadePainel}
+                        onPointerDown={() => setAlvo('qtd')}
                         onFocus={() => setAlvo('qtd')}
                         onChange={(event) => definirQuantidade(event.target.value)}
                       />
-                      <Button type="button" variant="secondary" className="min-h-11 min-w-11 px-0" onClick={() => ajustarQuantidade(-1)}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="min-h-11 min-w-9 cursor-pointer px-0"
+                        onMouseDown={prepararClique}
+                        onClick={() => ajustarQuantidade(-1)}
+                      >
                         −
                       </Button>
-                      <Button type="button" variant="secondary" className="min-h-11 min-w-11 px-0" onClick={() => ajustarQuantidade(1)}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="min-h-11 min-w-9 cursor-pointer px-0"
+                        onMouseDown={prepararClique}
+                        onClick={() => ajustarQuantidade(1)}
+                      >
                         +
                       </Button>
                     </div>
                   </Field>
                   {preview ? (
-                    <ProductFacts
-                      product={preview}
-                      price={resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0}
-                      address={addressOf(preview, warehouse, data.stock, data.locations)}
-                      available={availableOf(preview, warehouse, data.stock)}
-                      notice={stockNotice(preview, warehouse, data.stock)}
-                      supplier={supplierByProduct.get(preview.id) ?? null}
-                    />
+                    <div className="col-span-2">
+                      <ProductFacts
+                        product={preview}
+                        price={resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0}
+                        address={addressOf(preview, warehouse, data.stock, data.locations)}
+                        available={availableOf(preview, warehouse, data.stock)}
+                        notice={stockNotice(preview, warehouse, data.stock)}
+                        supplier={supplierByProduct.get(preview.id) ?? null}
+                      />
+                    </div>
                   ) : (
-                    <p className="text-sm text-muted">O preço em branco usa a tabela da loja. Digite outro valor só quando o item não tiver código.</p>
+                    <p className="col-span-2 text-xs text-muted">Em branco, o preço sai da tabela da loja.</p>
                   )}
                 </div>
+                </div>
+                <div className="space-y-1 border-t bg-surface px-3 py-1.5">
+                  <div className="grid grid-cols-3 gap-1">
+                    {['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫', 'C', 'OK'].map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={cn(
+                          'min-h-8 cursor-pointer select-none rounded-lg border border-border bg-surface text-sm font-semibold hover:border-primary',
+                          key === 'OK' && 'col-span-2 bg-primary text-on-primary',
+                        )}
+                        onMouseDown={prepararClique}
+                        onClick={() => digitar(key)}
+                      >
+                        {key === 'OK' ? 'Lançar' : key}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {atalhos.map((atalho) => (
+                      <AtalhoButton key={atalho.tecla} atalho={atalho} />
+                    ))}
+                  </div>
+                </div>
               </aside>
-            </div>
-            <div className="grid gap-4 border-t p-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-end">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field
-                  id="pdv-warehouse"
-                  label="Depósito"
-                  hint={sessionWarehouseId ? 'Depósito do caixa aberto.' : 'O saldo disponível é o deste depósito.'}
-                >
-                  <Select
-                    id="pdv-warehouse"
-                    value={warehouse}
-                    disabled={Boolean(sessionWarehouseId)}
-                    onChange={(event) => setWarehouseId(event.target.value)}
-                  >
-                    {(data?.warehouses ?? []).map((item: WarehouseView) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field id="pdv-customer" label="Cliente">
-                  <Select id="pdv-customer" value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
-                    <option value="">Consumidor</option>
-                    {(data?.customers ?? []).map((customer: CustomerView) => (
-                      <option key={customer.id} value={customer.id}>
-                        {customer.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <p className="text-sm sm:col-span-2">
-                  <span className="text-muted">CPF: </span>
-                  {selectedCustomer?.document || 'Não identificado'}
-                  <span className="text-muted"> · Cliente: </span>
-                  {selectedCustomer?.name || 'Não identificado'}
-                </p>
-                <Field
-                  id="pdv-order-discount"
-                  label="Desconto da venda (%)"
-                  hint={
-                    discountOverride.allowed
-                      ? 'Sua função pode passar do teto de desconto do item.'
-                      : 'Cada item para no próprio teto.'
-                  }
-                >
-                  <Input
-                    id="pdv-order-discount"
-                    inputMode="decimal"
-                    placeholder="0"
-                    value={orderDiscount}
-                    onChange={(event) => {
-                      const parsed = percent(event.target.value);
-                      setOrderDiscount(parsed > 100 ? '100' : event.target.value);
-                    }}
-                  />
-                </Field>
-              </div>
-              <div className="text-right">
-                {subtotal > total ? <p className="text-xs text-muted">Tabela {formatCurrency(subtotal)}</p> : null}
-                <p className="text-xs font-medium uppercase tracking-wide text-muted">Total a pagar</p>
-                <p className="text-4xl font-semibold tracking-tight tabular-nums">{formatCurrency(valorDaVenda())}</p>
-                <CartProfit profits={pricedCart.map((line) => resolvedPrices[line.product.id]?.lineProfit)} />
-              </div>
-            </div>
-            {interstate ? (
-              <p className="px-4 pb-2 text-xs text-danger">NFC-e é só interna. Este cliente é de outro estado: emita NF-e em Vendas.</p>
-            ) : null}
-            {overNfceLimit ? (
-              <p className="px-4 pb-2 text-xs text-danger">
-                O valor passa do limite da NFC-e ({formatCurrency(nfceLimit)}). Emita NF-e em Vendas.
-              </p>
-            ) : null}
-            <div className="grid gap-2 border-t p-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Button type="button" className="min-h-14" disabled={(!cart.length && !pedidoReservado) || saving} onClick={() => void emitirNota()}>
-                {saving ? 'Emitindo...' : 'Emitir nota ao caixa'}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-14"
-                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
-                onClick={() => abrirPagamento()}
-              >
-                Pagamento (F8)
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-14 bg-success-soft text-success"
-                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
-                onClick={() => abrirRecebimento('DINHEIRO')}
-              >
-                Dinheiro com troco
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-14 bg-success-soft text-success"
-                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
-                onClick={() => abrirRecebimento('DINHEIRO', { dinheiro: moneyInput(valorDaVenda()) })}
-              >
-                Dinheiro sem troco
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-14"
-                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
-                onClick={() => abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) })}
-              >
-                Pix
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-14 bg-warning-soft text-warning"
-                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
-                onClick={() =>
-                  abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' })
-                }
-              >
-                Cartão de crédito
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-14 bg-warning-soft text-warning"
-                disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
-                onClick={() =>
-                  abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de débito' })
-                }
-              >
-                Cartão de débito
-              </Button>
-              <Button type="button" variant="secondary" className="min-h-14" disabled={cart.length === 0 && held.length === 0} onClick={() => void holdSale()}>
-                Espera (F7)
-              </Button>
-            </div>
-            <p className="px-4 pb-2 text-xs text-muted">
-              A nota reserva o estoque e o caixa recebe depois. No pagamento daqui, Pix e cartão são valores informados: sem QR e sem TEF.
-            </p>
-            <div className="grid gap-3 border-t p-3 lg:grid-cols-[minmax(0,1fr)_18rem]">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Teclado virtual</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {[
-                    ['F1 busca', () => buscaRef.current?.focus()],
-                    ['F7 espera', () => void holdSale()],
-                    ['F8 pagamento', () => abrirPagamento()],
-                    ['1 dinheiro', () => abrirRecebimento('DINHEIRO')],
-                    ['2 cartão', () => abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' })],
-                    ['3 pix', () => abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) })],
-                    ['F10 fecha', () => (pagamento ? pagamentoRef.current?.finalizar() : abrirPagamento())],
-                    ['Esc cancela', () => {
-                      if (pagamento) {
-                        setPagamento(false);
-                        buscaRef.current?.focus();
-                        return;
-                      }
-                      if (pedidoReservado) {
-                        setFailure('Esta venda já está reservada. F10 conclui o recebimento.');
-                        return;
-                      }
-                      limparBalcao();
-                      buscaRef.current?.focus();
-                    }],
-                  ].map(([label, action]) => (
-                    <button
-                      key={String(label)}
-                      type="button"
-                      className="min-h-12 rounded-xl border border-border bg-surface px-3 text-sm font-semibold hover:border-primary"
-                      onClick={action as () => void}
-                    >
-                      {label as string}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <div className="mb-2 flex gap-1" role="tablist" aria-label="Campo do teclado numérico">
-                  {(
-                    [
-                      ['codigo', 'Código'],
-                      ['qtd', 'Quantidade'],
-                      ['preco', 'Preço'],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={alvo === id}
-                      className={cn(
-                        'min-h-11 flex-1 rounded-full px-2 text-xs font-semibold',
-                        alvo === id ? 'bg-primary text-on-primary' : 'border border-border',
-                      )}
-                      onClick={() => {
-                        setAlvo(id);
-                        if (id === 'codigo') buscaRef.current?.focus();
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫', 'C', 'OK'].map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className={cn(
-                        'min-h-12 rounded-xl border border-border bg-surface text-base font-semibold hover:border-primary',
-                        key === 'OK' && 'col-span-2 bg-primary text-on-primary',
-                      )}
-                      onClick={() => digitar(key)}
-                    >
-                      {key === 'OK' ? 'Lançar' : key}
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
           </div>
 
         </>
       ) : null}
     </div>
+  );
+}
+
+function prepararClique(event: MouseEvent<HTMLButtonElement>): void {
+  if (event.button !== 0) return;
+  event.preventDefault();
+}
+
+function AtalhoButton({ atalho }: { atalho: AtalhoPdv }): React.ReactNode {
+  const Icon = atalho.icon;
+  return (
+    <button
+      type="button"
+      className="flex min-h-8 cursor-pointer select-none items-center gap-1.5 rounded-lg border border-border bg-surface px-2 text-left text-xs font-semibold hover:border-primary"
+      onMouseDown={prepararClique}
+      onClick={atalho.run}
+    >
+      <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+      <span>
+        <span className="text-primary">{atalho.tecla}</span>
+        <span className="text-muted"> - </span>
+        {atalho.nome}
+      </span>
+    </button>
   );
 }
 

@@ -395,6 +395,13 @@ export interface OrganizationProfile {
     district: string | null;
     zipCode: string | null;
     cityCode: string | null;
+    pixKey?: string | null;
+    pixKeyType?: string | null;
+    bankName?: string | null;
+    bankAgency?: string | null;
+    bankAccount?: string | null;
+    bankAccountDigit?: string | null;
+    bankAccountType?: string | null;
   } | null;
   branches: Array<{
     id: string;

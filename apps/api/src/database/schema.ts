@@ -118,6 +118,13 @@ export const organizations = pgTable(
     city: varchar('city', { length: 120 }),
     cityCode: varchar('city_code', { length: 7 }),
     state: varchar('state', { length: 2 }),
+    pixKey: varchar('pix_key', { length: 77 }),
+    pixKeyType: varchar('pix_key_type', { length: 16 }),
+    bankName: varchar('bank_name', { length: 80 }),
+    bankAgency: varchar('bank_agency', { length: 10 }),
+    bankAccount: varchar('bank_account', { length: 20 }),
+    bankAccountDigit: varchar('bank_account_digit', { length: 2 }),
+    bankAccountType: varchar('bank_account_type', { length: 16 }),
     ...timestamps,
   },
   (table) => [

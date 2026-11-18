@@ -9,6 +9,7 @@ import {
   IconMenu2,
   IconMoon,
   IconPackage,
+  IconCamera,
   IconPrinter,
   IconNotes,
   IconBasket,
@@ -111,6 +112,7 @@ const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { href: '/empresa', label: 'Empresa', icon: IconBuildingStore },
       { href: '/impressoras', label: 'Impressoras', icon: IconPrinter, permission: 'organization.write' },
+      { href: '/cameras', label: 'Câmera', icon: IconCamera },
       { href: '/funcoes', label: 'Funções', icon: IconShield, permission: 'users.manage' },
       { href: '/usuarios', label: 'Usuários', icon: IconUsers, permission: 'users.manage' },
       { href: '/backup', label: 'Backup', icon: IconArchive, permission: 'organization.write' },

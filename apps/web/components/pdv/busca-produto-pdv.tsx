@@ -29,8 +29,9 @@ export const BuscaProdutoPDV = forwardRef<
     onDestaque?: (produto: ProductView | null) => void;
     detalhe?: (produto: ProductView) => string;
     compact?: boolean;
+    onFoco?: () => void;
   }
->(function BuscaProdutoPDV({ onProdutoSelecionado, onDestaque, detalhe, compact = false }, ref) {
+>(function BuscaProdutoPDV({ onProdutoSelecionado, onDestaque, detalhe, compact = false, onFoco }, ref) {
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -147,14 +148,20 @@ export const BuscaProdutoPDV = forwardRef<
         label="Buscar produto"
         hint={
           compact
-            ? 'Código, nome ou *3 antes do código para lançar 3 unidades.'
+            ? '*3 antes do código lança 3 unidades.'
             : '*3 antes do código lança 3 unidades. F1 busca. F7 deixa em espera. F8 vai para o pagamento. F10 fecha a nota. Esc limpa o carrinho.'
         }
-        info="A busca lê o catálogo salvo neste caixa. Um código de barras com um único produto entra no carrinho sozinho."
+        info={
+          compact
+            ? undefined
+            : 'A busca lê o catálogo salvo neste caixa. Um código de barras com um único produto entra no carrinho sozinho.'
+        }
       >
+        <div className={cn(compact && 'flex items-center gap-2')}>
         <Input
           ref={inputRef}
           id="pdv-search"
+          className={cn(compact && 'min-w-0 flex-1')}
           value={query}
           autoFocus
           placeholder="Ex.: coca 2l, arroz 5kg ou código"
@@ -179,16 +186,20 @@ export const BuscaProdutoPDV = forwardRef<
               aceitar(chosen, leitura.quantidade ?? '1');
             }
           }}
+          onPointerDown={() => onFoco?.()}
+          onFocus={() => onFoco?.()}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <div className="mt-2">
+        <div className={cn(!compact && 'mt-2', compact && 'shrink-0')}>
           <CodeCapture
+            label={compact ? 'Câmera' : 'Ler com a câmera'}
             onCode={(code) => {
               const leitura = lerConsultaLocal(code);
               if (leitura.produtoUnico && leitura.texto) aceitar(leitura.produtoUnico, '1');
               else setQuery(code);
             }}
           />
+        </div>
         </div>
       </Field>
       {imediata.quantidade && imediata.texto === '' ? (

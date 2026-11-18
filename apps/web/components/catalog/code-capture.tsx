@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { cameraConstraint, savedCameraId } from '@/lib/camera-device';
 
 interface BarcodeHit {
   rawValue?: string;
@@ -13,6 +14,15 @@ interface BarcodeReader {
 }
 
 type BarcodeReaderConstructor = new (options?: { formats?: string[] }) => BarcodeReader;
+
+async function openCamera(): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: cameraConstraint(), audio: false });
+  } catch (error) {
+    if (!savedCameraId()) throw error;
+    return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  }
+}
 
 function readerConstructor(): BarcodeReaderConstructor | null {
   const candidate = (globalThis as { BarcodeDetector?: BarcodeReaderConstructor }).BarcodeDetector;
@@ -48,9 +58,7 @@ export function CodeCapture({
 
     void (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-        });
+        stream = await openCamera();
         if (stopped || !videoRef.current) {
           stream.getTracks().forEach((track) => track.stop());
           return;

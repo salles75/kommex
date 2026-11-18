@@ -23,6 +23,12 @@ const optionalText = (max: number) =>
     z.string().trim().min(1).max(max).nullable().optional(),
   );
 
+const optionalChoice = (values: [string, ...string[]]) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    z.enum(values).nullable().optional(),
+  );
+
 const optionalCityCode = z.preprocess(
   (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
   z
@@ -56,9 +62,23 @@ export const updateOrganizationRequestSchema = z
       .regex(/^[A-Z]{2}$/)
       .nullable()
       .optional(),
+    pixKey: optionalText(77),
+    pixKeyType: optionalChoice(['CPF', 'CNPJ', 'EMAIL', 'PHONE', 'EVP']),
+    bankName: optionalText(80),
+    bankAgency: optionalText(10),
+    bankAccount: optionalText(20),
+    bankAccountDigit: optionalText(2),
+    bankAccountType: optionalChoice(['CORRENTE', 'POUPANCA']),
   })
   .strict();
 export type UpdateOrganizationRequest = z.infer<typeof updateOrganizationRequestSchema>;
+
+export const pixQrRequestSchema = z
+  .object({
+    amount: z.string().trim().min(1).max(20),
+  })
+  .strict();
+export type PixQrRequest = z.infer<typeof pixQrRequestSchema>;
 
 export const updateBranchRequestSchema = z
   .object({

@@ -1,6 +1,6 @@
 'use client';
 
-import { IconBuilding, IconDeviceFloppy, IconKey, IconMapPin, IconShieldCheck } from '@tabler/icons-react';
+import { IconBuilding, IconBuildingBank, IconDeviceFloppy, IconKey, IconMapPin, IconShieldCheck } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
 
 import { DocumentLookup, ZipLookup } from '@/components/forms/registry-lookup';
@@ -85,6 +85,13 @@ export default function CompanyPage(): React.ReactNode {
           city: String(form.get('city') ?? ''),
           cityCode: cityCode.length === 7 ? cityCode : null,
           state: state || null,
+          pixKey: String(form.get('pixKey') ?? ''),
+          pixKeyType: String(form.get('pixKeyType') ?? '') || null,
+          bankName: String(form.get('bankName') ?? ''),
+          bankAgency: String(form.get('bankAgency') ?? ''),
+          bankAccount: String(form.get('bankAccount') ?? ''),
+          bankAccountDigit: String(form.get('bankAccountDigit') ?? ''),
+          bankAccountType: String(form.get('bankAccountType') ?? '') || null,
         }),
       });
       if (branch) {
@@ -161,7 +168,7 @@ export default function CompanyPage(): React.ReactNode {
     <div className="space-y-4 pb-24">
       <PageHeader
         title="Empresa"
-        description="Emitente, endereço, parâmetros da SEFAZ e certificado. CFOP e CST continuam no produto."
+        description="Emitente, endereço, PIX da empresa, parâmetros da SEFAZ e certificado. CFOP e CST continuam no produto."
       />
       {loading ? <LoadingState label="Carregando empresa..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
@@ -173,6 +180,7 @@ export default function CompanyPage(): React.ReactNode {
             items={[
               { id: 'identidade', label: 'Identidade', tone: organization?.document ? 'ready' : 'needed' },
               { id: 'endereco', label: 'Endereço', tone: organization?.cityCode ? 'ready' : 'needed' },
+              { id: 'pix', label: 'PIX', tone: organization?.pixKey ? 'ready' : 'needed' },
               { id: 'sefaz', label: 'SEFAZ', tone: 'ready' },
               { id: 'certificado', label: 'Certificado', tone: certificado?.tone === 'success' ? 'ready' : 'needed' },
             ]}
@@ -305,6 +313,58 @@ export default function CompanyPage(): React.ReactNode {
                 >
                   <Input id="company-city-code" name="cityCode" inputMode="numeric" maxLength={7} defaultValue={organization?.cityCode ?? ''} />
                 </Field>
+              </FormSection>
+
+              <FormSection
+                id="pix"
+                title="Conta e PIX"
+                description="A chave recebe o valor do QR na venda. A conta fica registrada na empresa. O caixa confirma o pagamento depois que o cliente paga no banco."
+                icon={IconBuildingBank}
+                disabled={companyLocked}
+              >
+                <Field id="company-bank" label="Banco">
+                  <Input id="company-bank" name="bankName" defaultValue={organization?.bankName ?? ''} maxLength={80} />
+                </Field>
+                <Field id="company-agency" label="Agência">
+                  <Input id="company-agency" name="bankAgency" defaultValue={organization?.bankAgency ?? ''} maxLength={10} />
+                </Field>
+                <Field id="company-account" label="Conta">
+                  <Input id="company-account" name="bankAccount" defaultValue={organization?.bankAccount ?? ''} maxLength={20} />
+                </Field>
+                <Field id="company-account-digit" label="Dígito">
+                  <Input
+                    id="company-account-digit"
+                    name="bankAccountDigit"
+                    defaultValue={organization?.bankAccountDigit ?? ''}
+                    maxLength={2}
+                  />
+                </Field>
+                <Field id="company-account-type" label="Tipo da conta">
+                  <Select id="company-account-type" name="bankAccountType" defaultValue={organization?.bankAccountType ?? ''}>
+                    <option value="">Não informado</option>
+                    <option value="CORRENTE">Corrente</option>
+                    <option value="POUPANCA">Poupança</option>
+                  </Select>
+                </Field>
+                <Field id="company-pix-type" label="Tipo da chave PIX">
+                  <Select id="company-pix-type" name="pixKeyType" defaultValue={organization?.pixKeyType ?? ''}>
+                    <option value="">Não informado</option>
+                    <option value="CPF">CPF</option>
+                    <option value="CNPJ">CNPJ</option>
+                    <option value="EMAIL">E-mail</option>
+                    <option value="PHONE">Telefone</option>
+                    <option value="EVP">Chave aleatória</option>
+                  </Select>
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field
+                    id="company-pix"
+                    label="Chave PIX"
+                    info="É esta chave que entra no QR da venda. O valor pago no aplicativo do banco segue para ela. Telefone pode ser com DDD; o sistema completa o 55."
+                  >
+                    <Input id="company-pix" name="pixKey" defaultValue={organization?.pixKey ?? ''} maxLength={77} autoComplete="off" />
+                  </Field>
+                </div>
               </FormSection>
 
               <FormSection

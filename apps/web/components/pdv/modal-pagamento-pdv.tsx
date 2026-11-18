@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/fields';
+import { apiFetch } from '@/lib/api';
 import { formatCurrency } from '@/lib/format';
 import {
   montarPagamentos,
@@ -15,6 +16,12 @@ import {
 import { cn } from '@/lib/styles';
 
 const FORMAS: FormaPagamento[] = ['DINHEIRO', 'CARTAO', 'PIX'];
+
+interface PixQrView {
+  pngBase64: string;
+  receiver: string;
+  keyHint: string;
+}
 
 export interface ModalPagamentoPDVHandle {
   finalizar: () => void;
@@ -58,6 +65,9 @@ export const ModalPagamentoPDV = forwardRef<
   const [cartao, setCartao] = useState('');
   const [pix, setPix] = useState('');
   const [autorizacao, setAutorizacao] = useState('');
+  const [qr, setQr] = useState<PixQrView | null>(null);
+  const [qrNote, setQrNote] = useState<string | null>(null);
+  const [qrLoading, setQrLoading] = useState(false);
   const formaRef = useRef(forma);
   const onConcluirRef = useRef(onConcluir);
   formaRef.current = forma;
@@ -109,6 +119,46 @@ export const ModalPagamentoPDV = forwardRef<
 
   useEffect(() => {
     if (!aberto) return;
+    const amount = pix.trim();
+    if (!amount || valorInformado(amount) <= 0) {
+      setQr(null);
+      setQrNote(null);
+      setQrLoading(false);
+      return;
+    }
+    let active = true;
+    setQrLoading(true);
+    const timer = window.setTimeout(() => {
+      void apiFetch<PixQrView>(
+        'organization/pix-qr',
+        {
+          method: 'POST',
+          body: JSON.stringify({ amount }),
+        },
+        { skipInvalidate: true },
+      )
+        .then((data) => {
+          if (!active) return;
+          setQr(data);
+          setQrNote(null);
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          setQr(null);
+          setQrNote(error instanceof Error && error.message ? error.message : 'Não foi possível gerar o QR.');
+        })
+        .finally(() => {
+          if (active) setQrLoading(false);
+        });
+    }, 400);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [aberto, pix]);
+
+  useEffect(() => {
+    if (!aberto) return;
     function mover(delta: number): void {
       const index = FORMAS.indexOf(formaRef.current);
       const next = FORMAS[(index + delta + FORMAS.length) % FORMAS.length] ?? 'DINHEIRO';
@@ -150,7 +200,7 @@ export const ModalPagamentoPDV = forwardRef<
       <h2 id="pagamento-pdv-titulo" className="mt-1 text-4xl font-semibold tracking-tight tabular-nums">
         {formatCurrency(total)}
       </h2>
-      <p className="mt-2 text-sm text-muted">1 dinheiro · 2 cartão · 3 pix · setas trocam a forma · F10 finaliza</p>
+      <p className="mt-2 text-sm text-muted">1 - Dinheiro · 2 - Cartão · 3 - Pix · setas trocam a forma · F10 - Fechar</p>
       <div className="mt-4 grid grid-cols-3 gap-2" role="tablist" aria-label="Formas de pagamento">
         {FORMAS.map((item, index) => (
           <button
@@ -159,9 +209,13 @@ export const ModalPagamentoPDV = forwardRef<
             role="tab"
             aria-selected={forma === item}
             className={cn(
-              'min-h-11 rounded-xl border px-2 text-sm font-medium',
+              'min-h-11 cursor-pointer select-none rounded-xl border px-2 text-sm font-medium',
               forma === item ? 'border-primary bg-primary text-on-primary' : 'border-border text-foreground',
             )}
+            onMouseDown={(event) => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+            }}
             onClick={() => escolher(item)}
           >
             {index + 1}{' '}
@@ -220,10 +274,24 @@ export const ModalPagamentoPDV = forwardRef<
             onChange={(event) => setPix(event.target.value)}
           />
         </Field>
-        <p className="text-sm text-muted">
-          Esta empresa não tem provedor de Pix dinâmico ligado. O valor fica registrado como Pix informado no caixa. QR
-          Code e confirmação automática do banco não são simulados.
-        </p>
+        {qr ? (
+          <div className="flex flex-col items-center gap-2 rounded-2xl border bg-surface p-3">
+            <img src={`data:image/png;base64,${qr.pngBase64}`} alt="QR Code PIX" className="size-44" />
+            <p className="text-center text-sm text-muted">
+              O QR de {formatCurrency(valorInformado(pix))} vai para o PIX de {qr.receiver} ({qr.keyHint}). O cliente
+              paga no aplicativo do banco. Confirme o fechamento depois que o valor cair. O Kommex não consulta o
+              extrato.
+            </p>
+          </div>
+        ) : (
+          <p className="text-sm text-muted">
+            {qrLoading
+              ? 'Gerando o QR...'
+              : qrNote
+                ? qrNote
+                : 'Informe o valor no Pix para gerar o QR da chave cadastrada em Empresa. Sem a chave, o valor fica só informado no caixa.'}
+          </p>
+        )}
       </div>
       <p className="mt-4 text-sm text-muted">
         {resumo.excede

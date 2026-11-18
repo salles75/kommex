@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   HttpStatus,
   Injectable,
   Logger,
@@ -9,17 +10,28 @@ import {
   OnModuleInit,
   Param,
   Patch,
+  Post,
 } from '@nestjs/common';
 import {
+  PixQrRequest,
   UpdateBranchRequest,
   UpdateOrganizationRequest,
+  pixQrRequestSchema,
   updateBranchRequestSchema,
   updateOrganizationRequestSchema,
   uuidSchema,
 } from '@kommex/contracts';
+import { toBuffer } from 'qrcode';
 import { hash } from 'argon2';
 import { and, eq } from 'drizzle-orm';
 import { DomainError, ZodValidationPipe, domainProblem } from '../common/http';
+import {
+  buildPixBrCode,
+  maskPixKey,
+  normalizePixKey,
+  parsePixAmount,
+  pixReceiverName,
+} from '../payments/pix-brcode';
 import { environment } from '../config/environment';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -156,6 +168,14 @@ export class BootstrapService implements OnModuleInit {
   }
 }
 
+function normalizeOrganizationPix(input: UpdateOrganizationRequest): UpdateOrganizationRequest {
+  if (!input.pixKey) return input;
+  if (!input.pixKeyType) {
+    throw domainProblem('PIX_KEY_INVALID', 'Informe o tipo da chave PIX.', HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+  return { ...input, pixKey: normalizePixKey(input.pixKeyType, input.pixKey) };
+}
+
 @Controller()
 export class OrganizationController {
   constructor(private readonly database: DatabaseService) {}
@@ -178,9 +198,10 @@ export class OrganizationController {
     @Body(new ZodValidationPipe(updateOrganizationRequestSchema)) input: UpdateOrganizationRequest,
   ) {
     assertPermission(principal, 'organization.write');
+    const patch = normalizeOrganizationPix(input);
     const [updated] = await this.database.db
       .update(organizations)
-      .set({ ...input, updatedAt: new Date() })
+      .set({ ...patch, updatedAt: new Date() })
       .where(eq(organizations.id, principal.organizationId))
       .returning();
     await this.database.db.insert(auditEvents).values({
@@ -192,6 +213,40 @@ export class OrganizationController {
       payload: { changedFields: Object.keys(input).sort() },
     });
     return updated;
+  }
+
+  @Post('organization/pix-qr')
+  @HttpCode(HttpStatus.OK)
+  async pixQr(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(pixQrRequestSchema)) input: PixQrRequest,
+  ) {
+    const organization = await this.database.db.query.organizations.findFirst({
+      where: eq(organizations.id, principal.organizationId),
+    });
+    if (!organization?.pixKey || !organization.pixKeyType) {
+      throw domainProblem(
+        'PIX_NOT_CONFIGURED',
+        'Cadastre a chave PIX em Empresa para gerar o QR.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    const key = normalizePixKey(organization.pixKeyType, organization.pixKey);
+    const amount = parsePixAmount(input.amount);
+    const payload = buildPixBrCode({
+      key,
+      merchantName: organization.name,
+      merchantCity: organization.city,
+      amount,
+    });
+    const png = await toBuffer(payload, { errorCorrectionLevel: 'M', margin: 1, width: 280, type: 'png' });
+    return {
+      payload,
+      pngBase64: png.toString('base64'),
+      amount: amount.toFixed(2),
+      receiver: pixReceiverName(organization.name),
+      keyHint: maskPixKey(key),
+    };
   }
 
   @Patch('branches/:id')
