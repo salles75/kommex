@@ -23,7 +23,7 @@ const environmentSchema = z.object({
   APP_JWT_SECRET: z.string().min(64),
   APP_SECRETS_KEY: z.string().min(64),
   APP_JWT_ISSUER: z.string().min(1).default('kommex-api'),
-  APP_JWT_EXPIRATION_SECONDS: z.coerce.number().int().positive().default(28800),
+  APP_JWT_EXPIRATION_SECONDS: z.coerce.number().int().positive().default(34560000),
   APP_CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000'),
   APP_BOOTSTRAP_ORGANIZATION_NAME: z.string().optional(),
   APP_BOOTSTRAP_ORGANIZATION_SLUG: z.string().optional(),
@@ -51,6 +51,18 @@ const environmentSchema = z.object({
   SHOPEE_PARTNER_KEY: optionalEnv,
   SHOPEE_REDIRECT_URI: optionalUrl,
   SHOPEE_HOST: optionalUrl,
+  KOMMEX_LAN_NAME: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).max(253).optional(),
+  ),
+  KOMMEX_SYNC_FILE: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  KOMMEX_LAN_PORT: z.preprocess(
+    (value) => (value === '' || value === undefined || value === null ? undefined : value),
+    z.coerce.number().int().positive().max(65535).optional(),
+  ),
   KOMMEX_VERSION: z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z

@@ -171,6 +171,8 @@ function networkError(error: unknown): ApiError {
   return new ApiError('Sem conexão com o servidor.', 0, 'NETWORK');
 }
 
+let sessionRejected = false;
+
 async function performApiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -188,9 +190,11 @@ async function performApiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
 
   const payload = await readJson(response);
-  if (response.status === 401 && typeof window !== 'undefined') {
+  if (response.status === 401 && typeof window !== 'undefined' && !sessionRejected) {
+    sessionRejected = true;
     window.dispatchEvent(new Event('kommex-unauthorized'));
   }
+  if (response.ok) sessionRejected = false;
   if (!response.ok) throw httpError(payload, response.status);
 
   return payload as T;

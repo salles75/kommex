@@ -329,7 +329,7 @@ export default function PdvPage(): React.ReactNode {
         reservaKey.current = null;
         limparBalcao();
         setQueuedCount((await listQueuedSales().catch(() => [])).length);
-        setMessage('Sem rede. A nota ficou neste caixa e será reservada quando a internet voltar.');
+        setMessage('Sem rede. A nota ficou neste caixa e será enviada quando o computador principal voltar.');
       }
     } finally {
       setSaving(false);
@@ -574,7 +574,7 @@ export default function PdvPage(): React.ReactNode {
       limparBalcao();
       setQueuedCount((await listQueuedSales().catch(() => [])).length);
       setMessage(
-        'Sem rede. A pré-venda ficou neste caixa e será reservada quando a internet voltar. Estoque, caixa e NFC-e só acontecem depois disso.',
+        'Sem rede. A pré-venda ficou neste caixa e será enviada quando o computador principal voltar. Estoque, caixa e NFC-e só acontecem depois disso.',
       );
       setSaving(false);
       buscaRef.current?.focus();
@@ -709,7 +709,7 @@ export default function PdvPage(): React.ReactNode {
     void refreshCounter();
     let stopped = false;
     async function flush() {
-      if (!navigator.onLine) return;
+      let sent = false;
       const rows = await listQueuedSales().catch(() => []);
       for (const row of rows) {
         if (stopped) return;
@@ -719,22 +719,27 @@ export default function PdvPage(): React.ReactNode {
             body: JSON.stringify(row.body),
           });
           await dropQueuedSale(row.id);
+          sent = true;
           setLastSaleId(created.id);
           setMessage(
-            `Pré-venda ${created.number ?? ''} reservada depois que a rede voltou. O estoque ainda não foi baixado.`,
+            `Pré-venda ${created.number ?? ''} reservada depois que o computador principal voltou. O estoque ainda não foi baixado.`,
           );
         } catch (error) {
-          if (!(error instanceof ApiError)) return;
-          await dropQueuedSale(row.id);
-          setFailure(describeFailure(error, 'Não foi possível concluir a operação.'));
+          if (stopped) return;
+          if (error instanceof ApiError) {
+            setFailure(describeFailure(error, 'Não foi possível enviar a venda guardada neste caixa.'));
+          }
+          return;
         }
       }
-      if (!stopped) await refreshCounter();
+      if (!stopped && sent) await refreshCounter();
     }
     void flush();
     window.addEventListener('online', flush);
+    const timer = window.setInterval(() => void flush(), 20000);
     return () => {
       stopped = true;
+      window.clearInterval(timer);
       window.removeEventListener('online', flush);
     };
   }, []);

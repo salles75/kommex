@@ -29,6 +29,8 @@ export const config = {
     '/impressoras/:path*',
     '/imprimir/:path*',
     '/usuarios/:path*',
+    '/conta',
+    '/conta/:path*',
     '/funcoes',
     '/funcoes/:path*',
     '/fiscal/:path*',

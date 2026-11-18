@@ -10,6 +10,7 @@ import { describeFailure } from '@/lib/failure';
 
 export function UpdateButton(): React.ReactNode {
   const panelId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const sawRunning = useRef(false);
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<InstallationUpdate | null>(null);
@@ -30,6 +31,16 @@ export function UpdateButton(): React.ReactNode {
   }
 
   const running = status?.state === 'running' || applying;
+
+  useEffect(() => {
+    if (!open) return;
+    function close(event: MouseEvent): void {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    }
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
 
   useEffect(() => {
     const started = window.setTimeout(() => {
@@ -65,7 +76,7 @@ export function UpdateButton(): React.ReactNode {
     : 'Atualização';
 
   return (
-    <div className="relative">
+    <div className="relative" ref={rootRef}>
       <button
         type="button"
         className="relative grid size-10 place-items-center rounded-xl text-muted hover:bg-surface-subtle hover:text-foreground"

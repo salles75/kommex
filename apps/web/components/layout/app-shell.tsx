@@ -22,6 +22,7 @@ import {
   IconUsers,
   IconWallet,
   IconBuildingWarehouse,
+  IconArchive,
   IconBook,
   IconKey,
   IconChartBar,
@@ -42,7 +43,7 @@ import { initials } from '@/lib/format';
 import { notePageResume } from '@/lib/page-resume';
 import { prefetchRoute, warmShell } from '@/lib/preload';
 import { resetResourceCache } from '@/lib/resource-cache';
-import { clearSessionCache, loadSession, peekSession } from '@/lib/session';
+import { abandonSession, clearSessionCache, loadSession, peekSession } from '@/lib/session';
 import { cn } from '@/lib/styles';
 import type { SessionUserView } from '@/lib/types';
 import { describeFailure } from '@/lib/failure';
@@ -112,6 +113,7 @@ const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
       { href: '/impressoras', label: 'Impressoras', icon: IconPrinter, permission: 'organization.write' },
       { href: '/funcoes', label: 'Funções', icon: IconShield, permission: 'users.manage' },
       { href: '/usuarios', label: 'Usuários', icon: IconUsers, permission: 'users.manage' },
+      { href: '/backup', label: 'Backup', icon: IconArchive, permission: 'organization.write' },
       { href: '/auditoria', label: 'Auditoria', icon: IconNotes, permission: 'audit.read' },
       { href: '/ajuda', label: 'Manual', icon: IconBook },
     ],
@@ -140,8 +142,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
         return;
       }
       if (!session) {
-        clearSessionCache();
-        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        abandonSession(pathname);
         return;
       }
       setSessionError(null);
@@ -159,18 +160,19 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
         .catch((error: unknown) => apply(null, error));
     }
     function onUnauthorized() {
-      clearSessionCache();
       if (!active) return;
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      abandonSession(pathname);
     }
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
     window.addEventListener('kommex-unauthorized', onUnauthorized);
+    window.addEventListener('kommex-session', onVisible);
     return () => {
       active = false;
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);
       window.removeEventListener('kommex-unauthorized', onUnauthorized);
+      window.removeEventListener('kommex-session', onVisible);
     };
   }, [pathname, router]);
 
@@ -344,14 +346,14 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
               <span className="grid size-9 place-items-center rounded-full bg-[#0c3f48] text-xs font-semibold text-white">
                 {user ? initials(user.name) : '·'}
               </span>
-              <span className="hidden min-w-0 sm:block">
+              <Link href="/conta" className="hidden min-w-0 rounded-md sm:block">
                 <span className="block max-w-40 truncate text-sm font-semibold leading-tight text-foreground">
                   {firstName ?? (sessionError ? 'Sessão' : 'Entrando')}
                 </span>
                 <span className="block max-w-40 truncate text-xs text-muted">
                   {user?.organization?.name ?? 'Organização'}
                 </span>
-              </span>
+              </Link>
               <button
                 type="button"
                 className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface-subtle hover:text-foreground disabled:opacity-50"

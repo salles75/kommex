@@ -1,8 +1,6 @@
 import {
   Body,
   Controller,
-  createParamDecorator,
-  ExecutionContext,
   Get,
   HttpStatus,
   Injectable,
@@ -34,12 +32,9 @@ import {
 } from '../database/schema';
 import { ensureProtectedOwnerRole } from '../identity/owner-role';
 import { assertPermission, type AuthenticatedUser, permissionsFor } from '../identity/identity.module';
+import { CurrentTenant } from './current-tenant';
 
-export const CurrentTenant = createParamDecorator(
-  (_data: unknown, context: ExecutionContext): AuthenticatedUser => {
-    return context.switchToHttp().getRequest<{ user: AuthenticatedUser }>().user;
-  },
-);
+export { CurrentTenant };
 
 @Injectable()
 export class BootstrapService implements OnModuleInit {
@@ -49,24 +44,28 @@ export class BootstrapService implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     const config = environment();
-    const values = [
+    const organizationValues = [
       config.APP_BOOTSTRAP_ORGANIZATION_NAME,
       config.APP_BOOTSTRAP_ORGANIZATION_SLUG,
       config.APP_BOOTSTRAP_BRANCH_NAME,
+    ];
+    if (organizationValues.every((value) => !value)) return;
+    if (organizationValues.some((value) => !value)) {
+      throw new Error('Organization bootstrap variables must be set together');
+    }
+    const adminValues = [
       config.APP_BOOTSTRAP_ADMIN_NAME,
       config.APP_BOOTSTRAP_ADMIN_EMAIL,
       config.APP_BOOTSTRAP_ADMIN_PASSWORD,
     ];
-    if (values.every((value) => !value)) return;
-    if (values.some((value) => !value)) {
-      throw new Error('All APP_BOOTSTRAP_* variables must be set together');
+    const withAdmin = adminValues.every((value) => Boolean(value));
+    if (adminValues.some((value) => Boolean(value)) && !withAdmin) {
+      throw new Error('Admin bootstrap variables must be set together');
     }
 
     const organizationName = config.APP_BOOTSTRAP_ORGANIZATION_NAME!;
     const organizationSlug = config.APP_BOOTSTRAP_ORGANIZATION_SLUG!.toLowerCase();
     const branchName = config.APP_BOOTSTRAP_BRANCH_NAME!;
-    const adminName = config.APP_BOOTSTRAP_ADMIN_NAME!;
-    const adminEmail = config.APP_BOOTSTRAP_ADMIN_EMAIL!.toLowerCase();
 
     await this.database.db.transaction(async (tx) => {
       const existingOrganization = await tx.query.organizations.findFirst({
@@ -84,44 +83,48 @@ export class BootstrapService implements OnModuleInit {
             .returning()
         )[0]!;
 
-      const existingUser = await tx.query.users.findFirst({
-        where: eq(users.email, adminEmail),
-      });
-      const user =
-        existingUser ??
-        (
-          await tx
-            .insert(users)
-            .values({
-              name: adminName,
-              email: adminEmail,
-              passwordHash: await hash(config.APP_BOOTSTRAP_ADMIN_PASSWORD!),
-            })
-            .returning()
-        )[0]!;
-
-      await tx
-        .insert(organizationMemberships)
-        .values({
-          organizationId: organization.id,
-          userId: user.id,
-          role: 'OWNER',
-        })
-        .onConflictDoNothing({
-          target: [organizationMemberships.organizationId, organizationMemberships.userId],
+      if (withAdmin) {
+        const adminName = config.APP_BOOTSTRAP_ADMIN_NAME!;
+        const adminEmail = config.APP_BOOTSTRAP_ADMIN_EMAIL!.toLowerCase();
+        const existingUser = await tx.query.users.findFirst({
+          where: eq(users.email, adminEmail),
         });
+        const user =
+          existingUser ??
+          (
+            await tx
+              .insert(users)
+              .values({
+                name: adminName,
+                email: adminEmail,
+                passwordHash: await hash(config.APP_BOOTSTRAP_ADMIN_PASSWORD!),
+              })
+              .returning()
+          )[0]!;
 
-      const ownerRoleId = await ensureProtectedOwnerRole(tx, organization.id);
-      await tx
-        .update(organizationMemberships)
-        .set({ roleId: ownerRoleId, updatedAt: new Date() })
-        .where(
-          and(
-            eq(organizationMemberships.organizationId, organization.id),
-            eq(organizationMemberships.userId, user.id),
-            eq(organizationMemberships.role, 'OWNER'),
-          ),
-        );
+        await tx
+          .insert(organizationMemberships)
+          .values({
+            organizationId: organization.id,
+            userId: user.id,
+            role: 'OWNER',
+          })
+          .onConflictDoNothing({
+            target: [organizationMemberships.organizationId, organizationMemberships.userId],
+          });
+
+        const ownerRoleId = await ensureProtectedOwnerRole(tx, organization.id);
+        await tx
+          .update(organizationMemberships)
+          .set({ roleId: ownerRoleId, updatedAt: new Date() })
+          .where(
+            and(
+              eq(organizationMemberships.organizationId, organization.id),
+              eq(organizationMemberships.userId, user.id),
+              eq(organizationMemberships.role, 'OWNER'),
+            ),
+          );
+      }
 
       const existingBranch = await tx.query.branches.findFirst({
         where: and(eq(branches.organizationId, organization.id), eq(branches.name, branchName)),
@@ -234,9 +237,21 @@ export class OrganizationController {
 
 @Controller()
 export class MeController {
+  constructor(private readonly database: DatabaseService) {}
+
   @Get('me')
-  me(@CurrentTenant() principal: AuthenticatedUser) {
-    return { ...principal, permissions: principal.permissions ?? permissionsFor(principal.role) };
+  async me(@CurrentTenant() principal: AuthenticatedUser) {
+    const [user] = await this.database.db
+      .select({ name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.id, principal.userId))
+      .limit(1);
+    return {
+      ...principal,
+      name: user?.name,
+      email: user?.email ?? principal.email,
+      permissions: principal.permissions ?? permissionsFor(principal.role),
+    };
   }
 }
 

@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $work = Join-Path $PSScriptRoot "output"
 $cache = Join-Path $work "cache"
@@ -73,11 +73,29 @@ function New-KommexIcon($path) {
 $icon = Join-Path $work "kommex.ico"
 New-KommexIcon $icon
 
+$webview = Join-Path $cache "webview2"
+New-Item -ItemType Directory -Force -Path $webview | Out-Null
+$webviewPackage = Join-Path $cache "webview2.nupkg"
+Get-File "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" $webviewPackage
+if (-not (Test-Path (Join-Path $webview "WebView2Loader.dll"))) {
+  $webviewExtract = Join-Path $cache "webview2-pkg"
+  if (Test-Path $webviewExtract) { Remove-Item $webviewExtract -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $webviewExtract | Out-Null
+  & tar.exe -xf $webviewPackage -C $webviewExtract
+  if ($LASTEXITCODE -ne 0) { throw "Não foi possível preparar a janela do Kommex." }
+  Copy-Item (Join-Path $webviewExtract "lib\net462\Microsoft.Web.WebView2.Core.dll") $webview
+  Copy-Item (Join-Path $webviewExtract "lib\net462\Microsoft.Web.WebView2.WinForms.dll") $webview
+  Copy-Item (Join-Path $webviewExtract "runtimes\win-x64\native\WebView2Loader.dll") $webview
+  Remove-Item $webviewExtract -Recurse -Force
+}
+Copy-Item (Join-Path $webview "*.dll") $work -Force
+
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /optimize /target:winexe "/win32icon:$icon" /out:"$work\Kommex.exe" `
   /reference:System.dll /reference:System.Core.dll /reference:System.ServiceProcess.dll `
   /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll `
-  /reference:System.Runtime.Serialization.dll /reference:System.Security.dll /reference:System.Windows.Forms.dll `
+  /reference:System.Runtime.Serialization.dll /reference:System.Security.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll `
+  /reference:"$webview\Microsoft.Web.WebView2.Core.dll" /reference:"$webview\Microsoft.Web.WebView2.WinForms.dll" `
   (Join-Path $PSScriptRoot "Program.cs")
 if ($LASTEXITCODE -ne 0) { throw "Não foi possível compilar o Kommex.exe" }
 
@@ -124,6 +142,23 @@ Copy-Item "$postgresHome\lib" "$stage\postgres\lib" -Recurse
 Copy-Item "$postgresHome\share" "$stage\postgres\share" -Recurse
 & pnpm --dir $root --filter @kommex/api deploy --prod --legacy "$stage\api"
 if ($LASTEXITCODE -ne 0) { throw "Não foi possível fechar o pacote da API." }
+$mobile = Join-Path $stage "api\node_modules\.pnpm"
+if (Test-Path $mobile) {
+  Get-ChildItem -LiteralPath $mobile -Directory | Where-Object {
+    $_.Name -like "react-native*" -or $_.Name -like "@react-native*" -or $_.Name -like "expo*" -or $_.Name -like "@expo*"
+  } | Remove-Item -Recurse -Force
+  $links = @(cmd /c "dir /al /s /b `"$mobile`"")
+  foreach ($link in $links) {
+    if (-not $link) { continue }
+    $item = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
+    if (-not $item -or -not $item.Target) { continue }
+    $missing = $false
+    foreach ($target in @($item.Target)) {
+      if ($target -and -not (Test-Path -LiteralPath $target)) { $missing = $true }
+    }
+    if ($missing) { cmd /c "rmdir `"$link`"" | Out-Null }
+  }
+}
 $standalone = Join-Path $root "apps\web\.next\standalone"
 Copy-Item "$standalone\*" "$stage\web" -Recurse
 Copy-Item (Join-Path $root "apps\web\.next\static") "$stage\web\apps\web\.next\static" -Recurse
@@ -140,10 +175,26 @@ if (-not (Test-Path $key)) {
   [System.IO.File]::WriteAllBytes($key, $bytes)
 }
 Copy-Item $key (Join-Path $work "key.bin") -Force
-& (Join-Path $work "Kommex.exe") pack --input $stage --output (Join-Path $work "payload.bin") --key (Join-Path $work "key.bin")
+
+$qzVersion = "2.3.0"
+$qzHash = "7A44A50F679F0A1DAB6679E6C22158DD335511074F5FCC1B208B6F9CAF711BA7"
+$qzCache = Join-Path $cache "qz-tray-$qzVersion-x86_64.exe"
+$qzOut = Join-Path $work "qz-tray.exe"
+if ((Test-Path $qzCache) -and (Get-FileHash -LiteralPath $qzCache -Algorithm SHA256).Hash -ne $qzHash) {
+  Remove-Item $qzCache -Force
+}
+Get-File "https://github.com/qzind/tray/releases/download/v$qzVersion/qz-tray-$qzVersion-x86_64.exe" $qzCache
+if ((Get-FileHash -LiteralPath $qzCache -Algorithm SHA256).Hash -ne $qzHash) {
+  throw "O instalador da impressão não confere com o arquivo oficial."
+}
+Copy-Item $qzCache $qzOut -Force
+& node (Join-Path $root "node_modules\vite\bin\vite.js") build --config (Join-Path $PSScriptRoot "vite.config.ts")
+if ($LASTEXITCODE -ne 0) { throw "Não foi possível preparar o empacotador." }
+& node (Join-Path $PSScriptRoot "dist\pack.mjs") --input $stage --output (Join-Path $work "payload.bin") --key (Join-Path $work "key.bin")
 if ($LASTEXITCODE -ne 0) { throw "Não foi possível proteger o pacote." }
 
 $iscc = @(
+  "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
   "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe",
   "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1

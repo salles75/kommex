@@ -15,6 +15,20 @@ export function clearSessionCache(): void {
   pending = null;
 }
 
+let leaving = false;
+
+export function abandonSession(nextPath: string): void {
+  if (leaving || typeof window === 'undefined') return;
+  leaving = true;
+  clearSessionCache();
+  const next = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/dashboard';
+  void fetch('/api/auth/logout', { method: 'POST' })
+    .catch(() => undefined)
+    .then(() => {
+      window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+    });
+}
+
 export function loadSession(options?: { fresh?: boolean }): Promise<SessionUserView | null> {
   if (!options?.fresh) {
     if (cached !== undefined) return Promise.resolve(cached);

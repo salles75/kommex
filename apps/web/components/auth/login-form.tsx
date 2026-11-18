@@ -14,88 +14,98 @@ import { prefetchRoute } from '@/lib/preload';
 import { resetResourceCache } from '@/lib/resource-cache';
 import { clearSessionCache, loadSession } from '@/lib/session';
 
-export function LoginForm({ destination }: { destination: string }): React.ReactNode {
+export type LoginCompany = { name: string; slug: string };
+
+export function LoginForm({
+  destination,
+  company,
+  companyError,
+}: {
+  destination: string;
+  company: LoginCompany | null;
+  companyError: string | null;
+}): React.ReactNode {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(companyError);
+
+  async function enter(path: string, body: unknown): Promise<void> {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const raw = await response.text();
+    let payload: unknown = null;
+    if (raw) {
+      try {
+        payload = JSON.parse(raw) as unknown;
+      } catch {
+        throw new ApiError(
+          'O servidor de autenticação não respondeu corretamente.',
+          response.status,
+          'CONTRACT',
+          raw.slice(0, 2000),
+        );
+      }
+    }
+    if (!response.ok) throw httpError(payload, response.status);
+    resetResourceCache();
+    clearSessionCache();
+    await Promise.race([
+      Promise.all([prefetchRoute(destination), loadSession().catch(() => null)]),
+      new Promise((resolve) => setTimeout(resolve, 4000)),
+    ]);
+    router.replace(destination);
+    router.refresh();
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!company) return;
     setSubmitting(true);
     setError(null);
-
     const form = new FormData(event.currentTarget);
-    const input: LoginRequest = {
-      organizationSlug: String(form.get('organizationSlug') ?? '')
-        .trim()
-        .toLowerCase(),
-      email: String(form.get('email') ?? '')
-        .trim()
-        .toLowerCase(),
-      password: String(form.get('password') ?? ''),
-    };
-
+    const email = String(form.get('email') ?? '').trim().toLowerCase();
+    const password = String(form.get('password') ?? '');
     try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const raw = await response.text();
-      let payload: unknown = null;
-      if (raw) {
-        try {
-          payload = JSON.parse(raw) as unknown;
-        } catch {
-          throw new ApiError(
-            'O servidor de autenticação não respondeu corretamente.',
-            response.status,
-            'CONTRACT',
-            raw.slice(0, 2000),
-          );
-        }
-      }
-      if (!response.ok) throw httpError(payload, response.status);
-      resetResourceCache();
-      clearSessionCache();
-      await Promise.race([
-        Promise.all([prefetchRoute(destination), loadSession().catch(() => null)]),
-        new Promise((resolve) => setTimeout(resolve, 4000)),
-      ]);
-      router.replace(destination);
-      router.refresh();
+      const input: LoginRequest = {
+        organizationSlug: company.name,
+        email,
+        password,
+      };
+      await enter('/api/auth/login', input);
     } catch (caught) {
-      setError(
-        describeFailure(caught, 'Não foi possível entrar. Tente novamente.'),
-      );
+      setError(describeFailure(caught, 'Não foi possível entrar. Tente novamente.'));
     } finally {
       setSubmitting(false);
     }
   }
 
+  if (!company) {
+    return error ? (
+      <div className="mt-7">
+        <InlineAlert>{error}</InlineAlert>
+      </div>
+    ) : null;
+  }
+
   return (
     <form className="mt-7 space-y-5" onSubmit={submit}>
       {error ? <InlineAlert>{error}</InlineAlert> : null}
-      <Field id="organizationSlug" label="Organização" required>
-        <Input
-          id="organizationSlug"
-          name="organizationSlug"
-          type="text"
-          autoComplete="organization"
-          placeholder="identificador-da-organizacao"
-          required
-          autoFocus
-        />
+      <Field id="company" label="Empresa">
+        <Input id="company" value={company.name} readOnly />
       </Field>
       <Field id="email" label="E-mail" required>
         <Input
           id="email"
           name="email"
           type="email"
-          autoComplete="email"
+          autoComplete="username"
           placeholder="voce@empresa.com.br"
           required
+          autoFocus
         />
       </Field>
       <Field id="password" label="Senha" required>
@@ -106,6 +116,7 @@ export function LoginForm({ destination }: { destination: string }): React.React
             type={showPassword ? 'text' : 'password'}
             autoComplete="current-password"
             className="pr-12"
+            minLength={8}
             required
           />
           <button
@@ -118,6 +129,9 @@ export function LoginForm({ destination }: { destination: string }): React.React
           </button>
         </div>
       </Field>
+      <p className="text-sm text-muted">
+        O administrador da empresa entrega este acesso. Depois de entrar, a pessoa altera os próprios dados.
+      </p>
       <Button className="w-full" type="submit" disabled={submitting}>
         {submitting ? (
           <>

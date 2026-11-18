@@ -1,17 +1,16 @@
-import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 
-import { AUTH_COOKIE_NAME } from '@/lib/auth';
-import { sessionCookieSecure } from '@/lib/server/session-cookie';
+import { clearSessionCookie } from '@/lib/server/session-cookie';
 
 export async function POST(): Promise<Response> {
-  (await cookies()).set(AUTH_COOKIE_NAME, '', {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: sessionCookieSecure(),
-    path: '/',
-    maxAge: 0,
-  });
-
+  await clearSessionCookie();
   return NextResponse.json({ success: true });
+}
+
+export async function GET(): Promise<Response> {
+  await clearSessionCookie();
+  return new NextResponse(null, {
+    status: 307,
+    headers: { Location: '/login' },
+  });
 }

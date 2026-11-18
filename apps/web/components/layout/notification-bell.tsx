@@ -1,7 +1,7 @@
 'use client';
 
 import { IconBell, IconX } from '@tabler/icons-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ApiError, apiFetch } from '@/lib/api';
@@ -18,6 +18,7 @@ interface NotificationItem {
 
 export function NotificationBell(): React.ReactNode {
   const panelId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
@@ -47,6 +48,16 @@ export function NotificationBell(): React.ReactNode {
 
   const unread = items.filter((item) => item.readAt == null).length;
 
+  useEffect(() => {
+    if (!open) return;
+    function close(event: MouseEvent): void {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    }
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
   async function toggle() {
     const next = !open;
     setOpen(next);
@@ -70,7 +81,7 @@ export function NotificationBell(): React.ReactNode {
   }
 
   return (
-    <div className="relative">
+    <div className="relative" ref={rootRef}>
       <button
         type="button"
         className="relative grid size-10 place-items-center rounded-xl text-muted hover:bg-surface-subtle hover:text-foreground"

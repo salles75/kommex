@@ -390,6 +390,17 @@ const TOPICS: Topic[] = [
     ],
   },
   {
+    id: 'backup',
+    group: 'Gestão',
+    title: 'Backup',
+    where: 'Mais · Sistema · Backup',
+    summary: 'Cópia da empresa para uma emergência, como trocar de computador. Não serve para atualizar os outros computadores.',
+    points: [
+      'O arquivo fica no computador de quem gerou. Ele contém os dados marcados, inclusive senhas protegidas e o certificado quando o fiscal está marcado.',
+      'Os outros computadores da mesma rede recebem os dados sozinhos, ao entrar na mesma empresa.',
+    ],
+  },
+  {
     id: 'auditoria',
     group: 'Gestão',
     title: 'Auditoria',
