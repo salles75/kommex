@@ -47,17 +47,11 @@ describe('lerConsultaLocal', () => {
     expect(partial.produtoUnico).toBeNull();
   });
 
-  it('keeps quantity and refuses a barcode shared by two products', () => {
+  it('refuses a barcode shared by two products', () => {
     const copy = { ...product, id: '3', sku: 'XIC-2' } as ProductView;
     indexProdutos([product, copy]);
-    const shared = lerConsultaLocal('3*7891000000001');
-    expect(shared.quantidade).toBe('3');
+    const shared = lerConsultaLocal('7891000000001');
     expect(shared.produtoUnico).toBeNull();
     expect(shared.resultados).toHaveLength(2);
-
-    const waiting = lerConsultaLocal('*3');
-    expect(waiting.quantidade).toBe('3');
-    expect(waiting.texto).toBe('');
-    expect(waiting.produtoUnico).toBeNull();
   });
 });

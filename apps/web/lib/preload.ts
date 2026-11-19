@@ -28,7 +28,6 @@ import {
   loadProducts,
   loadPurchaseOrders,
   loadRecentAudit,
-  loadReports,
   loadReturns,
   loadSales,
   loadStock,
@@ -55,8 +54,6 @@ type WarmJob = {
   permission?: string;
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
-
 const routeJobs: Record<string, WarmJob[]> = {
   '/dashboard': [
     { cache: dashboardResource, load: loadDashboard },
@@ -75,13 +72,6 @@ const routeJobs: Record<string, WarmJob[]> = {
   '/devolucoes': [{ cache: returnResource, load: loadReturns }],
   '/wms': [{ cache: wmsResource, load: loadPickingTasks }],
   '/fiscal': [{ cache: fiscalResource, load: loadFiscalDocuments }],
-  '/relatorios': [
-    {
-      cache: { key: `screen:reports:${today()}`, tags: ['reports'] },
-      load: () => loadReports(today()),
-      permission: 'reports.read',
-    },
-  ],
   '/empresa': [{ cache: organizationResource, load: loadOrganization }],
   '/impressoras': [{ cache: printerResource, load: loadPrinters, permission: 'organization.write' }],
   '/usuarios': [

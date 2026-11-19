@@ -19,16 +19,14 @@ export type LoginCompany = { name: string; slug: string };
 export function LoginForm({
   destination,
   company,
-  companyError,
 }: {
   destination: string;
   company: LoginCompany | null;
-  companyError: string | null;
 }): React.ReactNode {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(companyError);
+  const [error, setError] = useState<string | null>(null);
 
   async function enter(path: string, body: unknown): Promise<void> {
     const response = await fetch(path, {
@@ -63,15 +61,15 @@ export function LoginForm({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!company) return;
     setSubmitting(true);
     setError(null);
     const form = new FormData(event.currentTarget);
+    const organization = String(form.get('organization') ?? '').trim();
     const email = String(form.get('email') ?? '').trim().toLowerCase();
     const password = String(form.get('password') ?? '');
     try {
       const input: LoginRequest = {
-        organizationSlug: company.name,
+        organizationSlug: organization,
         email,
         password,
       };
@@ -83,19 +81,19 @@ export function LoginForm({
     }
   }
 
-  if (!company) {
-    return error ? (
-      <div className="mt-7">
-        <InlineAlert>{error}</InlineAlert>
-      </div>
-    ) : null;
-  }
-
   return (
     <form className="mt-7 space-y-5" onSubmit={submit}>
       {error ? <InlineAlert>{error}</InlineAlert> : null}
-      <Field id="company" label="Empresa">
-        <Input id="company" value={company.name} readOnly />
+      <Field id="company" label="Empresa" required>
+        <Input
+          id="company"
+          name="organization"
+          defaultValue={company?.name ?? ''}
+          autoComplete="organization"
+          placeholder="Nome da empresa"
+          required
+          autoFocus={!company}
+        />
       </Field>
       <Field id="email" label="E-mail" required>
         <Input
@@ -105,7 +103,7 @@ export function LoginForm({
           autoComplete="username"
           placeholder="voce@empresa.com.br"
           required
-          autoFocus
+          autoFocus={Boolean(company)}
         />
       </Field>
       <Field id="password" label="Senha" required>

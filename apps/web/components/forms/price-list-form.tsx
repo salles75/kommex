@@ -7,12 +7,14 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { FormActions, FormAside, FormSection } from '@/components/forms/form-layout';
 import { Button } from '@/components/ui/button';
+import { DateInput } from '@/components/ui/date-input';
 import { Field, Input, Select } from '@/components/ui/fields';
 import { InlineAlert } from '@/components/ui/feedback';
 import { usePermission } from '@/lib/access';
 import { apiFetch } from '@/lib/api';
 import type { CreatePriceListRequest, UpdatePriceListRequest } from '@/lib/contract-types';
 import { optionalNumber, parseLocalizedDecimal } from '@/lib/form-utils';
+import { readCalendarDate } from '@/lib/format';
 import { searchProducts } from '@/lib/product-search';
 import type { PriceListKind, PriceListView, ProductView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
@@ -142,12 +144,19 @@ export function PriceListForm({
       setSubmitting(false);
       return;
     }
+    const validFrom = readCalendarDate(form, 'validFrom');
+    const validTo = readCalendarDate(form, 'validTo');
+    if (validFrom.error || validTo.error) {
+      setError(validFrom.error ?? validTo.error);
+      setSubmitting(false);
+      return;
+    }
     const input: CreatePriceListRequest | UpdatePriceListRequest = {
       code: String(form.get('code') ?? '').trim() || undefined,
       name: String(form.get('name') ?? '').trim(),
       kind: String(form.get('kind') ?? 'RETAIL') as PriceListKind,
-      validFrom: String(form.get('validFrom') ?? '').trim() || null,
-      validTo: String(form.get('validTo') ?? '').trim() || null,
+      validFrom: validFrom.value,
+      validTo: validTo.value,
       isDefault: form.get('isDefault') === 'on',
       maxDiscountPercent: optionalNumber(form.get('maxDiscountPercent')) ?? null,
       markupPercent: optionalNumber(form.get('markupPercent')) ?? null,
@@ -255,20 +264,10 @@ export function PriceListForm({
             </div>
           ) : null}
           <Field id="price-list-from" label="Vigência inicial">
-            <Input
-              id="price-list-from"
-              name="validFrom"
-              type="date"
-              defaultValue={priceList?.validFrom ?? ''}
-            />
+            <DateInput id="price-list-from" name="validFrom" defaultValue={priceList?.validFrom ?? ''} />
           </Field>
           <Field id="price-list-to" label="Vigência final">
-            <Input
-              id="price-list-to"
-              name="validTo"
-              type="date"
-              defaultValue={priceList?.validTo ?? ''}
-            />
+            <DateInput id="price-list-to" name="validTo" defaultValue={priceList?.validTo ?? ''} />
           </Field>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input

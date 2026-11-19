@@ -9,6 +9,7 @@ import { CodeCapture } from '@/components/catalog/code-capture';
 import { LineEditor, LineValue } from '@/components/forms/line-editor';
 import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
+import { DateInput } from '@/components/ui/date-input';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { Card, PageHeader } from '@/components/ui/page';
 import { apiFetch, normalizeProducts, normalizeSuppliers, normalizeWarehouses } from '@/lib/api';
@@ -321,13 +322,10 @@ export function PurchaseOrderForm({ order }: { order?: PurchaseOrderView }): Rea
                               />
                             </Field>
                             <Field id={`purchase-expiry-${item.key}`} label="Validade">
-                              <Input
+                              <DateInput
                                 id={`purchase-expiry-${item.key}`}
-                                type="date"
                                 value={item.expiresOn ?? ''}
-                                onChange={(event) =>
-                                  updateItem(item.key, { expiresOn: event.target.value })
-                                }
+                                onChange={(expiresOn) => updateItem(item.key, { expiresOn })}
                               />
                             </Field>
                           </div>

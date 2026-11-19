@@ -64,7 +64,7 @@ export class UsersController {
     return this.database.db.transaction(async (tx) => {
       const existing = await tx.query.users.findFirst({ where: eq(users.email, email) });
       if (existing) {
-        throw domainProblem('USER_EXISTS', 'A user with this email already exists', HttpStatus.CONFLICT);
+        throw domainProblem('USER_EXISTS', 'Já existe um acesso com este e-mail.', HttpStatus.CONFLICT);
       }
       const [user] = await tx
         .insert(users)
@@ -150,11 +150,46 @@ export class UsersController {
       nextRoleId = assigned.id;
       nextRole = 'MEMBER';
     }
-    if (input.password) {
-      await this.database.db
-        .update(users)
-        .set({ passwordHash: await hash(input.password), updatedAt: new Date() })
-        .where(eq(users.id, userId));
+    const profile: { name?: string; email?: string; passwordHash?: string; updatedAt?: Date } = {};
+    if (input.name !== undefined) profile.name = input.name;
+    if (input.email !== undefined) {
+      const current = await this.database.db.query.users.findFirst({
+        columns: { email: true },
+        where: eq(users.id, userId),
+      });
+      if (!current) throw new DomainError('User not found', HttpStatus.NOT_FOUND);
+      if (input.email !== current.email) {
+        const taken = await this.database.db.query.users.findFirst({
+          columns: { id: true },
+          where: eq(users.email, input.email),
+        });
+        if (taken) {
+          throw domainProblem('USER_EXISTS', 'Já existe um acesso com este e-mail.', HttpStatus.CONFLICT);
+        }
+        profile.email = input.email;
+      }
+    }
+    if (input.password) profile.passwordHash = await hash(input.password);
+    if (profile.name !== undefined || profile.email !== undefined || profile.passwordHash !== undefined) {
+      profile.updatedAt = new Date();
+      await this.database.db.update(users).set(profile).where(eq(users.id, userId));
+    }
+    if (profile.name !== undefined || profile.email !== undefined) {
+      await this.database.db.insert(auditEvents).values(
+        this.audit.event({
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'user.updated',
+          entityType: 'user',
+          entityId: userId,
+          payload: {
+            ...(profile.name !== undefined ? { name: profile.name } : {}),
+            ...(profile.email !== undefined ? { email: profile.email } : {}),
+          },
+        }),
+      );
+    }
+    if (profile.passwordHash !== undefined) {
       await this.database.db.insert(auditEvents).values(
         this.audit.event({
           organizationId: principal.organizationId,

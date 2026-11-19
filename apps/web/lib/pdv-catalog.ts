@@ -1,4 +1,3 @@
-import { splitScan } from '@/lib/product-code';
 import { searchProducts } from '@/lib/product-search';
 import type { ProductView } from '@/lib/types';
 
@@ -47,7 +46,6 @@ export function indexProdutos(products: readonly ProductView[]): void {
 
 export interface ConsultaLocal {
   texto: string;
-  quantidade: string | null;
   resultados: readonly ProductView[];
   produtoUnico: ProductView | null;
 }
@@ -65,16 +63,14 @@ function codigoPronto(texto: string): boolean {
 
 export function lerConsultaLocal(raw: string): ConsultaLocal {
   const products = listProdutos();
-  const scan = splitScan(raw, products);
-  const texto = (scan ? scan.code : raw).trim();
-  const quantidade = scan ? scan.quantity : null;
-  if (!texto) return { texto, quantidade, resultados: [], produtoUnico: null };
+  const texto = raw.trim();
+  if (!texto) return { texto, resultados: [], produtoUnico: null };
   const exatos = products.filter(
     (product) => sameCode(product.barcode, texto) || sameCode(product.sku, texto) || sameCode(product.code, texto),
   );
   const produtoUnico = codigoPronto(texto) && exatos.length === 1 ? (exatos[0] ?? null) : null;
   const resultados = exatos.length > 0 ? exatos.slice(0, 8) : searchProducts(products, texto, 8);
-  return { texto, quantidade, resultados, produtoUnico };
+  return { texto, resultados, produtoUnico };
 }
 
 export function findProduto(code: string): ProductView | undefined {

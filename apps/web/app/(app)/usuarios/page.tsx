@@ -33,6 +33,7 @@ import {
 } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 import { describeFailure } from '@/lib/failure';
+import { clearSessionCache, loadSession, peekSession } from '@/lib/session';
 
 function isOwner(member: Member): boolean {
   return member.protected === true || member.role === 'OWNER';
@@ -126,13 +127,22 @@ export default function UsersPage(): React.ReactNode {
           }),
         });
       } else if (editing) {
+        const name = String(form.get('name') ?? '').trim();
+        const email = String(form.get('email') ?? '').trim();
         await apiFetch(`users/${encodeURIComponent(editing.id)}`, {
           method: 'PATCH',
           body: JSON.stringify({
+            name,
+            email,
             ...(owner ? {} : { roleId, commissionPercent }),
             ...(owner ? {} : { active: form.get('active') === 'on' }),
           }),
         });
+        if (peekSession()?.userId === editing.id) {
+          clearSessionCache();
+          await loadSession({ fresh: true });
+          window.dispatchEvent(new Event('kommex-session'));
+        }
       }
       setEditing(null);
       await reload();
@@ -149,8 +159,8 @@ export default function UsersPage(): React.ReactNode {
     event.preventDefault();
     if (!passwordFor) return;
     const password = String(new FormData(event.currentTarget).get('password') ?? '');
-    if (password.length < 12) {
-      setFailure('A senha precisa ter no mínimo 12 caracteres.');
+    if (password.length < 8) {
+      setFailure('A senha precisa ter no mínimo 8 caracteres.');
       return;
     }
     setFailure(null);
@@ -256,7 +266,11 @@ export default function UsersPage(): React.ReactNode {
                       <Badge tone={isOwner(member) ? 'success' : 'neutral'}>{roleTitle(member)}</Badge>
                     </td>
                     <td className="px-4 py-3">
-                      <Badge>{commissionLabel(member.commissionPercent)}</Badge>
+                      {isOwner(member) ? (
+                        <span className="text-muted">—</span>
+                      ) : (
+                        <Badge>{commissionLabel(member.commissionPercent)}</Badge>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <Badge tone={member.active ? 'success' : 'neutral'}>
@@ -334,8 +348,8 @@ export default function UsersPage(): React.ReactNode {
         }
         description={
           editing === 'new'
-            ? 'O papel vem das funções desta empresa. A senha inicial não fica visível depois de salvar.'
-            : 'Nome e e-mail identificam a pessoa. O papel e a comissão são os dados que esta tela altera.'
+            ? 'Defina nome, e-mail, senha e uma função já cadastrada. A senha não fica visível depois de salvar.'
+            : 'Altere nome e e-mail. A senha fica em Alterar senha. A função do proprietário permanece.'
         }
         onClose={() => {
           if (saving) return;
@@ -382,13 +396,42 @@ export default function UsersPage(): React.ReactNode {
               </div>
             </section>
           ) : editing ? (
-            <div className="rounded-xl border border-border bg-surface-subtle px-3 py-2.5 text-sm">
-              <p className="font-semibold">{editing.name}</p>
-              <p className="text-muted">{editing.email}</p>
-            </div>
+            <section className="grid gap-4">
+              <h3 className="text-sm font-semibold">Dados de acesso</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field id="user-name" label="Nome completo" required>
+                  <IconInput icon={IconUser}>
+                    <Input
+                      id="user-name"
+                      name="name"
+                      required
+                      autoFocus
+                      autoComplete="off"
+                      defaultValue={editing.name}
+                      className="pl-10"
+                    />
+                  </IconInput>
+                </Field>
+                <Field id="user-email" label="E-mail" required>
+                  <IconInput icon={IconMail}>
+                    <Input
+                      id="user-email"
+                      name="email"
+                      type="email"
+                      required
+                      autoComplete="off"
+                      defaultValue={editing.email}
+                      className="pl-10"
+                    />
+                  </IconInput>
+                </Field>
+              </div>
+            </section>
           ) : null}
           <section className="grid gap-4">
-            <h3 className="text-sm font-semibold">Atribuição de perfil e comissão</h3>
+            <h3 className="text-sm font-semibold">
+              {editing && editing !== 'new' && isOwner(editing) ? 'Função' : 'Função e comissão'}
+            </h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <RoleField
                 editing={editing}
@@ -399,7 +442,7 @@ export default function UsersPage(): React.ReactNode {
                 <Field
                   id="user-commission"
                   label="Comissão (%)"
-                  hint="Deixe zerado caso o usuário não receba comissão."
+                  hint="Percentual sobre as vendas confirmadas desta pessoa no dia. Relatórios usa este número. Em branco, não há comissão."
                 >
                   <IconInput icon={IconPercentage}>
                     <Input
@@ -535,7 +578,7 @@ function PasswordField({ id, label }: { id: string; label: string }): React.Reac
   const [value, setValue] = useState('');
   const [visible, setVisible] = useState(false);
   return (
-    <Field id={id} label={label} required hint="Mínimo de 12 caracteres.">
+    <Field id={id} label={label} required hint="Mínimo de 8 caracteres.">
       <div className="relative">
         <IconLock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
         <Input
@@ -543,7 +586,7 @@ function PasswordField({ id, label }: { id: string; label: string }): React.Reac
           name="password"
           type={visible ? 'text' : 'password'}
           autoComplete="new-password"
-          minLength={12}
+          minLength={8}
           required
           value={value}
           onChange={(event) => setValue(event.target.value)}
@@ -592,7 +635,7 @@ function RoleField({
       : assignable;
 
   return (
-    <Field id="user-role" label="Papel" required>
+    <Field id="user-role" label="Função" required>
       {owner && current ? (
         <Select id="user-role" name="roleId" defaultValue={current.id} disabled>
           <option value={current.id}>{current.name}</option>

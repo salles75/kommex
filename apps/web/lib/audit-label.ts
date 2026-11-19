@@ -36,6 +36,8 @@ const ACTIONS: Record<string, string> = {
   'price_list.updated': 'Lista de preço alterada',
   'price_list.markup_applied': 'Markup aplicado na lista de preço',
   'user.created': 'Usuário criado',
+  'user.updated': 'Usuário alterado',
+  'user.password_reset': 'Senha de usuário alterada',
   'organization_role.created': 'Função criada',
   'organization_role.updated': 'Função alterada',
   'organization_role.deleted': 'Função excluída',

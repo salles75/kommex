@@ -11,6 +11,7 @@ import { Card, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { bipe } from '@/lib/bipe';
+import { formatCalendarDate } from '@/lib/format';
 import { loadPurchaseOrders } from '@/lib/screen-data';
 import type { PurchaseOrderItemView, PurchaseOrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
@@ -251,7 +252,7 @@ export default function WmsRecebimentoPage(): React.ReactNode {
               <p className="mt-1 text-lg tabular-nums">
                 {linha.quantity} un
                 {linha.lotCode ? ` · lote ${linha.lotCode}` : ''}
-                {linha.expiresOn ? ` · val. ${linha.expiresOn}` : ''}
+                {linha.expiresOn ? ` · val. ${formatCalendarDate(linha.expiresOn)}` : ''}
               </p>
               <p className="mt-4 flex items-center gap-2 text-sm text-muted">
                 <IconMapPin className="size-4" />

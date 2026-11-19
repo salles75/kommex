@@ -29,7 +29,7 @@ export default async function LoginPage({
   const requested = (await searchParams).next;
   const destination =
     requested?.startsWith('/') && !requested.startsWith('//') ? requested : '/dashboard';
-  const { company, companyError } = await loadCompany();
+  const company = await loadCompany();
 
   return (
     <main className="grid min-h-screen bg-background lg:grid-cols-[minmax(0,1.05fr)_minmax(26rem,0.9fr)]">
@@ -61,7 +61,7 @@ export default async function LoginPage({
             <p className="mt-2 text-sm text-muted">
               Use o e-mail e a senha que o administrador da empresa passou.
             </p>
-            <LoginForm destination={destination} company={company} companyError={companyError} />
+            <LoginForm destination={destination} company={company} />
           </div>
         </div>
       </section>
@@ -69,7 +69,7 @@ export default async function LoginPage({
   );
 }
 
-async function loadCompany(): Promise<{ company: LoginCompany | null; companyError: string | null }> {
+async function loadCompany(): Promise<LoginCompany | null> {
   try {
     const response = await fetch(backendUrl('/api/v1/auth/company'), {
       cache: 'no-store',
@@ -79,29 +79,19 @@ async function loadCompany(): Promise<{ company: LoginCompany | null; companyErr
       name?: unknown;
       slug?: unknown;
       needsAdmin?: unknown;
-      message?: unknown;
     } | null;
     if (
       response.ok &&
       payload &&
       typeof payload.name === 'string' &&
+      payload.name.trim() &&
       typeof payload.slug === 'string' &&
       typeof payload.needsAdmin === 'boolean'
     ) {
-      return {
-        company: { name: payload.name, slug: payload.slug },
-        companyError: null,
-      };
+      return { name: payload.name, slug: payload.slug };
     }
-    const message = payload && typeof payload.message === 'string' ? payload.message.trim() : '';
-    return {
-      company: null,
-      companyError:
-        message && message.length < 200 && !message.includes('\n')
-          ? message
-          : 'Não foi possível carregar a empresa.',
-    };
   } catch {
-    return { company: null, companyError: 'Não foi possível carregar a empresa.' };
+    return null;
   }
+  return null;
 }

@@ -70,7 +70,7 @@ export const BuscaProdutoPDV = forwardRef<
         leitura.resultados.find((product) => product.id === selectedId) ??
         leitura.resultados[0];
       if (!chosen || !leitura.texto) return;
-      aceitarRef.current(chosen, leitura.quantidade ?? '1');
+      aceitarRef.current(chosen, '1');
     },
     get element() {
       return inputRef.current;
@@ -128,7 +128,7 @@ export const BuscaProdutoPDV = forwardRef<
   useEffect(() => {
     const leitura = lerConsultaLocal(debounced);
     if (leitura.produtoUnico && leitura.texto) {
-      aceitarRef.current(leitura.produtoUnico, leitura.quantidade ?? '1');
+      aceitarRef.current(leitura.produtoUnico, '1');
       return;
     }
     const destaque = leitura.texto
@@ -137,7 +137,6 @@ export const BuscaProdutoPDV = forwardRef<
     onDestaqueRef.current?.(destaque);
   }, [debounced, selectedId, version]);
 
-  const imediata = lerConsultaLocal(query);
   const consulta = lerConsultaLocal(debounced);
   const highlighted = selectedId ?? consulta.resultados[0]?.id ?? null;
 
@@ -148,8 +147,8 @@ export const BuscaProdutoPDV = forwardRef<
         label="Buscar produto"
         hint={
           compact
-            ? '*3 antes do código lança 3 unidades.'
-            : '*3 antes do código lança 3 unidades. F1 busca. F7 deixa em espera. F8 vai para o pagamento. F10 fecha a nota. Esc limpa o carrinho.'
+            ? undefined
+            : 'F1 busca. F7 deixa em espera. F8 vai para o pagamento. F10 fecha a nota. Esc limpa o carrinho.'
         }
         info={
           compact
@@ -183,7 +182,7 @@ export const BuscaProdutoPDV = forwardRef<
                 leitura.resultados[0];
               if (!chosen || !leitura.texto) return;
               event.preventDefault();
-              aceitar(chosen, leitura.quantidade ?? '1');
+              aceitar(chosen, '1');
             }
           }}
           onPointerDown={() => onFoco?.()}
@@ -202,9 +201,6 @@ export const BuscaProdutoPDV = forwardRef<
         </div>
         </div>
       </Field>
-      {imediata.quantidade && imediata.texto === '' ? (
-        <p className="mt-2 text-sm text-muted">Próximo item entra com {imediata.quantidade} unidades.</p>
-      ) : null}
       {consulta.texto && consulta.resultados.length === 0 ? (
         <p className="mt-2 text-sm text-muted">Nenhum produto com essas palavras.</p>
       ) : null}
@@ -218,7 +214,7 @@ export const BuscaProdutoPDV = forwardRef<
                 product.id === highlighted && 'bg-surface-subtle',
               )}
               onMouseEnter={() => setSelectedId(product.id)}
-              onClick={() => aceitar(product, imediata.quantidade ?? '1')}
+              onClick={() => aceitar(product, '1')}
             >
               <span>
                 <span className="block font-medium">{product.name}</span>

@@ -102,6 +102,7 @@ const PROBLEM_MESSAGES: Record<string, string> = {
   ROLE_IN_USE: 'Há pessoas nesta função. Mude o papel delas antes de desativar ou excluir.',
   ROLE_NAME_TAKEN: 'Já existe uma função com esse nome.',
   ROLE_NOT_FOUND: 'Função não encontrada.',
+  USER_EXISTS: 'Já existe um acesso com este e-mail.',
   ROLE_INACTIVE: 'Função inativa não pode ser atribuída.',
   PAYMENT_SHORT: 'O pagamento não cobre o total da venda.',
   PAYMENT_EXCEEDS: 'O troco só pode sair do dinheiro.',

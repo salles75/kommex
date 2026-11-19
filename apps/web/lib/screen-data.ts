@@ -481,50 +481,116 @@ export async function loadAudit(entityType: string) {
   return normalizeAuditEvents(await apiFetch(`audit/events?${query.toString()}`));
 }
 
-export interface SalesDay {
-  date: string;
-  span: 1 | 7;
+export interface SalesReport {
   from: string;
   to: string;
   confirmedCount: number;
   canceledCount: number;
   total: number;
   averageTicket: number | null;
-  previousTotal: number;
-  changePercent: number | null;
+  byDay: Array<{ day: string; orders: number; total: number }>;
+  bySeller: Array<{
+    sellerUserId: string | null;
+    sellerName: string;
+    orders: number;
+    sales: number;
+    commissionPercent: number;
+    commission: number;
+  }>;
 }
 
-export interface CommissionRow {
-  sellerUserId: string;
-  sellerName: string;
-  commissionPercent: number;
-  sales: number;
-  commission: number;
-}
-
-export interface ReplenishmentRow {
+export interface StockReportRow {
   productId: string;
   sku: string;
   name: string;
+  minimumStock: number | null;
   quantity: number;
-  minimumStock: number;
+  inbound: number;
+  outbound: number;
+  net: number;
 }
 
-export interface SalesCharts {
+export interface StockReport {
   from: string;
   to: string;
-  salesByDay: Array<{ day: string; total: number }>;
-  salesBySeller: Array<{ sellerUserId: string; sellerName: string; sales: number }>;
-  salesByCategory: Array<{ category: string; total: number }>;
+  productCount: number;
+  quantity: number;
+  inbound: number;
+  outbound: number;
+  net: number;
+  byType: Array<{ type: string; inbound: number; outbound: number }>;
+  rows: StockReportRow[];
+  belowMinimum: Array<{
+    productId: string;
+    sku: string;
+    name: string;
+    quantity: number;
+    minimumStock: number;
+  }>;
 }
 
-export async function loadReports(date: string, span: 1 | 7 = 1) {
-  const query = `date=${date}&span=${span}`;
-  const [sales, commissions, replenishment, charts] = await Promise.all([
-    apiFetch<SalesDay>(`reports/sales-day?${query}`),
-    apiFetch<CommissionRow[]>(`reports/commissions?date=${date}`),
-    apiFetch<ReplenishmentRow[]>('reports/replenishment'),
-    apiFetch<SalesCharts>(`reports/charts?date=${date}`),
-  ]);
-  return { sales, commissions, replenishment, charts };
+export function loadSalesReport(from: string, to: string) {
+  const query = new URLSearchParams({ from, to });
+  return apiFetch<SalesReport>(`reports/sales?${query.toString()}`);
+}
+
+export function loadStockReport(from: string, to: string) {
+  const query = new URLSearchParams({ from, to });
+  return apiFetch<StockReport>(`reports/stock?${query.toString()}`);
+}
+
+export interface AbcReportQuery {
+  from: string;
+  to: string;
+  warehouseId?: string;
+  seller?: string;
+  category?: string;
+  brand?: string;
+  channel?: string;
+  metric?: 'value' | 'quantity';
+}
+
+export interface AbcReport {
+  from: string;
+  to: string;
+  metric: 'value' | 'quantity';
+  warehouseId: string | null;
+  seller: string | null;
+  category: string | null;
+  brand: string | null;
+  channel: string | null;
+  productCount: number;
+  quantity: number;
+  total: number;
+  classes: Array<{ class: 'A' | 'B' | 'C'; products: number; quantity: number; total: number; share: number }>;
+  rows: Array<{
+    productId: string;
+    sku: string;
+    name: string;
+    category: string;
+    brand: string;
+    quantity: number;
+    total: number;
+    share: number;
+    cumulative: number;
+    class: 'A' | 'B' | 'C';
+  }>;
+  options: {
+    warehouses: Array<{ id: string; name: string }>;
+    sellers: Array<{ id: string; name: string }>;
+    categories: string[];
+    brands: string[];
+    channels: Array<{ id: string; label: string }>;
+  };
+}
+
+export function loadAbcReport(input: AbcReportQuery) {
+  const query = new URLSearchParams({ from: input.from, to: input.to });
+  if (input.warehouseId) query.set('warehouseId', input.warehouseId);
+  if (input.seller) query.set('seller', input.seller);
+  if (input.category) query.set('category', input.category);
+  if (input.brand) query.set('brand', input.brand);
+  if (input.channel) query.set('channel', input.channel);
+  if (input.metric) query.set('metric', input.metric);
+  return apiFetch<AbcReport>(`reports/abc?${query.toString()}`);
 }

@@ -13,7 +13,7 @@ import {
   wmsResource,
   type WarehouseAlert,
 } from '@/lib/screen-data';
-import { formatDate } from '@/lib/format';
+import { formatCalendarDate, formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
 
 export default function WmsPage(): React.ReactNode {
@@ -154,7 +154,7 @@ function WarehouseBoard({
                   {' '}
                   · {alert.productName} ({alert.sku}) · {alert.warehouseName}
                   {alert.locationCode ? ` · ${alert.locationCode}` : ''}
-                  {alert.expiresOn ? ` · ${alert.expiresOn}` : ''}
+                  {alert.expiresOn ? ` · ${formatCalendarDate(alert.expiresOn)}` : ''}
                 </span>
               </li>
             ))}

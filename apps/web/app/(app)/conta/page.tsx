@@ -104,13 +104,13 @@ export default function AccountPage(): React.ReactNode {
               disabled={!ready || saving}
             />
           </Field>
-          <Field id="account-password" label="Nova senha" hint="Deixe em branco para manter a senha atual. A nova precisa ter 12 caracteres.">
+          <Field id="account-password" label="Nova senha" hint="Deixe em branco para manter a senha atual. A nova precisa ter no mínimo 8 caracteres.">
             <Input
               id="account-password"
               name="password"
               type="password"
               autoComplete="new-password"
-              minLength={12}
+              minLength={8}
               disabled={!ready || saving}
             />
           </Field>

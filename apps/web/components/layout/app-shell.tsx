@@ -161,12 +161,15 @@ export function AppShell({
       .then((session) => apply(session))
       .catch((error: unknown) => apply(null, error));
 
-    function onVisible() {
-      if (document.visibilityState !== 'visible') return;
+    function refreshSession() {
       notePageResume();
       void loadSession({ fresh: true })
         .then((session) => apply(session))
         .catch((error: unknown) => apply(null, error));
+    }
+    function onVisible() {
+      if (document.visibilityState !== 'visible') return;
+      refreshSession();
     }
     function onUnauthorized() {
       if (!active) return;
@@ -175,13 +178,13 @@ export function AppShell({
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
     window.addEventListener('kommex-unauthorized', onUnauthorized);
-    window.addEventListener('kommex-session', onVisible);
+    window.addEventListener('kommex-session', refreshSession);
     return () => {
       active = false;
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);
       window.removeEventListener('kommex-unauthorized', onUnauthorized);
-      window.removeEventListener('kommex-session', onVisible);
+      window.removeEventListener('kommex-session', refreshSession);
     };
   }, [initialUser, pathname, router]);
 

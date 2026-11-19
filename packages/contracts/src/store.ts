@@ -123,7 +123,7 @@ export const createUserRequestSchema = z
   .object({
     name: z.string().trim().min(2).max(160),
     email: z.string().trim().toLowerCase().email(),
-    password: z.string().min(12).max(200),
+    password: z.string().min(8).max(200),
     roleId: uuidSchema,
     commissionPercent: decimalInputSchema.min(0).max(100).nullable().optional(),
   })
@@ -132,10 +132,12 @@ export type CreateUserRequest = z.infer<typeof createUserRequestSchema>;
 
 export const updateUserRequestSchema = z
   .object({
+    name: z.string().trim().min(2).max(160).optional(),
+    email: z.string().trim().toLowerCase().email().max(254).optional(),
     roleId: uuidSchema.optional(),
     active: z.boolean().optional(),
     commissionPercent: decimalInputSchema.min(0).max(100).nullable().optional(),
-    password: z.string().min(12).max(200).optional(),
+    password: z.string().min(8).max(200).optional(),
   })
   .strict();
 
@@ -318,3 +320,44 @@ export const salesDayQuerySchema = z
   })
   .strict();
 export type SalesDayQuery = z.infer<typeof salesDayQuerySchema>;
+
+export const reportPeriodQuerySchema = z
+  .object({
+    from: isoDateSchema,
+    to: isoDateSchema,
+  })
+  .strict();
+export type ReportPeriodQuery = z.infer<typeof reportPeriodQuerySchema>;
+
+export const abcReportQuerySchema = z
+  .object({
+    from: isoDateSchema,
+    to: isoDateSchema,
+    warehouseId: uuidSchema.optional(),
+    seller: z.union([z.literal('none'), uuidSchema]).optional(),
+    category: z.string().trim().min(1).max(120).optional(),
+    brand: z.string().trim().min(1).max(120).optional(),
+    channel: salesChannelSchema.optional(),
+    metric: z.enum(['value', 'quantity']).optional(),
+  })
+  .strict();
+export type AbcReportQuery = z.infer<typeof abcReportQuerySchema>;
+
+export const reportFileFormatSchema = z.enum(['xlsx', 'pdf']);
+export type ReportFileFormat = z.infer<typeof reportFileFormatSchema>;
+
+export const reportPeriodExportQuerySchema = z
+  .object({
+    from: isoDateSchema,
+    to: isoDateSchema,
+    format: reportFileFormatSchema,
+  })
+  .strict();
+export type ReportPeriodExportQuery = z.infer<typeof reportPeriodExportQuerySchema>;
+
+export const abcReportExportQuerySchema = abcReportQuerySchema
+  .extend({
+    format: reportFileFormatSchema,
+  })
+  .strict();
+export type AbcReportExportQuery = z.infer<typeof abcReportExportQuerySchema>;

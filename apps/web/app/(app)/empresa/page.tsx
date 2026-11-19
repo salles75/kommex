@@ -12,6 +12,7 @@ import { Badge, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { optionalNumber } from '@/lib/form-utils';
+import { formatLocalDate } from '@/lib/format';
 import { loadOrganization, organizationResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 import { describeFailure } from '@/lib/failure';
@@ -528,7 +529,7 @@ function certificateStatus(
 
 function certificateSummary(certificate: StoredCertificate): string {
   const kind = certificate.kind ?? 'certificado';
-  const until = new Date(certificate.notAfter).toLocaleDateString('pt-BR');
+  const until = formatLocalDate(certificate.notAfter);
   const use =
     certificate.keyMode === 'HARDWARE'
       ? 'A chave fica na mídia, então o servidor não assina.'

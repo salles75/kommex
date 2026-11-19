@@ -22,7 +22,7 @@ export const updateOwnProfileRequestSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().email().max(254),
   currentPassword: z.string().min(8).max(200),
-  password: z.string().min(12).max(200).optional(),
+  password: z.string().min(8).max(200).optional(),
 });
 export type UpdateOwnProfileRequest = z.infer<typeof updateOwnProfileRequestSchema>;
 

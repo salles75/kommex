@@ -9,6 +9,7 @@ import { FormActions, FormAside, FormSection, SectionIndex } from '@/components/
 import { DocumentLookup, ZipLookup } from '@/components/forms/registry-lookup';
 import { Button } from '@/components/ui/button';
 import { InlineAlert } from '@/components/ui/feedback';
+import { DateInput } from '@/components/ui/date-input';
 import { Field, Input, Select, Textarea } from '@/components/ui/fields';
 import { omitLockedFields, usePermission } from '@/lib/access';
 import { apiFetch } from '@/lib/api';
@@ -21,7 +22,7 @@ import {
   type CustomerPayload,
   unmask,
 } from '@/lib/form-utils';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, readCalendarDate } from '@/lib/format';
 import type { CustomerView } from '@/lib/types';
 import { loadPriceLists, priceListResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
@@ -53,9 +54,11 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
     const email = optionalText(form.get('email'));
     const price = parseCurrency(String(form.get('creditLimit') ?? ''));
     if (name.length < 2) nextErrors.name = 'Informe ao menos 2 caracteres.';
+    const birth = readCalendarDate(form, 'birthDate');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       nextErrors.email = 'Informe um e-mail válido.';
     }
+    if (birth.error) nextErrors.birthDate = birth.error;
     if (Object.keys(nextErrors).length) {
       setFieldErrors(nextErrors);
       setError('Revise os campos destacados antes de salvar.');
@@ -76,7 +79,7 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
       email,
       phone: unmask(form.get('phone')),
       mobile: unmask(form.get('mobile')),
-      birthDate: optionalText(form.get('birthDate')),
+      birthDate: birth.value,
       zipCode: unmask(form.get('zipCode')),
       street: optionalText(form.get('street')),
       number: optionalText(form.get('number')),
@@ -261,11 +264,10 @@ export function CustomerForm({ customer }: { customer?: CustomerView }): React.R
                 }}
               />
             </Field>
-            <Field id="customer-birth-date" label="Data de nascimento">
-              <Input
+            <Field id="customer-birth-date" label="Data de nascimento" error={fieldErrors.birthDate}>
+              <DateInput
                 id="customer-birth-date"
                 name="birthDate"
-                type="date"
                 defaultValue={customer?.birthDate?.slice(0, 10) ?? ''}
               />
             </Field>
