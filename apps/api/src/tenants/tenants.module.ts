@@ -301,11 +301,21 @@ export class MeController {
       .from(users)
       .where(eq(users.id, principal.userId))
       .limit(1);
+    const [organization] = await this.database.db
+      .select({ id: organizations.id, name: organizations.name, slug: organizations.slug })
+      .from(organizations)
+      .where(eq(organizations.id, principal.organizationId))
+      .limit(1);
     return {
       ...principal,
-      name: user?.name,
+      name: user?.name ?? '',
       email: user?.email ?? principal.email,
       permissions: principal.permissions ?? permissionsFor(principal.role),
+      organization: organization ?? {
+        id: principal.organizationId,
+        name: principal.organizationSlug,
+        slug: principal.organizationSlug,
+      },
     };
   }
 }

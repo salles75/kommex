@@ -458,7 +458,7 @@ export function normalizeSession(payload: unknown): SessionUserView {
 
   return {
     id: requiredString(root, ['id', 'userId'], 'usuário'),
-    name: pickString(root, ['name', 'nome', 'fullName']) ?? 'Usuário',
+    name: pickString(root, ['name', 'nome', 'fullName']) ?? '',
     email: pickString(root, ['email']) ?? '',
     role: pickString(root, ['role', 'perfil']) ?? '',
     permissions: Array.isArray(root.permissions)
@@ -467,13 +467,13 @@ export function normalizeSession(payload: unknown): SessionUserView {
     organization: Object.keys(organization).length
       ? {
           id: requiredString(organization, ['id'], 'organização'),
-          name: pickString(organization, ['name', 'nome']) ?? 'Organização',
+          name: pickString(organization, ['name', 'nome']) ?? '',
           slug: pickString(organization, ['slug']) ?? '',
         }
       : organizationId
         ? {
             id: organizationId,
-            name: organizationSlug ?? 'Organização',
+            name: '',
             slug: organizationSlug ?? '',
           }
         : null,

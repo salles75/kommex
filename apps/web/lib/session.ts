@@ -10,6 +10,10 @@ export function peekSession(): SessionUserView | null {
   return cached ?? null;
 }
 
+export function rememberSession(session: SessionUserView): void {
+  cached = session;
+}
+
 export function clearSessionCache(): void {
   cached = undefined;
   pending = null;

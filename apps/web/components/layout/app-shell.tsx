@@ -44,7 +44,7 @@ import { initials } from '@/lib/format';
 import { notePageResume } from '@/lib/page-resume';
 import { prefetchRoute, warmShell } from '@/lib/preload';
 import { resetResourceCache } from '@/lib/resource-cache';
-import { abandonSession, clearSessionCache, loadSession, peekSession } from '@/lib/session';
+import { abandonSession, clearSessionCache, loadSession, peekSession, rememberSession } from '@/lib/session';
 import { cn } from '@/lib/styles';
 import type { SessionUserView } from '@/lib/types';
 import { describeFailure } from '@/lib/failure';
@@ -124,11 +124,17 @@ const moreNavigation: Array<{ label: string; items: NavItem[] }> = [
 
 const navigation = [...railNavigation, ...moreNavigation.flatMap((group) => group.items)];
 
-export function AppShell({ children }: { children: React.ReactNode }): React.ReactNode {
+export function AppShell({
+  children,
+  initialUser = null,
+}: {
+  children: React.ReactNode;
+  initialUser?: SessionUserView | null;
+}): React.ReactNode {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [user, setUser] = useState<SessionUserView | null>(() => peekSession());
+  const [user, setUser] = useState<SessionUserView | null>(() => initialUser ?? peekSession());
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -137,6 +143,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
 
   useEffect(() => {
     let active = true;
+    if (initialUser && peekSession() == null) rememberSession(initialUser);
     function apply(session: Awaited<ReturnType<typeof loadSession>>, failure?: unknown) {
       if (!active) return;
       if (failure) {
@@ -176,7 +183,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
       window.removeEventListener('kommex-unauthorized', onUnauthorized);
       window.removeEventListener('kommex-session', onVisible);
     };
-  }, [pathname, router]);
+  }, [initialUser, pathname, router]);
 
   useEffect(() => {
     void prefetchRoute(pathname);
@@ -203,7 +210,8 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
   }
 
   const sessionReady = user != null || sessionError != null;
-  const firstName = user?.name?.trim().split(/\s+/)[0];
+  const personName = user?.name?.trim() ?? '';
+  const companyName = user?.organization?.name?.trim() ?? '';
   const railHrefs = new Set(railNavigation.map((item) => item.href));
   const moreActive = moreNavigation.some((group) =>
     group.items.some((item) => !railHrefs.has(item.href) && isCurrent(pathname, item.href)),
@@ -346,16 +354,20 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
             <ThemeToggle />
             <div className="flex items-center gap-3 rounded-full border border-border bg-surface py-1 pl-1 pr-1.5 shadow-card">
               <span className="grid size-9 place-items-center rounded-full bg-[#0c3f48] text-xs font-semibold text-white">
-                {user ? initials(user.name) : '·'}
+                {personName ? initials(personName) : '·'}
               </span>
-              <Link href="/conta" className="hidden min-w-0 rounded-md sm:block">
-                <span className="block max-w-40 truncate text-sm font-semibold leading-tight text-foreground">
-                  {firstName ?? (sessionError ? 'Sessão' : 'Entrando')}
-                </span>
-                <span className="block max-w-40 truncate text-xs text-muted">
-                  {user?.organization?.name ?? 'Organização'}
-                </span>
-              </Link>
+              {personName || companyName ? (
+                <Link href="/conta" title={personName} className="hidden min-w-0 rounded-md sm:block">
+                  {personName ? (
+                    <span className="block max-w-52 truncate text-sm font-semibold leading-tight text-foreground">
+                      {personName}
+                    </span>
+                  ) : null}
+                  {companyName ? (
+                    <span className="block max-w-52 truncate text-xs text-muted">{companyName}</span>
+                  ) : null}
+                </Link>
+              ) : null}
               <button
                 type="button"
                 className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface-subtle hover:text-foreground disabled:opacity-50"
