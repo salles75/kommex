@@ -177,13 +177,14 @@ if (-not (Test-Path $key)) {
 Copy-Item $key (Join-Path $work "key.bin") -Force
 
 $qzVersion = "2.3.0"
-$qzHash = "7A44A50F679F0A1DAB6679E6C22158DD335511074F5FCC1B208B6F9CAF711BA7"
-$qzCache = Join-Path $cache "qz-tray-$qzVersion-x86_64.exe"
+$qzFile = "qz-tray-$qzVersion+1-x86_64.exe"
+$qzHash = "01A8AE33DA31C78F386EF8335024723F2DD2CB7D8BC44CE33079BF6BC0360011"
+$qzCache = Join-Path $cache $qzFile
 $qzOut = Join-Path $work "qz-tray.exe"
 if ((Test-Path $qzCache) -and (Get-FileHash -LiteralPath $qzCache -Algorithm SHA256).Hash -ne $qzHash) {
   Remove-Item $qzCache -Force
 }
-Get-File "https://github.com/qzind/tray/releases/download/v$qzVersion/qz-tray-$qzVersion-x86_64.exe" $qzCache
+Get-File "https://github.com/qzind/tray/releases/download/v$qzVersion/qz-tray-$qzVersion%2B1-x86_64.exe" $qzCache
 if ((Get-FileHash -LiteralPath $qzCache -Algorithm SHA256).Hash -ne $qzHash) {
   throw "O instalador da impressão não confere com o arquivo oficial."
 }

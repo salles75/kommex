@@ -1,8 +1,8 @@
 # Kommex
 
-Plataforma multiempresa para catálogo, vendas, estoque e, nas fases seguintes,
-PDV e força de vendas. O núcleo transacional já existe; ainda não use dados reais
-em produção.
+Plataforma multiempresa para cadastro, vendas, estoque, caixa e relatórios.
+Os instaladores de Windows e de Linux sobem essa mesma aplicação no computador
+da empresa. A emissão fiscal legal e o portal B2B continuam fora.
 
 ## Stack
 
@@ -21,6 +21,8 @@ apps/
   mobile/    Android, iOS e tablets
 packages/
   contracts/ schemas e tipos compartilhados
+tools/
+  installer/ instaladores de Windows e Linux
 ```
 
 ## Desenvolvimento local
@@ -55,6 +57,57 @@ Para desenvolvimento fora dos containers:
 docker compose up -d database
 pnpm dev
 ```
+
+## Instaladores
+
+Os instaladores levam a API, o site e um PostgreSQL local para o computador da
+empresa. A API continua sendo a autoridade: o programa instalado não calcula
+preço, estoque, crédito nem permissão. Na primeira vez, o instalador pede o nome
+da empresa e cria a organização com a filial Matriz. As contas entram depois,
+dentro do Kommex. Se os dados já existem, a reinstalação preserva o banco.
+
+Os dois usam as mesmas portas: site `53000`, API `58080` e banco `55432`. O site
+aceita outros computadores da rede. A API e o banco escutam só nesta máquina. A
+impressão usa o QZ Tray 2.3.0 oficial.
+
+Os arquivos gerados ficam em `tools/installer/output/` e não entram no Git.
+
+### Windows
+
+Para gerar o instalador: Windows x64, Node.js 22, pnpm 10 e Inno Setup 6. O
+script baixa o Node, o PostgreSQL 16.10, o WebView2, o Visual C++ e o QZ Tray.
+
+```powershell
+powershell -File tools/installer/pack.ps1
+```
+
+O resultado é `tools/installer/output/Kommex-Setup.exe`. A instalação pede
+administrador, registra o serviço `Kommex` e guarda os dados em
+`%ProgramData%\Kommex`. O programa abre numa janela própria. A remoção usa o
+desinstalador do Windows e pergunta se os dados da empresa também saem.
+
+### Linux
+
+O pacote é para Ubuntu 24.04 x64 com systemd. A montagem tem de ser feita em
+Linux, porque a API e o PostgreSQL desse pacote são nativos. Na máquina de
+build, com Docker:
+
+```bash
+bash tools/installer/linux/pack.sh --source . --output Kommex-Setup-linux-x64.run
+```
+
+No computador da empresa:
+
+```bash
+sudo ./Kommex-Setup-linux-x64.run
+```
+
+O programa fica em `/usr/local/lib/kommex` e os dados em `/var/lib/kommex`. Os
+serviços são `kommex-postgres`, `kommex-api` e `kommex-web`. O site abre no
+navegador. Se a máquina já tiver o Kommex em Docker, com
+`/opt/kommex/docker-compose.yml`, o instalador para e não altera esse servidor.
+A remoção é `sudo /usr/local/lib/kommex/uninstall.sh`, que também pergunta se os
+dados saem.
 
 ## Supabase
 

@@ -138,7 +138,7 @@ export default function UsersPage(): React.ReactNode {
             ...(owner ? {} : { active: form.get('active') === 'on' }),
           }),
         });
-        if (peekSession()?.userId === editing.id) {
+        if (peekSession()?.id === editing.id) {
           clearSessionCache();
           await loadSession({ fresh: true });
           window.dispatchEvent(new Event('kommex-session'));
