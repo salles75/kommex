@@ -110,6 +110,8 @@ const PROBLEM_MESSAGES: Record<string, string> = {
   CASH_SESSION_CLOSED: 'O caixa não está aberto.',
   FISCAL_DATA_MISSING: 'Faltam dados fiscais da empresa, da filial ou do produto.',
   FISCAL_PROVIDER_NOT_CONFIGURED: 'Documento na fila. O provedor fiscal ainda não está configurado.',
+  FISCAL_CERTIFICATE_REQUIRED: 'Envie o certificado A1 em Empresa. A nota é assinada com ele e enviada à SEFAZ.',
+  LOGIN_THROTTLED: 'Muitas tentativas de entrada. Espere 15 minutos e tente de novo.',
   FISCAL_ALREADY_AUTHORIZED: 'Cancele o documento fiscal autorizado antes de cancelar a venda.',
   TITLE_SETTLED: 'Há recebimento baixado neste pedido. Estorne o título antes de cancelar.',
   CUSTOMER_REQUIRED: 'Venda a prazo precisa de um cliente.',

@@ -84,6 +84,22 @@ export const BACKUP_SCOPES: readonly BackupScope[] = [
 
 const SCOPE_BY_ID = new Map(BACKUP_SCOPES.map((scope) => [scope.id, scope]));
 
+/** Colunas que autenticam a empresa. A cópia para outro computador não as leva. */
+export const REPLICA_OMITTED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  users: ['password_hash'],
+  fiscal_certificates: ['pfx_sealed', 'password_sealed'],
+  marketplace_accounts: ['access_token', 'refresh_token'],
+  marketplace_apps: ['client_secret'],
+};
+
+export function omitReplicaSecrets(table: string, row: Record<string, unknown>): Record<string, unknown> {
+  const hidden = REPLICA_OMITTED_COLUMNS[table];
+  if (!hidden) return row;
+  const copy = { ...row };
+  for (const column of hidden) delete copy[column];
+  return copy;
+}
+
 export function quoteIdentifier(name: string): string {
   if (!IDENTIFIER.test(name)) throw new Error(`Identificador inválido: ${name}`);
   return `"${name}"`;

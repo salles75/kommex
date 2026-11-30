@@ -7,7 +7,7 @@ import { auditEvents } from '../database/schema';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../identity/identity.module';
 import { assertPermission } from '../identity/permissions';
-import { BACKUP_SCOPES, quoteIdentifier, selectList, tablesFor } from './backup.catalog';
+import { BACKUP_SCOPES, omitReplicaSecrets, quoteIdentifier, selectList, tablesFor } from './backup.catalog';
 
 interface ColumnInfo {
   column_name: string;
@@ -51,16 +51,18 @@ export class BackupService {
   }
 
   snapshot(principal: AuthenticatedUser): Promise<CompanySnapshot> {
+    assertPermission(principal, 'organization.write');
     return this.collect(
       principal.organizationId,
       BACKUP_SCOPES.map((scope) => scope.id),
+      true,
     );
   }
 
   async export(principal: AuthenticatedUser, body: unknown): Promise<BackupFile> {
     assertPermission(principal, 'organization.write');
     const scopeIds = readScopes(body);
-    const payload = await this.collect(principal.organizationId, scopeIds);
+    const payload = await this.collect(principal.organizationId, scopeIds, false);
 
     await this.database.db.insert(auditEvents).values(
       this.audit.event({
@@ -85,7 +87,11 @@ export class BackupService {
     };
   }
 
-  private async collect(organizationId: string, scopeIds: string[]): Promise<CompanySnapshot> {
+  private async collect(
+    organizationId: string,
+    scopeIds: string[],
+    omitSecrets: boolean,
+  ): Promise<CompanySnapshot> {
     const tables = tablesFor(scopeIds);
     const payload: CompanySnapshot = {
       product: 'kommex',
@@ -97,12 +103,12 @@ export class BackupService {
       tables: {},
     };
     for (const table of tables) {
-      payload.tables[table] = await this.rows(table, organizationId);
+      payload.tables[table] = await this.rows(table, organizationId, omitSecrets);
     }
     return payload;
   }
 
-  private async rows(table: string, organizationId: string): Promise<unknown[]> {
+  private async rows(table: string, organizationId: string, omitSecrets: boolean): Promise<unknown[]> {
     const columns = await this.database.pool.query<ColumnInfo>(
       `SELECT column_name, data_type
        FROM information_schema.columns
@@ -135,7 +141,11 @@ export class BackupService {
        ) AS row`,
       [organizationId],
     );
-    return result.rows.map((row) => row.data);
+    return result.rows.map((row) => {
+      const data = row.data;
+      if (!omitSecrets || !data || typeof data !== 'object' || Array.isArray(data)) return data;
+      return omitReplicaSecrets(table, data as Record<string, unknown>);
+    });
   }
 }
 

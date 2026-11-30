@@ -30,7 +30,7 @@ export function readSefazAnswer(xml: string, expected: 'authorize' | 'cancel'): 
   return { authorized, canceled, protocol, reason, code };
 }
 
-function soap(service: SefazService, body: string): string {
+function soap(service: SefazService, body: string): { xml: string; action: string } {
   const namespace =
     service === 'authorization'
       ? 'http://www.portalfiscal.inf.br/nfe/wsdl/NFeAutorizacao4'
@@ -39,12 +39,16 @@ function soap(service: SefazService, body: string): string {
         : 'http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4';
   const operation =
     service === 'authorization' ? 'nfeAutorizacaoLote' : service === 'return' ? 'nfeRetAutorizacaoLote' : 'nfeRecepcaoEvento';
-  return `<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body><${operation} xmlns="${namespace}"><nfeDadosMsg>${body}</nfeDadosMsg></${operation}></soap12:Body></soap12:Envelope>`;
+  return {
+    action: `${namespace}/${operation}`,
+    xml: `<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body><${operation} xmlns="${namespace}"><nfeDadosMsg>${body}</nfeDadosMsg></${operation}></soap12:Body></soap12:Envelope>`,
+  };
 }
 
 export function postSefaz(input: {
   url: string;
   xml: string;
+  action: string;
   pfx: Buffer;
   password: string;
 }): Promise<string> {
@@ -56,8 +60,10 @@ export function postSefaz(input: {
         method: 'POST',
         pfx: input.pfx,
         passphrase: input.password,
+        minVersion: 'TLSv1.2',
         headers: {
-          'Content-Type': 'application/soap+xml; charset=utf-8',
+          'Content-Type': `application/soap+xml; charset=utf-8; action="${input.action}"`,
+          SOAPAction: `"${input.action}"`,
           'Content-Length': body.length,
         },
         timeout: 30_000,
@@ -87,9 +93,11 @@ export async function authorizeNote(input: {
   const post = input.post ?? postSefaz;
   const lot = String(Date.now()).slice(-15);
   const envi = `<enviNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><idLote>${lot}</idLote><indSinc>1</indSinc>${input.signedNfe.replace(/^<\?xml[^>]*>/, '')}</enviNFe>`;
+  const authorization = soap('authorization', envi);
   const response = await post({
     url: sefazUrl(input.state, input.model, input.environment, 'authorization'),
-    xml: soap('authorization', envi),
+    xml: authorization.xml,
+    action: authorization.action,
     pfx: input.pfx,
     password: input.password,
   });
@@ -97,9 +105,11 @@ export async function authorizeNote(input: {
   if (answer.code !== '103' || !tag(response, 'nRec')) return answer;
   const receipt = tag(response, 'nRec');
   const query = `<consReciNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>${input.environment === 'PRODUCTION' ? '1' : '2'}</tpAmb><nRec>${receipt}</nRec></consReciNFe>`;
+  const returnedCall = soap('return', query);
   const returned = await post({
     url: sefazUrl(input.state, input.model, input.environment, 'return'),
-    xml: soap('return', query),
+    xml: returnedCall.xml,
+    action: returnedCall.action,
     pfx: input.pfx,
     password: input.password,
   });
@@ -148,9 +158,11 @@ export async function cancelNote(input: {
 }): Promise<SefazAnswer> {
   const post = input.post ?? postSefaz;
   const body = `<envEvento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><idLote>${String(Date.now()).slice(-15)}</idLote>${input.eventXml}</envEvento>`;
+  const event = soap('event', body);
   const response = await post({
     url: sefazUrl(input.state, input.model, input.environment, 'event'),
-    xml: soap('event', body),
+    xml: event.xml,
+    action: event.action,
     pfx: input.pfx,
     password: input.password,
   });

@@ -73,6 +73,25 @@ export const updateOrganizationRequestSchema = z
   .strict();
 export type UpdateOrganizationRequest = z.infer<typeof updateOrganizationRequestSchema>;
 
+export const setBaseComputerRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(40).optional(),
+    clear: z.literal(true).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.clear) return;
+    if (!value.name) {
+      context.addIssue({
+        code: 'custom',
+        path: ['name'],
+        message: 'Dê um nome curto a este computador.',
+      });
+    }
+  });
+
+export type SetBaseComputerRequest = z.infer<typeof setBaseComputerRequestSchema>;
+
 export const pixQrRequestSchema = z
   .object({
     amount: z.string().trim().min(1).max(20),

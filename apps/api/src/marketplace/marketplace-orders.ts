@@ -244,9 +244,12 @@ export class MarketplaceOrdersService implements OnModuleInit, OnModuleDestroy {
       items: matched,
     });
     const total = Number(created.total);
-    await this.sales.confirm(principal, created.id, {
-      tenders: [{ method: 'CARD', amount: Number.isFinite(total) ? total : 0 }],
-    });
+    await this.sales.confirm(
+      principal,
+      created.id,
+      { tenders: [{ method: 'CARD', amount: Number.isFinite(total) ? total : 0 }] },
+      { collectedExternally: true },
+    );
     await this.database.db.insert(marketplaceOrderImports).values({
       organizationId: principal.organizationId,
       channel,

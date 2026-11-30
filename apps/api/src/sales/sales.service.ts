@@ -546,6 +546,7 @@ export class SalesService {
     principal: AuthenticatedUser,
     orderId: string,
     input: ConfirmSalesOrderRequest = {},
+    options?: { collectedExternally?: boolean },
   ) {
     return this.database.db.transaction(async (tx) => {
       const locked = await tx.execute(sql`
@@ -656,7 +657,7 @@ export class SalesService {
           paymentMode: order.paymentMode,
           total: order.total,
         },
-        input,
+        { ...input, collectedExternally: options?.collectedExternally },
       );
       if (settlement.financed.greaterThan(0) && order.customerId) {
         await createReceivables(tx, {
@@ -673,6 +674,7 @@ export class SalesService {
           .update(salesOrders)
           .set({
             status: 'CONFIRMED',
+            cashSessionId: settlement.sessionId,
             changeAmount: settlement.change.toFixed(4),
             confirmedAt: new Date(),
             updatedAt: new Date(),
@@ -692,6 +694,7 @@ export class SalesService {
           action: 'sales_order.confirmed',
           entityType: 'sales_order',
           entityId: order.id,
+          payload: { cashSessionId: settlement.sessionId },
         }),
       );
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { IconArrowLeft, IconBan, IconCircleCheck, IconPrinter, IconShoppingCart, IconArrowBackUp, IconPencil } from '@tabler/icons-react';
+import { IconArrowLeft, IconBan, IconCircleCheck, IconPrinter, IconArrowBackUp, IconPencil } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -22,7 +22,6 @@ export default function SaleDetailPage(): React.ReactNode {
   const { id } = useParams<{ id: string }>();
   const cancelSale = usePermission('sales.cancel');
   const router = useRouter();
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -67,23 +66,6 @@ export default function SaleDetailPage(): React.ReactNode {
     } catch (caught) {
       setSubmitError(
         describeFailure(caught, 'Não foi possível cancelar a venda.',)
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function confirm() {
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      await apiFetch(`sales/orders/${encodeURIComponent(id)}/confirm`, { method: 'POST' });
-      setConfirmOpen(false);
-      reload();
-      router.refresh();
-    } catch (caught) {
-      setSubmitError(
-        describeFailure(caught, 'Não foi possível confirmar a venda.',)
       );
     } finally {
       setSubmitting(false);
@@ -199,14 +181,12 @@ export default function SaleDetailPage(): React.ReactNode {
           {data?.status.toUpperCase() === 'DRAFT' ? (
             <RailAction href={`/vendas/${data.id}/editar`} icon={IconPencil} label="Editar pedido" />
           ) : null}
-          {confirmable && data?.channel !== 'COUNTER' ? (
-            <Button className="w-full justify-start" onClick={() => setConfirmOpen(true)}>
-              <IconCircleCheck className="size-5" />
-              Confirmar venda
-            </Button>
-          ) : null}
-          {data?.status.toUpperCase() === 'DRAFT' && data.channel === 'COUNTER' ? (
-            <RailAction href="/caixa" icon={IconCircleCheck} label="Receber no caixa" />
+          {data?.status.toUpperCase() === 'DRAFT' ? (
+            <RailAction
+              href={`/caixa?venda=${encodeURIComponent(data.number)}`}
+              icon={IconCircleCheck}
+              label="Receber no caixa"
+            />
           ) : null}
           {data && ['CONFIRMED', 'PICKING', 'SHIPPED'].includes(data.status.toUpperCase()) ? (
             <div className="space-y-2 px-2 py-2">
@@ -218,7 +198,7 @@ export default function SaleDetailPage(): React.ReactNode {
               ) : null}
               {data.channel !== 'COUNTER' ? (
                 <p className="text-xs text-muted">
-                  Pedido → Confirmação → {saleFiscalScenario(data).kind === 'NFE' ? 'NF-e' : 'NFC-e'} → Despacho
+                  Pedido → Caixa → {saleFiscalScenario(data).kind === 'NFE' ? 'NF-e' : 'NFC-e'} → Despacho
                 </p>
               ) : null}
               <IssueSaleNote
@@ -262,30 +242,6 @@ export default function SaleDetailPage(): React.ReactNode {
           ) : null}
         </div>
       </aside>
-      <Modal
-        open={confirmOpen}
-        title="Confirmar venda"
-        description="A confirmação pode baixar o estoque e usa os valores já conferidos."
-        onClose={() => setConfirmOpen(false)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={submitting}>
-              Cancelar
-            </Button>
-            <Button onClick={confirm} disabled={submitting}>
-              {submitting ? 'Confirmando...' : 'Confirmar venda'}
-            </Button>
-          </>
-        }
-      >
-        {submitError ? <InlineAlert>{submitError}</InlineAlert> : null}
-        <div className="rounded-lg bg-surface-subtle p-4">
-          <IconShoppingCart className="size-5 text-primary" />
-          <p className="mt-3 font-semibold">Venda #{data?.number}</p>
-          <p className="mt-1 text-sm text-muted">{data?.customerName ?? 'Cliente não informado'}</p>
-          <p className="mt-3 text-lg font-semibold">{formatCurrency(data?.total ?? null)}</p>
-        </div>
-      </Modal>
       <Modal
         open={cancelOpen}
         title={voidable ? 'Cancelar venda' : 'Cancelar rascunho'}

@@ -6,7 +6,7 @@ import { accessKeyCheckDigit, buildAccessKey, emissionStamp } from './access-key
 import { realFiscalGaps } from './prepare';
 import { nfceQrCode } from './qrcode';
 import { openCertificate, signInfNFe } from './sign';
-import { readSefazAnswer } from './transmit';
+import { authorizeNote, readSefazAnswer } from './transmit';
 import { renderInfNFe, type FiscalNoteInput } from './xml';
 
 function testCertificate(): { pfx: string; password: string } {
@@ -161,6 +161,24 @@ describe('signed XML', () => {
     expect(rendered.cofins).toBe('0.76');
     expect(rendered.inf).toContain('<vICMS>1.80</vICMS>');
     expect(rendered.inf).toContain('NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL');
+  });
+
+  it('asks the SEFAZ with the authorization SOAP action', async () => {
+    let action = '';
+    const answer = await authorizeNote({
+      state: 'SP',
+      model: '55',
+      environment: 'HOMOLOGATION',
+      signedNfe: '<NFe xmlns="http://www.portalfiscal.inf.br/nfe"></NFe>',
+      pfx: Buffer.alloc(0),
+      password: 'senha',
+      post: async (input) => {
+        action = input.action;
+        return '<cStat>100</cStat><xMotivo>Autorizado</xMotivo><nProt>1</nProt>';
+      },
+    });
+    expect(action).toBe('http://www.portalfiscal.inf.br/nfe/wsdl/NFeAutorizacao4/nfeAutorizacaoLote');
+    expect(answer.authorized).toBe(true);
   });
 
   it('signs the infNFe with the A1 key', () => {

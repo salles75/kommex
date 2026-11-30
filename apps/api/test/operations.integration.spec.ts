@@ -137,6 +137,53 @@ describe('Kommex cash, payment and marketplace outbox', () => {
     expect(Number(closed.json().differenceCash)).toBe(0);
   });
 
+  it('refuses to confirm an order before the cash session records the payment', async () => {
+    const accessToken = await token();
+    const product = await app.inject({
+      method: 'POST',
+      url: '/api/v1/products',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { sku: 'PED-1', name: 'Pedido sem caixa', price: 8 },
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/inventory/movements',
+          headers: { authorization: `Bearer ${accessToken}` },
+          payload: {
+            warehouseId: warehouseA,
+            productId: product.json().id,
+            type: 'RECEIPT',
+            quantity: 5,
+            idempotencyKey: 'order-without-drawer-receipt',
+            reason: 'Estoque inicial',
+          },
+        })
+      ).statusCode,
+    ).toBe(201);
+    const order = await app.inject({
+      method: 'POST',
+      url: '/api/v1/sales/orders',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: {
+        warehouseId: warehouseA,
+        channel: 'ORDER',
+        paymentMode: 'CASH',
+        idempotencyKey: 'order-without-drawer-0001',
+        items: [{ productId: product.json().id, quantity: 1 }],
+      },
+    });
+    expect(order.statusCode).toBe(201);
+    const confirmed = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sales/orders/${order.json().id}/confirm`,
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(confirmed.statusCode).toBe(409);
+    expect(confirmed.json()).toMatchObject({ code: 'CASH_SESSION_REQUIRED' });
+  });
+
   it('records a counter payment in the open drawer and keeps the change out of the expected cash', async () => {
     const accessToken = await token();
     const product = await app.inject({

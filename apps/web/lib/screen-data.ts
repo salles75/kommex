@@ -402,6 +402,9 @@ export interface OrganizationProfile {
     bankAccount?: string | null;
     bankAccountDigit?: string | null;
     bankAccountType?: string | null;
+    baseComputerId?: string | null;
+    baseComputerName?: string | null;
+    baseComputerAt?: string | null;
   } | null;
   branches: Array<{
     id: string;

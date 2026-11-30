@@ -125,6 +125,9 @@ export const organizations = pgTable(
     bankAccount: varchar('bank_account', { length: 20 }),
     bankAccountDigit: varchar('bank_account_digit', { length: 2 }),
     bankAccountType: varchar('bank_account_type', { length: 16 }),
+    baseComputerId: varchar('base_computer_id', { length: 36 }),
+    baseComputerName: varchar('base_computer_name', { length: 40 }),
+    baseComputerAt: timestamp('base_computer_at', { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
@@ -133,6 +136,18 @@ export const organizations = pgTable(
       .on(table.document)
       .where(sql`${table.document} is not null`),
     check('organizations_slug_lower_ck', sql`${table.slug} = lower(${table.slug})`),
+    check(
+      'organizations_base_computer_ck',
+      sql`(
+        (${table.baseComputerId} is null and ${table.baseComputerName} is null and ${table.baseComputerAt} is null)
+        or (
+          ${table.baseComputerId} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          and ${table.baseComputerName} is not null
+          and length(btrim(${table.baseComputerName})) between 2 and 40
+          and ${table.baseComputerAt} is not null
+        )
+      )`,
+    ),
   ],
 );
 
@@ -803,6 +818,7 @@ export const salesOrders = pgTable(
     freightAmount: numeric('freight_amount', { precision: 19, scale: 4 }).notNull().default('0'),
     changeAmount: numeric('change_amount', { precision: 19, scale: 4 }).notNull().default('0'),
     installmentCount: integer('installment_count').notNull().default(1),
+    cashSessionId: uuid('cash_session_id'),
     total: numeric('total', { precision: 19, scale: 4 }).notNull().default('0'),
     createdBy: uuid('created_by')
       .notNull()

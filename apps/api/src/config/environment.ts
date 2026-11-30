@@ -23,7 +23,7 @@ const environmentSchema = z.object({
   APP_JWT_SECRET: z.string().min(64),
   APP_SECRETS_KEY: z.string().min(64),
   APP_JWT_ISSUER: z.string().min(1).default('kommex-api'),
-  APP_JWT_EXPIRATION_SECONDS: z.coerce.number().int().positive().default(34560000),
+  APP_JWT_EXPIRATION_SECONDS: z.coerce.number().int().positive().default(43_200),
   APP_CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000'),
   APP_BOOTSTRAP_ORGANIZATION_NAME: z.string().optional(),
   APP_BOOTSTRAP_ORGANIZATION_SLUG: z.string().optional(),

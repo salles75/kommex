@@ -70,10 +70,10 @@ export default function NewSaleScreen() {
       await queryClient.invalidateQueries({ queryKey: ["sales"] });
       await queryClient.invalidateQueries({ queryKey: ["pending-commands"] });
       Alert.alert(
-        result === "queued" ? "Venda pendente" : "Venda confirmada",
+        result === "queued" ? "Venda pendente" : "Venda no caixa",
         result === "queued"
-          ? "A venda ainda não está confirmada. Ela será enviada ao servidor quando a conexão voltar; conflitos exigirão revisão."
-          : "A venda foi confirmada pelo servidor.",
+          ? "A venda ainda não está no servidor. Ela entra como rascunho quando a conexão voltar e só confirma no caixa."
+          : "A venda ficou aguardando recebimento. O caixa confirma e grava o pagamento.",
         [{ text: "OK", onPress: () => router.back() }],
       );
     } catch (submitError) {

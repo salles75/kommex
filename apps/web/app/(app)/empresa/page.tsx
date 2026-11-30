@@ -1,6 +1,6 @@
 'use client';
 
-import { IconBuilding, IconBuildingBank, IconDeviceFloppy, IconKey, IconMapPin, IconShieldCheck } from '@tabler/icons-react';
+import { IconBuilding, IconBuildingBank, IconDeviceDesktop, IconDeviceFloppy, IconKey, IconMapPin, IconShieldCheck } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
 
 import { DocumentLookup, ZipLookup } from '@/components/forms/registry-lookup';
@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, FieldHelp, Input, Select } from '@/components/ui/fields';
 import { Badge, PageHeader } from '@/components/ui/page';
-import { usePermission } from '@/lib/access';
+import { useAccess, usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { optionalNumber } from '@/lib/form-utils';
 import { formatLocalDate } from '@/lib/format';
@@ -27,6 +27,8 @@ type StoredCertificate = {
 
 export default function CompanyPage(): React.ReactNode {
   const loader = useCallback(() => loadOrganization(), []);
+  const access = useAccess();
+  const owner = access.user?.role === 'OWNER';
   const companyWrite = usePermission('organization.write');
   const companyLocked = companyWrite.ready && !companyWrite.allowed;
   const { data, error, loading, reload } = useResource(loader, organizationResource);
@@ -37,12 +39,40 @@ export default function CompanyPage(): React.ReactNode {
   const [environment, setEnvironment] = useState('HOMOLOGATION');
   const [certificate, setCertificate] = useState<StoredCertificate | null>(null);
   const [certificateNote, setCertificateNote] = useState<string | null>(null);
+  const [computerId, setComputerId] = useState<string | null>(null);
+  const [computerName, setComputerName] = useState('');
+  const [marking, setMarking] = useState(false);
   const organization = data?.organization;
   const branch = data?.branches[0];
+  const thisIsBase =
+    Boolean(computerId) &&
+    organization?.baseComputerId?.toLowerCase() === computerId?.toLowerCase();
 
   useEffect(() => {
     if (branch?.fiscalEnvironment) setEnvironment(branch.fiscalEnvironment);
   }, [branch?.fiscalEnvironment]);
+
+  useEffect(() => {
+    if (!owner) return;
+    let active = true;
+    void apiFetch<{ machineId: string; suggestedName: string }>('organization/this-computer')
+      .then((computer) => {
+        if (!active) return;
+        setComputerId(computer.machineId);
+        setComputerName((current) => (current.trim().length >= 2 ? current : computer.suggestedName.trim().slice(0, 40)));
+      })
+      .catch((caught: unknown) => {
+        if (active) setFailure(describeFailure(caught, 'Não foi possível identificar este computador.'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [owner]);
+
+  useEffect(() => {
+    if (!thisIsBase || !organization?.baseComputerName) return;
+    setComputerName(organization.baseComputerName);
+  }, [thisIsBase, organization?.baseComputerName]);
 
   useEffect(() => {
     if (!data || companyLocked) return;
@@ -126,6 +156,30 @@ export default function CompanyPage(): React.ReactNode {
     }
   }
 
+  async function markBaseComputer(clear: boolean) {
+    if (!computerId) return;
+    const name = computerName.trim();
+    if (!clear && name.length < 2) {
+      setFailure('Dê um nome curto a este computador.');
+      return;
+    }
+    setFailure(null);
+    setSaved(false);
+    setMarking(true);
+    try {
+      await apiFetch('organization/base-computer', {
+        method: 'POST',
+        body: JSON.stringify(clear ? { clear: true } : { name }),
+      });
+      setSaved(true);
+      await reload();
+    } catch (markError) {
+      setFailure(describeFailure(markError, 'Não foi possível registrar o computador principal.'));
+    } finally {
+      setMarking(false);
+    }
+  }
+
   async function uploadCertificate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!branch) return;
@@ -179,6 +233,15 @@ export default function CompanyPage(): React.ReactNode {
         <div className="grid gap-6 xl:grid-cols-[12rem_minmax(0,1fr)]">
           <SectionIndex
             items={[
+              ...(owner
+                ? [
+                    {
+                      id: 'computador',
+                      label: 'PC base',
+                      tone: (organization?.baseComputerId ? 'ready' : 'needed') as 'ready' | 'needed',
+                    },
+                  ]
+                : []),
               { id: 'identidade', label: 'Identidade', tone: organization?.document ? 'ready' : 'needed' },
               { id: 'endereco', label: 'Endereço', tone: organization?.cityCode ? 'ready' : 'needed' },
               { id: 'pix', label: 'PIX', tone: organization?.pixKey ? 'ready' : 'needed' },
@@ -187,6 +250,55 @@ export default function CompanyPage(): React.ReactNode {
             ]}
           />
           <div className="space-y-6">
+            {owner ? (
+              <FormSection
+                id="computador"
+                title="Computador principal"
+                description="Marque o computador em que você está. A empresa fica com um único PC base. Quem entra com a mesma organização, e-mail e senha usa os mesmos dados."
+                icon={IconDeviceDesktop}
+              >
+                <div className="space-y-4 sm:col-span-2">
+                  <p className="text-sm text-muted">
+                    {thisIsBase
+                      ? 'Este computador é o PC base.'
+                      : organization?.baseComputerName
+                        ? `O PC base atual é ${organization.baseComputerName}.`
+                        : 'Nenhum computador está marcado como principal.'}
+                  </p>
+                  <Field
+                    id="base-computer-name"
+                    label="Nome deste computador"
+                    info="Um nome curto para reconhecer a máquina, por exemplo Caixa ou Escritório. Fica gravado na empresa, sem arquivos nem histórico."
+                  >
+                    <Input
+                      id="base-computer-name"
+                      value={computerName}
+                      maxLength={40}
+                      onChange={(event) => setComputerName(event.target.value)}
+                    />
+                  </Field>
+                  <div className="flex flex-wrap gap-3">
+                    <Button type="button" disabled={marking || !computerId} onClick={() => void markBaseComputer(false)}>
+                      {thisIsBase
+                        ? 'Atualizar este PC base'
+                        : organization?.baseComputerId
+                          ? 'Passar o PC base para este computador'
+                          : 'Marcar este computador como principal'}
+                    </Button>
+                    {thisIsBase ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={marking}
+                        onClick={() => void markBaseComputer(true)}
+                      >
+                        Remover a marcação
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              </FormSection>
+            ) : null}
             <form className="space-y-6" onSubmit={(event) => void save(event)}>
               <FormSection
                 id="identidade"

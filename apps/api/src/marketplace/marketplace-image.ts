@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { decode, encode } from 'jpeg-js';
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -28,7 +29,37 @@ export function decodeListingJpeg(content: string): Buffer {
       HttpStatus.UNPROCESSABLE_ENTITY,
     );
   }
-  return bytes;
+  return reencodeListingJpeg(bytes);
+}
+
+export function reencodeListingJpeg(bytes: Buffer): Buffer {
+  let decoded: { data: Uint8Array; width: number; height: number };
+  try {
+    decoded = decode(bytes, { useTArray: true, formatAsRGBA: true });
+  } catch {
+    throw domainProblem(
+      'MARKETPLACE_IMAGE',
+      'A foto enviada não pôde ser lida. Escolha um JPG de novo.',
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+  }
+  if (!decoded.width || !decoded.height) {
+    throw domainProblem(
+      'MARKETPLACE_IMAGE',
+      'A foto enviada não pôde ser lida. Escolha um JPG de novo.',
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+  }
+  const encoded = encode({ data: decoded.data, width: decoded.width, height: decoded.height }, 85);
+  const output = Buffer.from(encoded.data);
+  if (output.length < 32 || output.length > LISTING_IMAGE_MAX_BYTES || output[0] !== 0xff || output[1] !== 0xd8) {
+    throw domainProblem(
+      'MARKETPLACE_IMAGE',
+      'A foto precisa ser JPG e ter no máximo 2 MB. O sistema reduz a imagem antes de guardar.',
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+  }
+  return output;
 }
 
 export async function assertPublicImageUrl(raw: string): Promise<URL> {

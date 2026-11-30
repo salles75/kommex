@@ -45,19 +45,15 @@ export async function syncPendingCommands(
           method: command.method,
           body: JSON.parse(command.payload) as unknown,
         });
-        if (command.route === "/sales/orders") {
-          if (
-            !response ||
+        if (
+          command.route === "/sales/orders" &&
+          (!response ||
             typeof response !== "object" ||
             !("id" in response) ||
-            typeof response.id !== "string"
-          ) {
-            throw new ApiError("Não foi possível identificar a venda criada.", {
-              code: "invalid_response",
-            });
-          }
-          await apiRequest(`/sales/orders/${response.id}/confirm`, {
-            method: "POST",
+            typeof response.id !== "string")
+        ) {
+          throw new ApiError("Não foi possível identificar a venda criada.", {
+            code: "invalid_response",
           });
         }
         await deleteCommand(command.id);

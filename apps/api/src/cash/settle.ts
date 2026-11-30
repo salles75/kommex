@@ -43,8 +43,8 @@ export function settleSale(input: {
   const applied = money(tendered.minus(change));
   const financed = money(total.minus(applied));
 
-  if (input.channel === 'COUNTER' && input.paymentMode === 'CASH' && financed.greaterThan(0)) {
-    throw domainProblem(PAYMENT_SHORT, 'Counter sale must be paid in full', HttpStatus.CONFLICT);
+  if (input.paymentMode === 'CASH' && financed.greaterThan(0)) {
+    throw domainProblem(PAYMENT_SHORT, 'Cash sale must be paid in full', HttpStatus.CONFLICT);
   }
   if (input.paymentMode === 'CASH') {
     return { change, financed: new Decimal(0), tendered };

@@ -15,8 +15,10 @@ import {
 import {
   PixQrRequest,
   UpdateBranchRequest,
+  SetBaseComputerRequest,
   UpdateOrganizationRequest,
   pixQrRequestSchema,
+  setBaseComputerRequestSchema,
   updateBranchRequestSchema,
   updateOrganizationRequestSchema,
   uuidSchema,
@@ -44,6 +46,7 @@ import {
 } from '../database/schema';
 import { ensureProtectedOwnerRole } from '../identity/owner-role';
 import { assertPermission, type AuthenticatedUser, permissionsFor } from '../identity/identity.module';
+import { thisMachine } from './base-computer';
 import { CurrentTenant } from './current-tenant';
 
 export { CurrentTenant };
@@ -168,6 +171,15 @@ export class BootstrapService implements OnModuleInit {
   }
 }
 
+function organizationForRole<T extends object>(organization: T | undefined, role: string): T | undefined {
+  if (!organization || role === 'OWNER') return organization;
+  const copy = { ...organization };
+  delete (copy as { baseComputerId?: unknown }).baseComputerId;
+  delete (copy as { baseComputerName?: unknown }).baseComputerName;
+  delete (copy as { baseComputerAt?: unknown }).baseComputerAt;
+  return copy;
+}
+
 function normalizeOrganizationPix(input: UpdateOrganizationRequest): UpdateOrganizationRequest {
   if (!input.pixKey) return input;
   if (!input.pixKeyType) {
@@ -189,7 +201,7 @@ export class OrganizationController {
       .select()
       .from(branches)
       .where(eq(branches.organizationId, principal.organizationId));
-    return { organization, branches: branchRows };
+    return { organization: organizationForRole(organization, principal.role), branches: branchRows };
   }
 
   @Patch('organization')
@@ -211,6 +223,63 @@ export class OrganizationController {
       entityType: 'organization',
       entityId: principal.organizationId,
       payload: { changedFields: Object.keys(input).sort() },
+    });
+    return organizationForRole(updated, principal.role);
+  }
+
+  @Get('organization/this-computer')
+  async thisComputer(@CurrentTenant() principal: AuthenticatedUser) {
+    if (principal.role !== 'OWNER') {
+      throw domainProblem(
+        'FORBIDDEN',
+        'Só o proprietário consulta o computador principal.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return thisMachine();
+  }
+
+  @Post('organization/base-computer')
+  async setBaseComputer(
+    @CurrentTenant() principal: AuthenticatedUser,
+    @Body(new ZodValidationPipe(setBaseComputerRequestSchema)) input: SetBaseComputerRequest,
+  ) {
+    if (principal.role !== 'OWNER') {
+      throw domainProblem(
+        'FORBIDDEN',
+        'Só o proprietário define o computador principal.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const cleared = input.clear === true;
+    const machine = cleared ? null : await thisMachine();
+    const [updated] = await this.database.db
+      .update(organizations)
+      .set(
+        cleared
+          ? { baseComputerId: null, baseComputerName: null, baseComputerAt: null }
+          : {
+              baseComputerId: machine?.machineId ?? null,
+              baseComputerName: input.name ?? null,
+              baseComputerAt: new Date(),
+            },
+      )
+      .where(eq(organizations.id, principal.organizationId))
+      .returning({
+        baseComputerId: organizations.baseComputerId,
+        baseComputerName: organizations.baseComputerName,
+        baseComputerAt: organizations.baseComputerAt,
+      });
+    if (!updated) {
+      throw domainProblem('ORGANIZATION_NOT_FOUND', 'Empresa não encontrada.', HttpStatus.NOT_FOUND);
+    }
+    await this.database.db.insert(auditEvents).values({
+      organizationId: principal.organizationId,
+      actorUserId: principal.userId,
+      action: cleared ? 'organization.base_computer_cleared' : 'organization.base_computer_set',
+      entityType: 'organization',
+      entityId: principal.organizationId,
+      payload: cleared ? {} : { name: updated.baseComputerName },
     });
     return updated;
   }

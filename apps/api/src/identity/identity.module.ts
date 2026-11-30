@@ -33,6 +33,7 @@ import {
 } from '@kommex/contracts';
 import { z } from 'zod';
 import { environment } from '../config/environment';
+import { assertLoginAllowed, recordLoginFailure, recordLoginSuccess } from './login-throttle';
 import { SyncModule, SyncService } from '../sync/sync.module';
 import { ZodValidationPipe } from '../common/http';
 import { DatabaseService } from '../database/database.service';
@@ -200,6 +201,15 @@ function companySlug(value: string): string {
   return slug || 'empresa';
 }
 
+function databaseIsLocal(): boolean {
+  try {
+    const host = new URL(environment().DATABASE_URL).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  } catch {
+    return false;
+  }
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -209,15 +219,27 @@ export class AuthService {
   ) {}
 
   async login(input: LoginRequest): Promise<AuthResponse> {
+    assertLoginAllowed(input.email);
     try {
       const local = await this.loginLocal(input);
+      recordLoginSuccess(input.email);
       await this.sync.remember(input);
       return local;
     } catch (error) {
       if (!(error instanceof UnauthorizedException)) throw error;
     }
+    if (!databaseIsLocal()) {
+      recordLoginFailure(input.email);
+      assertLoginAllowed(input.email);
+      throw new UnauthorizedException('Invalid credentials');
+    }
     const adopted = await this.sync.adopt(input);
-    if (!adopted) throw new UnauthorizedException('Invalid credentials');
+    if (!adopted) {
+      recordLoginFailure(input.email);
+      assertLoginAllowed(input.email);
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    recordLoginSuccess(input.email);
     return this.loginLocal(input);
   }
 

@@ -129,6 +129,23 @@ internal static class KommexInstaller
         }
     }
 
+    private static bool IsPostgresUrl(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        var url = value.Trim();
+        return url.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase)
+            || url.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void WriteAdesao(Seal seal)
+    {
+        var path = Path.Combine(DataDir, "adesao.txt");
+        var text = "Endereço do banco:\r\n" + seal.DatabaseUrl.Trim()
+            + "\r\n\r\nSegredo do acesso:\r\n" + seal.JwtSecret
+            + "\r\n\r\nChave dos arquivos:\r\n" + seal.SecretsKey + "\r\n";
+        File.WriteAllText(path, text, Encoding.UTF8);
+    }
+
     private static int Seal(string[] args)
     {
         Directory.CreateDirectory(DataDir);
@@ -149,26 +166,32 @@ internal static class KommexInstaller
         var key = File.ReadAllBytes(Required(args, "--key"));
         var setup = ReadJson<SetupRequest>(File.ReadAllBytes(Required(args, "--setup")));
         if (key.Length != 64) throw new InvalidOperationException("A chave do instalador está incompleta.");
-        if (string.IsNullOrWhiteSpace(setup.OrganizationName)) throw new InvalidOperationException("Informe o nome da empresa.");
+        if (!IsPostgresUrl(setup.DatabaseUrl)) throw new InvalidOperationException("Informe o endereço do banco online, começando com postgresql://.");
+        var joining = setup.Join;
+        if (!joining && string.IsNullOrWhiteSpace(setup.OrganizationName)) throw new InvalidOperationException("Informe o nome da empresa.");
+        if (joining && (string.IsNullOrWhiteSpace(setup.JwtSecret) || setup.JwtSecret.Trim().Length < 64 || string.IsNullOrWhiteSpace(setup.SecretsKey) || setup.SecretsKey.Trim().Length < 64))
+            throw new InvalidOperationException("Informe o segredo do acesso e a chave dos arquivos gerados no primeiro computador.");
         var seal = new Seal
         {
             DbPassword = Token(32),
-            JwtSecret = Hex(64),
-            SecretsKey = Hex(64),
+            JwtSecret = joining ? setup.JwtSecret.Trim() : Hex(64),
+            SecretsKey = joining ? setup.SecretsKey.Trim() : Hex(64),
             UpdaterToken = Hex(32),
             PayloadKey = Convert.ToBase64String(key),
-            OrganizationName = setup.OrganizationName.Trim(),
-            OrganizationSlug = Slug(setup.OrganizationName),
+            OrganizationName = joining ? "" : setup.OrganizationName.Trim(),
+            OrganizationSlug = joining ? "empresa" : Slug(setup.OrganizationName),
             BranchName = "Matriz",
             AdminName = string.IsNullOrWhiteSpace(setup.AdminName) ? "" : setup.AdminName.Trim(),
             AdminEmail = string.IsNullOrWhiteSpace(setup.AdminEmail) ? "" : setup.AdminEmail.Trim().ToLowerInvariant(),
-            AdminPassword = string.IsNullOrWhiteSpace(setup.AdminPassword) ? null : setup.AdminPassword,
-            Bootstrapped = false,
+            AdminPassword = joining || string.IsNullOrWhiteSpace(setup.AdminPassword) ? null : setup.AdminPassword,
+            Bootstrapped = joining,
             ApiPort = 58080,
             WebPort = 53000,
-            DbPort = 55432
+            DbPort = 55432,
+            DatabaseUrl = setup.DatabaseUrl.Trim()
         };
         WriteSeal(seal);
+        if (!joining) WriteAdesao(seal);
         File.WriteAllText(PortPath, seal.WebPort.ToString(CultureInfo.InvariantCulture));
         return 0;
     }
@@ -193,8 +216,11 @@ internal static class KommexInstaller
         Run(sc, "description " + ServiceName + " \"Servidor local do Kommex\"", true);
         Run(sc, "failure " + ServiceName + " reset= 86400 actions= restart/5000/restart/5000/restart/5000", true);
         var seal = ReadSeal();
-        EnsureDatabaseAccount(seal);
-        GrantServiceLogon(DatabaseAccount);
+        if (string.IsNullOrWhiteSpace(seal.DatabaseUrl))
+        {
+            EnsureDatabaseAccount(seal);
+            GrantServiceLogon(DatabaseAccount);
+        }
         AllowLan(seal.WebPort);
         StartService();
         return 0;
@@ -1063,6 +1089,10 @@ internal sealed class SetupRequest
     [DataMember(Name = "adminName")] public string AdminName { get; set; }
     [DataMember(Name = "adminEmail")] public string AdminEmail { get; set; }
     [DataMember(Name = "adminPassword")] public string AdminPassword { get; set; }
+    [DataMember(Name = "databaseUrl")] public string DatabaseUrl { get; set; }
+    [DataMember(Name = "join")] public bool Join { get; set; }
+    [DataMember(Name = "jwtSecret")] public string JwtSecret { get; set; }
+    [DataMember(Name = "secretsKey")] public string SecretsKey { get; set; }
 }
 
 [DataContract]
@@ -1093,6 +1123,7 @@ internal sealed class Seal
     [DataMember] public int WebPort { get; set; }
     [DataMember] public int DbPort { get; set; }
     [DataMember] public string DbAccountPassword { get; set; }
+    [DataMember] public string DatabaseUrl { get; set; }
 }
 
 internal sealed class LimitedStream : Stream
@@ -1157,7 +1188,7 @@ internal sealed class KommexService : ServiceBase
             var seal = KommexInstaller.ReadSeal();
             var runtime = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Kommex", "runtime");
             Extract(seal, runtime);
-            StartDatabase(seal, runtime);
+            if (string.IsNullOrWhiteSpace(seal.DatabaseUrl)) StartDatabase(seal, runtime);
             var restart = !seal.Bootstrapped && !string.IsNullOrEmpty(seal.AdminPassword);
             StartApi(seal, runtime, !seal.Bootstrapped);
             if (!seal.Bootstrapped)
@@ -1206,7 +1237,7 @@ internal sealed class KommexService : ServiceBase
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Kommex", "database");
         KommexInstaller.Run(Path.Combine(Environment.SystemDirectory, "sc.exe"), "stop KommexPostgres", true);
         var control = Path.Combine(runtime, "postgres", "bin", "pg_ctl.exe");
-        if (File.Exists(control))
+        if (Directory.Exists(data) && File.Exists(control))
         {
             var stop = StartProcess(control, "stop -D \"" + data + "\" -m fast", Path.GetDirectoryName(control), null);
             if (!stop.WaitForExit(15000)) TryKill(stop);
@@ -1365,9 +1396,11 @@ internal sealed class KommexService : ServiceBase
             { "NODE_ENV", "production" },
             { "HOST", "127.0.0.1" },
             { "PORT", seal.ApiPort.ToString(CultureInfo.InvariantCulture) },
-            { "DATABASE_URL", "postgresql://kommex:" + Uri.EscapeDataString(seal.DbPassword) + "@127.0.0.1:" + seal.DbPort.ToString(CultureInfo.InvariantCulture) + "/kommex" },
+            { "DATABASE_URL", string.IsNullOrWhiteSpace(seal.DatabaseUrl)
+                ? "postgresql://kommex:" + Uri.EscapeDataString(seal.DbPassword) + "@127.0.0.1:" + seal.DbPort.ToString(CultureInfo.InvariantCulture) + "/kommex"
+                : seal.DatabaseUrl.Trim() },
             { "APP_JWT_SECRET", seal.JwtSecret },
-            { "APP_JWT_EXPIRATION_SECONDS", "34560000" },
+            { "APP_JWT_EXPIRATION_SECONDS", "43200" },
             { "APP_SECRETS_KEY", seal.SecretsKey },
             { "APP_CORS_ALLOWED_ORIGINS", "http://127.0.0.1:" + seal.WebPort.ToString(CultureInfo.InvariantCulture) + ",http://localhost:" + seal.WebPort.ToString(CultureInfo.InvariantCulture) },
             { "KOMMEX_VERSION", VersionOf(runtime) },

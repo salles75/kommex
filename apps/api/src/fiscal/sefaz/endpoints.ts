@@ -150,6 +150,22 @@ const QR: Record<string, Pair> = {
     production: 'http://www.fazenda.pr.gov.br/nfce/qrcode',
     homologation: 'http://www.fazenda.pr.gov.br/nfce/qrcode',
   },
+  AM: {
+    production: 'https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp',
+    homologation: 'https://homnfce.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp',
+  },
+  GO: {
+    production: 'https://nfe.sefaz.go.gov.br/nfeweb/sites/nfce/danfeNFCe',
+    homologation: 'https://homolog.sefaz.go.gov.br/nfeweb/sites/nfce/danfeNFCe',
+  },
+  MS: {
+    production: 'https://www.dfe.ms.gov.br/nfce/qrcode',
+    homologation: 'https://www.dfe.ms.gov.br/nfce/qrcode',
+  },
+  MT: {
+    production: 'https://www.sefaz.mt.gov.br/nfce/consultanfce',
+    homologation: 'https://homologacao.sefaz.mt.gov.br/nfce/consultanfce',
+  },
   SVRS: {
     production: 'https://nfce.svrs.rs.gov.br/ws/consulta/qrcode.aspx',
     homologation: 'https://nfce-homologacao.svrs.rs.gov.br/ws/consulta/qrcode.aspx',

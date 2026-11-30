@@ -54,7 +54,6 @@ import { lineTaxAmounts } from './sefaz/xml';
 import { type DanfeModel } from './danfe';
 import {
   FISCAL_CANCEL_WINDOW,
-  FISCAL_PROVIDER_NOT_CONFIGURED,
   applySandboxStandIn,
   assertCorrectionAllowed,
   assertFiscalData,
@@ -425,9 +424,9 @@ export class FiscalService {
         return { document: { ...authorizedDocument!, idempotent: false }, transmission: null };
       }
       throw domainProblem(
-        'FISCAL_PENDING',
-        'A venda está paga e a nota ficou pendente. Reimprima a contingência ou tente de novo quando a SEFAZ responder.',
-        HttpStatus.CONFLICT,
+        'FISCAL_CERTIFICATE_REQUIRED',
+        'Envie o certificado A1 em Empresa. A nota é assinada com ele e enviada à SEFAZ.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
 
@@ -917,21 +916,11 @@ export class FiscalService {
 
     const provider = environment().FISCAL_PROVIDER;
     if (provider !== 'sandbox' || branch.fiscalEnvironment !== 'HOMOLOGATION') {
-      if (order.fiscalStatus === 'NONE' || order.fiscalStatus === 'REJECTED') {
-        await tx
-          .update(salesOrders)
-          .set({ fiscalStatus: 'PENDING', updatedAt: new Date() })
-          .where(eq(salesOrders.id, order.id));
-      }
-      return {
-        document: {
-          ...document!,
-          status: 'QUEUED',
-          code: FISCAL_PROVIDER_NOT_CONFIGURED,
-          idempotent: false,
-        },
-        transmission: null,
-      };
+      throw domainProblem(
+        'FISCAL_CERTIFICATE_REQUIRED',
+        'Envie o certificado A1 em Empresa. A nota é assinada com ele e enviada à SEFAZ.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
     }
 
     assertFiscalTransition('QUEUED', 'SUBMITTED');
@@ -1531,10 +1520,11 @@ export class FiscalService {
     }
 
     if (!sandbox) {
-      return {
-        document: { ...document!, status: 'QUEUED', code: FISCAL_PROVIDER_NOT_CONFIGURED, idempotent: false },
-        transmission: null,
-      };
+      throw domainProblem(
+        'FISCAL_CERTIFICATE_REQUIRED',
+        'Envie o certificado A1 em Empresa. A nota é assinada com ele e enviada à SEFAZ.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
     }
 
     assertFiscalTransition('QUEUED', 'SUBMITTED');

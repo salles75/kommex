@@ -26,6 +26,17 @@ describe('counter settlement', () => {
     ).toThrow(/paid in full/);
   });
 
+  it('refuses an order marked cash when nothing was received', () => {
+    expect(() =>
+      settleSale({
+        channel: 'ORDER',
+        paymentMode: 'CASH',
+        total: '10',
+        tenders: [],
+      }),
+    ).toThrow(/paid in full/);
+  });
+
   it('finances the uncovered balance of a credit sale', () => {
     const result = settleSale({
       channel: 'ORDER',

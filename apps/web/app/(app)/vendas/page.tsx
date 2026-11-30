@@ -1,25 +1,20 @@
 'use client';
 
-import { IconCircleCheck, IconEye, IconLayoutGrid, IconPlus, IconSearch, IconShoppingCart, IconTable } from '@tabler/icons-react';
+import { IconEye, IconLayoutGrid, IconPlus, IconSearch, IconTable } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { IssueSaleNote, saleFiscalScenario } from '@/components/fiscal/issue-sale-note';
 import { Button } from '@/components/ui/button';
-import { CountLabel, EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
+import { CountLabel, EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/fields';
-import { Modal } from '@/components/ui/modal';
 import { Badge, Card } from '@/components/ui/page';
-import { apiFetch } from '@/lib/api';
 import { formatCurrency, formatDate, humanizeStatus } from '@/lib/format';
 import { loadSales, salesLoadedFromCache, salesResource } from '@/lib/screen-data';
 import type { OrderView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 import { useRenderWindow } from '@/components/ui/render-window';
-import { describeFailure } from '@/lib/failure';
 
 export default function SalesPage(): React.ReactNode {
-  const [confirmation, setConfirmation] = useState<OrderView | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
   const [view, setView] = useState<'board' | 'list'>('board');
@@ -142,7 +137,7 @@ export default function SalesPage(): React.ReactNode {
 
       {loading ? <LoadingState label="Carregando vendas..." /> : null}
       {offlineSales ? (
-        <p className="text-sm text-muted">A lista é a cópia salva neste navegador. Confirmar a venda continua na API.</p>
+        <p className="text-sm text-muted">A lista é a cópia salva neste navegador. O recebimento continua no caixa.</p>
       ) : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {data && !data.length && view === 'list' ? (
@@ -182,11 +177,7 @@ export default function SalesPage(): React.ReactNode {
                 </header>
                 <div className="flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto p-2">
                   {orders.map((order) => (
-                    <OrderCard
-                      key={order.id}
-                      order={order}
-                      onConfirm={() => setConfirmation(order)}
-                    />
+                    <OrderCard key={order.id} order={order} />
                   ))}
                 </div>
               </section>
@@ -293,13 +284,8 @@ export default function SalesPage(): React.ReactNode {
                               </Link>
                             </Button>
                             {confirmable ? (
-                              <Button
-                                variant="secondary"
-                                className="min-h-9 px-3 py-1.5"
-                                onClick={() => setConfirmation(order)}
-                              >
-                                <IconCircleCheck className="size-4" />
-                                Confirmar
+                              <Button variant="secondary" asChild className="min-h-9 px-3 py-1.5">
+                                <Link href={`/caixa?venda=${encodeURIComponent(order.number)}`}>Receber no caixa</Link>
                               </Button>
                             ) : null}
                           </div>
@@ -317,14 +303,6 @@ export default function SalesPage(): React.ReactNode {
       </>
       ) : null}
 
-      <ConfirmOrder
-        order={confirmation}
-        onClose={() => setConfirmation(null)}
-        onConfirmed={() => {
-          setConfirmation(null);
-          reload();
-        }}
-      />
     </div>
   );
 }
@@ -359,13 +337,7 @@ function sumTotals(orders: OrderView[]): number {
   return orders.reduce((sum, order) => sum + (order.total ?? 0), 0);
 }
 
-function OrderCard({
-  order,
-  onConfirm,
-}: {
-  order: OrderView;
-  onConfirm: () => void;
-}): React.ReactNode {
+function OrderCard({ order }: { order: OrderView }): React.ReactNode {
   const confirmable = ['DRAFT', 'PENDING'].includes(order.status.toUpperCase());
   return (
     <article className="rounded-xl border border-border bg-surface p-3 shadow-card transition-colors hover:border-primary/30">
@@ -384,95 +356,13 @@ function OrderCard({
             <Link href={`/vendas/${order.id}`}>Abrir</Link>
           </Button>
           {confirmable ? (
-            <Button variant="secondary" className="min-h-9 px-3 py-1.5" onClick={onConfirm}>
-              <IconCircleCheck className="size-4" />
-              Confirmar
+            <Button variant="secondary" asChild className="min-h-9 px-3 py-1.5">
+              <Link href={`/caixa?venda=${encodeURIComponent(order.number)}`}>Receber no caixa</Link>
             </Button>
           ) : null}
         </div>
       </div>
     </article>
-  );
-}
-
-function ConfirmOrder({
-  order,
-  onClose,
-  onConfirmed,
-}: {
-  order: OrderView | null;
-  onClose: () => void;
-  onConfirmed: () => void;
-}): React.ReactNode {
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [confirmedId, setConfirmedId] = useState<string | null>(null);
-  const confirmed = order != null && confirmedId === order.id;
-
-  async function confirm() {
-    if (!order) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await apiFetch(`sales/orders/${encodeURIComponent(order.id)}/confirm`, {
-        method: 'POST',
-      });
-      setConfirmedId(order.id);
-      onConfirmed();
-    } catch (caught) {
-      setError(describeFailure(caught, 'Não foi possível confirmar a venda.'));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <Modal
-      open={Boolean(order)}
-      title="Confirmar venda"
-      description="A confirmação pode baixar o estoque e não deve ocorrer no cadastro inicial."
-      onClose={onClose}
-      footer={
-        confirmed ? (
-          <Button variant="secondary" onClick={onClose}>
-            Fechar
-          </Button>
-        ) : (
-          <>
-            <Button variant="secondary" onClick={onClose} disabled={submitting}>
-              Voltar
-            </Button>
-            <Button onClick={confirm} disabled={submitting}>
-              {submitting ? 'Confirmando...' : 'Confirmar venda'}
-            </Button>
-          </>
-        )
-      }
-    >
-      {error ? <InlineAlert>{error}</InlineAlert> : null}
-      {confirmed && order ? (
-        <div className="mb-3 space-y-2">
-          <InlineAlert tone="success">Venda confirmada.</InlineAlert>
-          <IssueSaleNote
-            salesOrderId={order.id}
-            kind={saleFiscalScenario(order).kind}
-            reason={saleFiscalScenario(order).reason}
-          />
-        </div>
-      ) : null}
-      <div className="rounded-lg border bg-surface-subtle p-4">
-        <div className="flex items-start gap-3">
-          <IconShoppingCart className="mt-0.5 size-5 text-primary" />
-          <div>
-            <p className="font-semibold">Venda #{order?.number}</p>
-            <p className="mt-1 text-sm text-muted">
-              {order?.customerName ?? 'Cliente não informado'}
-            </p>
-            <p className="mt-2 font-semibold">{formatCurrency(order?.total ?? null)}</p>
-          </div>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

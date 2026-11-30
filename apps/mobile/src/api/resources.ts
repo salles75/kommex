@@ -141,7 +141,7 @@ export async function submitCustomer(input: CreateCustomerRequest): Promise<'cre
 
 const createdSaleSchema = z.object({ id: z.string().uuid() });
 
-async function createAndConfirmSale(payload: CreateSalesOrderRequest): Promise<void> {
+async function createSale(payload: CreateSalesOrderRequest): Promise<void> {
   const createdPayload = await apiRequest<unknown>('/sales/orders', {
     method: 'POST',
     body: payload,
@@ -152,15 +152,12 @@ async function createAndConfirmSale(payload: CreateSalesOrderRequest): Promise<v
       code: 'invalid_response',
     });
   }
-  await apiRequest(`/sales/orders/${created.data.id}/confirm`, {
-    method: 'POST',
-  });
 }
 
 export async function submitSale(
   organizationId: string,
   input: Omit<CreateSalesOrderRequest, 'idempotencyKey'>,
-): Promise<'confirmed' | 'queued'> {
+): Promise<'created' | 'queued'> {
   const idempotencyKey = Crypto.randomUUID();
   const payload = createSalesOrderRequestSchema.parse({
     ...input,
@@ -169,8 +166,8 @@ export async function submitSale(
   const state = await NetInfo.fetch();
   if (state.isConnected && state.isInternetReachable !== false) {
     try {
-      await createAndConfirmSale(payload);
-      return 'confirmed';
+      await createSale(payload);
+      return 'created';
     } catch (error) {
       if (!(error instanceof ApiError) || (error.code !== 'network' && error.code !== 'timeout')) {
         throw error;

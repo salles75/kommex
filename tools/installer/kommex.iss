@@ -51,8 +51,12 @@ Filename: "{app}\Kommex.exe"; Parameters: "uninstall"; Flags: runhidden waitunti
 
 [Code]
 var
+  ModePage: TInputOptionWizardPage;
+  DatabasePage: TInputQueryWizardPage;
   CompanyPage: TInputQueryWizardPage;
+  KeysPage: TInputQueryWizardPage;
   InstallOk: Boolean;
+  JoinMode: Boolean;
 
 function ShouldOpenKommex: Boolean;
 begin
@@ -61,31 +65,81 @@ end;
 
 function ExistingData: Boolean;
 begin
-  Result := DirExists(ExpandConstant('{commonappdata}\Kommex\database'));
+  Result := FileExists(ExpandConstant('{commonappdata}\Kommex\seal.bin')) or DirExists(ExpandConstant('{commonappdata}\Kommex\database'));
 end;
 
 procedure InitializeWizard;
 begin
-  CompanyPage := CreateInputQueryPage(wpSelectDir,
+  JoinMode := False;
+  ModePage := CreateInputOptionPage(wpSelectDir,
+    'Banco da empresa',
+    'Todos os computadores usam o mesmo banco online.',
+    'O primeiro computador cria a empresa. Os outros instalam o Kommex e entram com a mesma conexão.',
+    True, False);
+  ModePage.Add('Este é o primeiro computador da empresa');
+  ModePage.Add('Esta empresa já está no banco');
+  ModePage.SelectedValueIndex := 0;
+
+  DatabasePage := CreateInputQueryPage(ModePage.ID,
+    'Banco online',
+    'Cole o endereço PostgreSQL, o mesmo em todos os computadores.',
+    'Ele começa com postgresql:// e inclui o usuário e a senha do banco.');
+  DatabasePage.Add('Endereço do banco:', False);
+
+  CompanyPage := CreateInputQueryPage(DatabasePage.ID,
     'Empresa',
-    'Os dados da empresa ficam neste computador.',
-    'Esse nome aparece na entrada. As contas são criadas depois, dentro do Kommex.');
+    'Esse nome aparece na entrada.',
+    'As contas são criadas depois, dentro do Kommex.');
   CompanyPage.Add('Nome da empresa:', False);
+
+  KeysPage := CreateInputQueryPage(DatabasePage.ID,
+    'Chaves do primeiro computador',
+    'Copie do arquivo adesao.txt gerado na primeira instalação.',
+    'Sem as mesmas chaves, o certificado e os tokens não abrem neste computador.');
+  KeysPage.Add('Segredo do acesso:', True);
+  KeysPage.Add('Chave dos arquivos:', True);
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := ExistingData and (PageID = CompanyPage.ID);
+  Result := False;
+  if ExistingData and ((PageID = ModePage.ID) or (PageID = DatabasePage.ID) or (PageID = CompanyPage.ID) or (PageID = KeysPage.ID)) then
+    Result := True
+  else if (PageID = CompanyPage.ID) and JoinMode then
+    Result := True
+  else if (PageID = KeysPage.ID) and (not JoinMode) then
+    Result := True;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Url: String;
 begin
   Result := True;
+  if CurPageID = ModePage.ID then
+    JoinMode := ModePage.SelectedValueIndex = 1;
+  if CurPageID = DatabasePage.ID then
+  begin
+    Url := LowerCase(Trim(DatabasePage.Values[0]));
+    if (Pos('postgresql://', Url) <> 1) and (Pos('postgres://', Url) <> 1) then
+    begin
+      MsgBox('O endereço do banco precisa começar com postgresql://.', mbError, MB_OK);
+      Result := False;
+    end;
+  end;
   if CurPageID = CompanyPage.ID then
   begin
     if Trim(CompanyPage.Values[0]) = '' then
     begin
       MsgBox('Informe o nome da empresa.', mbError, MB_OK);
+      Result := False;
+    end;
+  end;
+  if CurPageID = KeysPage.ID then
+  begin
+    if (Length(Trim(KeysPage.Values[0])) < 64) or (Length(Trim(KeysPage.Values[1])) < 64) then
+    begin
+      MsgBox('Copie o segredo do acesso e a chave dos arquivos do primeiro computador.', mbError, MB_OK);
       Result := False;
     end;
   end;
@@ -108,8 +162,10 @@ begin
   Path := ExpandConstant('{tmp}\setup.json');
   if ExistingData then
     Json := '{}'
+  else if JoinMode then
+    Json := '{"organizationName":"","databaseUrl":"' + EscapeJson(Trim(DatabasePage.Values[0])) + '","join":true,"jwtSecret":"' + EscapeJson(Trim(KeysPage.Values[0])) + '","secretsKey":"' + EscapeJson(Trim(KeysPage.Values[1])) + '"}'
   else
-    Json := '{"organizationName":"' + EscapeJson(Trim(CompanyPage.Values[0])) + '"}';
+    Json := '{"organizationName":"' + EscapeJson(Trim(CompanyPage.Values[0])) + '","databaseUrl":"' + EscapeJson(Trim(DatabasePage.Values[0])) + '","join":false,"jwtSecret":"","secretsKey":""}';
   if not SaveStringToFile(Path, Json, False) then
     RaiseException('Não foi possível gravar os dados da empresa para a instalação.');
 end;
@@ -137,8 +193,10 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
+  FirstComputer: Boolean;
 begin
   if CurStep <> ssPostInstall then Exit;
+  FirstComputer := (not JoinMode) and (not ExistingData);
   WizardForm.StatusLabel.Caption := 'Protegendo os dados...';
   WizardForm.Update;
   WriteSetupFile;
@@ -159,6 +217,8 @@ begin
   end;
   InstallOk := True;
   InstallPrinting;
+  if FirstComputer then
+    MsgBox('Guarde o arquivo C:\ProgramData\Kommex\adesao.txt. Os outros computadores colam esse endereço e essas chaves na instalação.', mbInformation, MB_OK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

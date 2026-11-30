@@ -105,24 +105,70 @@ ensure_company() {
   if [[ -f "$DATA/seal.json" ]]; then
     return 0
   fi
-  local name="${KOMMEX_ORGANIZATION_NAME:-}"
-  if [[ -z "$name" ]]; then
+  local name slug db_password jwt_secret secrets_key url join
+  url="${KOMMEX_DATABASE_URL:-}"
+  if [[ -z "$url" ]]; then
     if [[ ! -t 0 ]]; then
+      echo "Informe o endereço do banco online."
+      exit 1
+    fi
+    read -r -p "Endereço do banco online (postgresql://...): " url
+  fi
+  url="$(printf '%s' "$url" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  case "$url" in
+    postgresql://*|postgres://*) ;;
+    *)
+      echo "O endereço do banco precisa começar com postgresql://."
+      exit 1
+      ;;
+  esac
+  join="${KOMMEX_JOIN:-}"
+  if [[ -z "$join" ]]; then
+    if [[ -t 0 ]]; then
+      read -r -p "Esta empresa já está nesse banco? [s/N] " join
+    else
+      join="n"
+    fi
+  fi
+  case "$join" in
+    s|S|sim|yes|y) join="yes" ;;
+    *) join="no" ;;
+  esac
+  if [[ "$join" == "yes" ]]; then
+    name="Empresa"
+    jwt_secret="${KOMMEX_JWT_SECRET:-}"
+    secrets_key="${KOMMEX_SECRETS_KEY:-}"
+    if [[ -z "$jwt_secret" || -z "$secrets_key" ]]; then
+      if [[ ! -t 0 ]]; then
+        echo "Informe o segredo do acesso e a chave dos arquivos."
+        exit 1
+      fi
+      read -r -p "Segredo do acesso: " jwt_secret
+      read -r -p "Chave dos arquivos: " secrets_key
+    fi
+    if [[ ${#jwt_secret} -lt 64 || ${#secrets_key} -lt 64 ]]; then
+      echo "Copie o segredo do acesso e a chave dos arquivos do primeiro computador."
+      exit 1
+    fi
+  else
+    name="${KOMMEX_ORGANIZATION_NAME:-}"
+    if [[ -z "$name" ]]; then
+      if [[ ! -t 0 ]]; then
+        echo "Informe o nome da empresa."
+        exit 1
+      fi
+      read -r -p "Nome da empresa: " name
+    fi
+    name="$(printf '%s' "$name" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    if [[ -z "$name" ]]; then
       echo "Informe o nome da empresa."
       exit 1
     fi
-    read -r -p "Nome da empresa: " name
+    jwt_secret="$(openssl rand -hex 64)"
+    secrets_key="$(openssl rand -hex 64)"
   fi
-  name="$(printf '%s' "$name" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-  if [[ -z "$name" ]]; then
-    echo "Informe o nome da empresa."
-    exit 1
-  fi
-  local slug db_password jwt_secret secrets_key
   slug="$(slug_of "$name")"
   db_password="$(openssl rand -hex 32)"
-  jwt_secret="$(openssl rand -hex 64)"
-  secrets_key="$(openssl rand -hex 64)"
   python3 -c 'import json, sys
 json.dump({
   "organizationName": sys.argv[1],
@@ -131,8 +177,24 @@ json.dump({
   "dbPassword": sys.argv[3],
   "jwtSecret": sys.argv[4],
   "secretsKey": sys.argv[5],
-}, open(sys.argv[6], "w"), ensure_ascii=False)
-open(sys.argv[6], "a").write("\n")' "$name" "$slug" "$db_password" "$jwt_secret" "$secrets_key" "$DATA/seal.json"
+  "databaseUrl": sys.argv[6],
+  "join": sys.argv[7] == "yes",
+}, open(sys.argv[8], "w"), ensure_ascii=False)
+open(sys.argv[8], "a").write("\n")' "$name" "$slug" "$db_password" "$jwt_secret" "$secrets_key" "$url" "$join" "$DATA/seal.json"
+  if [[ "$join" == "no" ]]; then
+    cat >"$DATA/adesao.txt" <<EOF
+Endereço do banco:
+$url
+
+Segredo do acesso:
+$jwt_secret
+
+Chave dos arquivos:
+$secrets_key
+EOF
+    chown root:root "$DATA/adesao.txt"
+    chmod 600 "$DATA/adesao.txt"
+  fi
   chown root:root "$DATA/seal.json"
   chmod 600 "$DATA/seal.json"
 }
@@ -151,9 +213,9 @@ api = [
   line("NODE_ENV", "production"),
   line("HOST", "127.0.0.1"),
   line("PORT", api_port),
-  line("DATABASE_URL", f"postgresql://kommex:{seal['dbPassword']}@127.0.0.1:{db_port}/kommex"),
+  line("DATABASE_URL", seal.get("databaseUrl") or f"postgresql://kommex:{seal['dbPassword']}@127.0.0.1:{db_port}/kommex"),
   line("APP_JWT_SECRET", seal["jwtSecret"]),
-  line("APP_JWT_EXPIRATION_SECONDS", "34560000"),
+  line("APP_JWT_EXPIRATION_SECONDS", "43200"),
   line("APP_SECRETS_KEY", seal["secretsKey"]),
   line("APP_CORS_ALLOWED_ORIGINS", f"http://127.0.0.1:{web_port},http://localhost:{web_port}"),
   line("KOMMEX_VERSION", version),
@@ -163,7 +225,7 @@ api = [
   line("NODE_PATH", f"{path}/api/node_modules/.pnpm/node_modules"),
   line("HOME", "/var/lib/kommex"),
 ]
-if bootstrap:
+if bootstrap and not seal.get("join"):
     api.extend([
       line("APP_BOOTSTRAP_ORGANIZATION_NAME", seal["organizationName"]),
       line("APP_BOOTSTRAP_ORGANIZATION_SLUG", seal["organizationSlug"]),
@@ -250,8 +312,8 @@ EOF
   cat >"/etc/systemd/system/kommex-api.service" <<EOF
 [Unit]
 Description=API local do Kommex
-After=kommex-postgres.service
-Requires=kommex-postgres.service
+After=$API_AFTER
+Requires=$API_REQUIRES
 
 [Service]
 Type=simple
@@ -259,7 +321,7 @@ User=kommex
 Group=kommex
 WorkingDirectory=$APP/api
 EnvironmentFile=$ETC/api.env
-ExecStartPre=$APP/wait-port.sh $DB_PORT
+$API_PRESTART
 ExecStart=$APP/node/bin/node -r $APP/api/kommex-paths.js dist/main.js
 Restart=on-failure
 RestartSec=5
@@ -397,26 +459,47 @@ bootstrap="yes"
 if [[ -f "$DATA/bootstrapped" ]]; then
   bootstrap="no"
 fi
-write_env "$bootstrap"
-write_units
-prepare_database
-systemctl enable kommex-postgres kommex-api kommex-web >/dev/null
-systemctl start kommex-postgres
-database_ready=0
-for _ in $(seq 1 90); do
-  if port_open "$DB_PORT"; then
-    database_ready=1
-    break
-  fi
-  sleep 1
-done
-if [[ "$database_ready" -ne 1 ]]; then
-  echo "O banco local não ficou pronto."
-  show_service_log kommex-postgres
-  exit 1
+if python3 -c 'import json,sys; s=json.load(open("/var/lib/kommex/seal.json",encoding="utf-8")); sys.exit(0 if s.get("join") else 1)'; then
+  bootstrap="no"
 fi
-ensure_database
-systemctl start kommex-api
+online=0
+if python3 -c 'import json,sys; s=json.load(open("/var/lib/kommex/seal.json",encoding="utf-8")); u=str(s.get("databaseUrl") or ""); sys.exit(0 if u.startswith("postgresql://") or u.startswith("postgres://") else 1)'; then
+  online=1
+fi
+write_env "$bootstrap"
+if [[ "$online" -eq 1 ]]; then
+  API_AFTER="network-online.target"
+  API_REQUIRES="network-online.target"
+  API_PRESTART=""
+else
+  API_AFTER="kommex-postgres.service"
+  API_REQUIRES="kommex-postgres.service"
+  API_PRESTART="ExecStartPre=$APP/wait-port.sh $DB_PORT"
+fi
+write_units
+if [[ "$online" -eq 1 ]]; then
+  systemctl enable kommex-api kommex-web >/dev/null
+  systemctl start kommex-api
+else
+  prepare_database
+  systemctl enable kommex-postgres kommex-api kommex-web >/dev/null
+  systemctl start kommex-postgres
+  database_ready=0
+  for _ in $(seq 1 90); do
+    if port_open "$DB_PORT"; then
+      database_ready=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$database_ready" -ne 1 ]]; then
+    echo "O banco local não ficou pronto."
+    show_service_log kommex-postgres
+    exit 1
+  fi
+  ensure_database
+  systemctl start kommex-api
+fi
 if ! wait_http "http://127.0.0.1:$API_PORT/actuator/health"; then
   echo "A API local não ficou pronta."
   show_service_log kommex-api
@@ -442,9 +525,16 @@ fi
 open_firewall
 install_printing
 install_launcher
-address="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo "Kommex instalado."
 echo "Neste computador: http://127.0.0.1:$WEB_PORT/login"
-if [[ -n "$address" ]]; then
-  echo "Nos outros computadores da rede: http://$address:$WEB_PORT/login"
+if [[ "$online" -eq 1 ]]; then
+  echo "Nos outros computadores, instale o Kommex com o mesmo banco e entre com a organização, o e-mail e a senha."
+  if [[ -f "$DATA/adesao.txt" ]]; then
+    echo "As chaves da adesão estão em $DATA/adesao.txt."
+  fi
+else
+  address="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  if [[ -n "$address" ]]; then
+    echo "Nos outros computadores da rede: http://$address:$WEB_PORT/login"
+  fi
 fi

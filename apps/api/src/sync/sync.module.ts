@@ -36,7 +36,11 @@ export class ReplicaWriteInterceptor implements NestInterceptor {
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next.handle();
     const url = request.url ?? '';
     const path = url.split('?')[0]?.replace(/^\/api\/v1\/?/, '') ?? '';
-    if (LOCAL_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
+    if (
+      LOCAL_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)) ||
+      path === 'organization/base-computer' ||
+      path === 'organization/this-computer'
+    ) {
       return next.handle();
     }
     const contentType = request.headers?.['content-type'];

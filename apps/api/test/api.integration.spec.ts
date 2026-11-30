@@ -114,6 +114,78 @@ describe('Kommex API integration', () => {
     });
   }
 
+  let drawerChain: Promise<unknown> = Promise.resolve();
+
+  async function confirmSale(token: string, orderId: string) {
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/v1/sales/orders/${orderId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const order = detail.json() as { warehouseId?: string; total?: number; paymentMode?: string };
+    const warehouseId = order.warehouseId ?? warehouseA;
+    const run = drawerChain.then(() => openDrawer(token, warehouseId), () => openDrawer(token, warehouseId));
+    drawerChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    const sessionId = await run;
+    const total = Number(order.total ?? 0);
+    const payload: {
+      sessionId: string;
+      tenders?: Array<{ method: 'CASH'; amount: number }>;
+    } = { sessionId };
+    if (order.paymentMode !== 'CREDIT' && total > 0) {
+      payload.tenders = [{ method: 'CASH', amount: total }];
+    }
+    return app.inject({
+      method: 'POST',
+      url: `/api/v1/sales/orders/${orderId}/confirm`,
+      headers: { authorization: `Bearer ${token}` },
+      payload,
+    });
+  }
+
+  async function openDrawer(token: string, warehouseId: string): Promise<string> {
+    const headers = { authorization: `Bearer ${token}` };
+    const [registers, sessions] = await Promise.all([
+      app.inject({ method: 'GET', url: '/api/v1/cash/registers', headers }),
+      app.inject({ method: 'GET', url: '/api/v1/cash/sessions', headers }),
+    ]);
+    const registerRows = registers.json() as Array<{ id: string; warehouseId: string }>;
+    const sessionRows = sessions.json() as Array<{ id: string; registerId: string; status: string }>;
+    const open = sessionRows.find(
+      (session) =>
+        session.status === 'OPEN' &&
+        registerRows.some((register) => register.id === session.registerId && register.warehouseId === warehouseId),
+    );
+    if (open) return open.id;
+    const stamp = `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
+    const register = await app.inject({
+      method: 'POST',
+      url: '/api/v1/cash/registers',
+      headers,
+      payload: { branchId: branchA, warehouseId, name: `Caixa ${stamp}`.slice(0, 80) },
+    });
+    if (register.statusCode !== 201) {
+      throw new Error(`Não abriu o caixa de teste: ${register.statusCode} ${register.body}`);
+    }
+    const session = await app.inject({
+      method: 'POST',
+      url: '/api/v1/cash/sessions',
+      headers,
+      payload: {
+        registerId: register.json().id as string,
+        openingAmount: 0,
+        idempotencyKey: `test-drawer-${stamp}`,
+      },
+    });
+    if (session.statusCode !== 201) {
+      throw new Error(`Não abriu o turno de teste: ${session.statusCode} ${session.body}`);
+    }
+    return session.json().id as string;
+  }
+
   it('authenticates memberships and rejects an invalid password', async () => {
     expect((await login('a@example.com', 'tenant-a')).statusCode).toBe(201);
     expect((await login('a@example.com', 'tenant-a', 'wrong-password')).statusCode).toBe(401);
@@ -913,11 +985,7 @@ describe('Kommex API integration', () => {
       .find((row: { productId: string }) => row.productId === productIds[1]);
     expect(stockAfterConcurrency.reservedQuantity).toBe(finalQuantity);
 
-    await app.inject({
-      method: 'POST',
-      url: `/api/v1/sales/orders/${orderId}/confirm`,
-      headers: { authorization: `Bearer ${token}` },
-    });
+    await confirmSale(token, orderId);
     expect(
       (
         await app.inject({
@@ -1348,20 +1416,12 @@ describe('Kommex API integration', () => {
 
     expect(
       (
-        await app.inject({
-          method: 'POST',
-          url: `/api/v1/sales/orders/${order.id}/confirm`,
-          headers: { authorization: `Bearer ${token}` },
-        })
+        await confirmSale(token, order.id)
       ).json().idempotent,
     ).toBe(false);
     expect(
       (
-        await app.inject({
-          method: 'POST',
-          url: `/api/v1/sales/orders/${order.id}/confirm`,
-          headers: { authorization: `Bearer ${token}` },
-        })
+        await confirmSale(token, order.id)
       ).json().idempotent,
     ).toBe(true);
 
@@ -1548,11 +1608,7 @@ describe('Kommex API integration', () => {
       ).json().idempotent,
     ).toBe(true);
 
-    const confirmed = await app.inject({
-      method: 'POST',
-      url: `/api/v1/sales/orders/${firstDraft.json().id}/confirm`,
-      headers: { authorization: `Bearer ${token}` },
-    });
+    const confirmed = await confirmSale(token, firstDraft.json().id as string);
     expect(confirmed.json()).toMatchObject({ status: 'PICKING', idempotent: false });
 
     // Novo comportamento WMS: confirmação mantém reserva, não consome estoque
@@ -1780,11 +1836,7 @@ describe('Kommex API integration', () => {
         items: [{ productId: soldId, quantity: 30 }],
       },
     });
-    await app.inject({
-      method: 'POST',
-      url: `/api/v1/sales/orders/${sale.json().id}/confirm`,
-      headers: { authorization: `Bearer ${token}` },
-    });
+    await confirmSale(token, sale.json().id as string);
     const productAfterSale = await app.inject({
       method: 'GET',
       url: `/api/v1/products/${soldId}`,
@@ -2121,16 +2173,8 @@ describe('Kommex API integration', () => {
     expect(secondDraft.statusCode).toBe(201);
 
     const [firstConfirm, secondConfirm] = await Promise.all([
-      app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${firstDraft.json().id}/confirm`,
-        headers: { authorization: `Bearer ${token}` },
-      }),
-      app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${secondDraft.json().id}/confirm`,
-        headers: { authorization: `Bearer ${token}` },
-      }),
+      confirmSale(token, firstDraft.json().id as string),
+      confirmSale(token, secondDraft.json().id as string),
     ]);
     const statuses = [firstConfirm.statusCode, secondConfirm.statusCode].sort();
     expect(statuses).toEqual([200, 409]);
@@ -2493,11 +2537,7 @@ describe('Kommex API integration', () => {
       expect(orderResponse.statusCode).toBe(201);
       const order = orderResponse.json();
 
-      const confirmResponse = await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      const confirmResponse = await confirmSale(tokenA, order.id);
       expect(confirmResponse.statusCode).toBe(200);
 
       const taskResponse = await app.inject({
@@ -2647,11 +2687,7 @@ describe('Kommex API integration', () => {
       expect(Number(balance!.quantity)).toBe(50);
       expect(Number(balance!.reservedQuantity)).toBe(15);
 
-      const confirmResponse = await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      const confirmResponse = await confirmSale(tokenA, order.id);
       expect(confirmResponse.statusCode).toBe(200);
 
       // Após confirm: reserva mantida, estoque NÃO consumido (novo comportamento WMS)
@@ -2784,11 +2820,7 @@ describe('Kommex API integration', () => {
       });
       const order = orderResponse.json();
 
-      await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      await confirmSale(tokenA, order.id);
 
       const taskResponse = await app.inject({
         method: 'POST',
@@ -2891,11 +2923,7 @@ describe('Kommex API integration', () => {
       });
       const taskCountBefore = tasksBeforeConfirm.json().length;
 
-      const confirmResponse = await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      const confirmResponse = await confirmSale(tokenA, order.id);
       expect(confirmResponse.statusCode).toBe(200);
       const confirmedOrder = confirmResponse.json();
       expect(confirmedOrder.status).toBe('PICKING');
@@ -2915,11 +2943,7 @@ describe('Kommex API integration', () => {
       expect(autoCreatedTask.status).toBe('PENDING');
       expect(autoCreatedTask.warehouseId).toBe(warehouseA);
 
-      const secondConfirmResponse = await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      const secondConfirmResponse = await confirmSale(tokenA, order.id);
       expect(secondConfirmResponse.statusCode).toBe(200);
       expect(secondConfirmResponse.json().idempotent).toBe(true);
 
@@ -2977,11 +3001,7 @@ describe('Kommex API integration', () => {
       });
       const order = orderResponse.json();
 
-      await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      await confirmSale(tokenA, order.id);
 
       const tasksResponse = await app.inject({
         method: 'GET',
@@ -3119,11 +3139,7 @@ describe('Kommex API integration', () => {
       });
       const order = orderResponse.json();
 
-      await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      await confirmSale(tokenA, order.id);
 
       const tasksResponse = await app.inject({
         method: 'GET',
@@ -3193,11 +3209,7 @@ describe('Kommex API integration', () => {
       });
       const order = orderResponse.json();
 
-      await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      await confirmSale(tokenA, order.id);
 
       const tasksResponse = await app.inject({
         method: 'GET',
@@ -3278,11 +3290,7 @@ describe('Kommex API integration', () => {
       });
       const order = orderResponse.json();
 
-      await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      await confirmSale(tokenA, order.id);
 
       const taskResponse = await app.inject({
         method: 'POST',
@@ -3409,11 +3417,7 @@ describe('Kommex API integration', () => {
       });
       const order = orderResponse.json();
 
-      await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      await confirmSale(tokenA, order.id);
 
       const taskResponse = await app.inject({
         method: 'POST',
@@ -3508,11 +3512,7 @@ describe('Kommex API integration', () => {
       });
       const order = orderResponse.json();
 
-      await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      await confirmSale(tokenA, order.id);
 
       const taskResponse = await app.inject({
         method: 'POST',
@@ -3615,11 +3615,7 @@ describe('Kommex API integration', () => {
       });
       const order = orderResponse.json();
 
-      await app.inject({
-        method: 'POST',
-        url: `/api/v1/sales/orders/${order.id}/confirm`,
-        headers: { authorization: `Bearer ${tokenA}` },
-      });
+      await confirmSale(tokenA, order.id);
 
       const taskResponse = await app.inject({
         method: 'POST',

@@ -35,14 +35,15 @@ export async function recordSalePayments(
   },
   input: {
     sessionId?: string;
+    collectedExternally?: boolean;
     tenders?: Array<TenderLine & { voucherId?: string; authorizationCode?: string }>;
   },
-): Promise<{ change: Decimal; financed: Decimal }> {
+): Promise<{ change: Decimal; financed: Decimal; sessionId: string | null }> {
   const tenders = input.tenders ?? [];
-  if (order.channel === 'COUNTER' && !input.sessionId) {
+  if (!input.sessionId && !input.collectedExternally) {
     throw domainProblem(
       'CASH_SESSION_REQUIRED',
-      'Counter sales require an open cash session',
+      'Sales require an open cash session',
       HttpStatus.CONFLICT,
     );
   }
@@ -126,7 +127,7 @@ export async function recordSalePayments(
     });
   }
 
-  return { change: settlement.change, financed: settlement.financed };
+  return { change: settlement.change, financed: settlement.financed, sessionId };
 }
 
 export async function sessionCashPosition(

@@ -29,6 +29,10 @@ export default function CashPage(): React.ReactNode {
   const salesLoader = useCallback(() => loadSales(), []);
   const sales = useResource(salesLoader, salesResource);
   const [lookup, setLookup] = useState('');
+  useEffect(() => {
+    const venda = new URLSearchParams(window.location.search).get('venda');
+    if (venda) setLookup(venda);
+  }, []);
   const [paidNote, setPaidNote] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [registerId, setRegisterId] = useState('');
@@ -102,9 +106,7 @@ export default function CashPage(): React.ReactNode {
 
   const sessionWarehouseId =
     data?.registers.find((register) => register.id === open?.registerId)?.warehouseId ?? '';
-  const awaiting = (sales.data ?? []).filter(
-    (order) => order.status === 'DRAFT' && (order.channel ?? 'ORDER') === 'COUNTER',
-  );
+  const awaiting = (sales.data ?? []).filter((order) => order.status === 'DRAFT');
   const needle = lookup.trim().toLocaleLowerCase('pt-BR');
   const matched = awaiting.filter((order) => !needle || order.number.toLocaleLowerCase('pt-BR').includes(needle));
   const pendingFiscal = (sales.data ?? []).filter(
@@ -275,7 +277,7 @@ export default function CashPage(): React.ReactNode {
           <Card className="p-4">
             <h2 className="text-sm font-semibold">Vendas aguardando pagamento</h2>
             <p className="mt-1 text-sm text-muted">
-              Bipe a pré-venda ou digite o número. Receber confirma a venda, baixa o estoque e emite a NFC-e quando a venda for de balcão.
+              Bipe a pré-venda ou digite o número. Pedido, balcão e campo só confirmam aqui, com o pagamento gravado no turno.
             </p>
             <div className="mt-3 max-w-lg">
               <Field id="cash-sale-lookup" label="Pré-venda">

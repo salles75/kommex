@@ -123,7 +123,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
         headers: { Accept: 'application/json', Authorization: `Bearer ${link.token}` },
       });
       if (!response.ok) {
-        if (response.status === 401) this.link = null;
+        if (response.status === 401 || response.status === 403) this.link = null;
         return;
       }
       const snapshot = (await response.json()) as CompanySnapshot;
