@@ -25,6 +25,7 @@ import { AuditModule, AuditService } from '../audit/audit.module';
 import { DomainError, ZodValidationPipe, domainProblem } from '../common/http';
 import { databaseDecimal, toDecimal } from '../common/numeric';
 import { DatabaseService } from '../database/database.service';
+import { assertStoreReady, StoreGate } from '../database/store-gate';
 import { auditEvents, cashMovements, cashRegisters, cashSessions, users } from '../database/schema';
 import { assertPermission, type AuthenticatedUser } from '../identity/identity.module';
 import { CurrentTenant } from '../tenants/tenants.module';
@@ -36,6 +37,7 @@ export class CashController {
   constructor(
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
+    private readonly gate: StoreGate,
   ) {}
 
   @Get('registers')
@@ -112,6 +114,7 @@ export class CashController {
     @Body(new ZodValidationPipe(openCashSessionRequestSchema)) input: OpenCashSessionRequest,
   ) {
     assertPermission(principal, 'cash.session');
+    assertStoreReady(this.gate);
     return this.database.db.transaction(async (tx) => {
       const existing = await tx.query.cashSessions.findFirst({
         where: and(

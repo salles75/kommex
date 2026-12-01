@@ -177,7 +177,7 @@ json.dump({
   "dbPassword": sys.argv[3],
   "jwtSecret": sys.argv[4],
   "secretsKey": sys.argv[5],
-  "databaseUrl": sys.argv[6],
+  "syncDatabaseUrl": sys.argv[6],
   "join": sys.argv[7] == "yes",
 }, open(sys.argv[8], "w"), ensure_ascii=False)
 open(sys.argv[8], "a").write("\n")' "$name" "$slug" "$db_password" "$jwt_secret" "$secrets_key" "$url" "$join" "$DATA/seal.json"
@@ -214,6 +214,8 @@ api = [
   line("HOST", "127.0.0.1"),
   line("PORT", api_port),
   line("DATABASE_URL", seal.get("databaseUrl") or f"postgresql://kommex:{seal['dbPassword']}@127.0.0.1:{db_port}/kommex"),
+  line("SYNC_DATABASE_URL", seal.get("syncDatabaseUrl") or ""),
+  line("SYNC_INTERVAL_SECONDS", "3"),
   line("APP_JWT_SECRET", seal["jwtSecret"]),
   line("APP_JWT_EXPIRATION_SECONDS", "43200"),
   line("APP_SECRETS_KEY", seal["secretsKey"]),
@@ -467,6 +469,10 @@ if python3 -c 'import json,sys; s=json.load(open("/var/lib/kommex/seal.json",enc
   online=1
 fi
 write_env "$bootstrap"
+replica=0
+if python3 -c 'import json,sys; s=json.load(open("/var/lib/kommex/seal.json",encoding="utf-8")); u=str(s.get("syncDatabaseUrl") or ""); sys.exit(0 if u.startswith("postgresql://") or u.startswith("postgres://") else 1)'; then
+  replica=1
+fi
 if [[ "$online" -eq 1 ]]; then
   API_AFTER="network-online.target"
   API_REQUIRES="network-online.target"
@@ -527,8 +533,8 @@ install_printing
 install_launcher
 echo "Kommex instalado."
 echo "Neste computador: http://127.0.0.1:$WEB_PORT/login"
-if [[ "$online" -eq 1 ]]; then
-  echo "Nos outros computadores, instale o Kommex com o mesmo banco e entre com a organização, o e-mail e a senha."
+if [[ "$online" -eq 1 || "$replica" -eq 1 ]]; then
+  echo "Nos outros computadores, instale o Kommex com as mesmas chaves e entre com a organização, o e-mail e a senha."
   if [[ -f "$DATA/adesao.txt" ]]; then
     echo "As chaves da adesão estão em $DATA/adesao.txt."
   fi

@@ -20,6 +20,26 @@ const environmentSchema = z.object({
       (value) => value.startsWith('postgresql://') || value.startsWith('postgres://'),
       'DATABASE_URL must use the postgres or postgresql protocol',
     ),
+  SYNC_DATABASE_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .url()
+      .refine(
+        (value) => value.startsWith('postgresql://') || value.startsWith('postgres://'),
+        'SYNC_DATABASE_URL must use the postgres or postgresql protocol',
+      )
+      .optional(),
+  ),
+  SYNC_ORGANIZATION_ID: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().uuid().optional(),
+  ),
+  SYNC_INTERVAL_SECONDS: z.coerce.number().int().positive().max(3600).default(3),
+  KOMMEX_PG_BIN: optionalEnv,
+  KOMMEX_BACKUP_DIR: optionalEnv,
+  KOMMEX_BACKUP_UPLOAD_URL: optionalUrl,
+  KOMMEX_BACKUP_UPLOAD_TOKEN: optionalEnv,
   APP_JWT_SECRET: z.string().min(64),
   APP_SECRETS_KEY: z.string().min(64),
   APP_JWT_ISSUER: z.string().min(1).default('kommex-api'),

@@ -11,6 +11,7 @@ import { AuditService } from '../audit/audit.module';
 import { DomainError, domainProblem } from '../common/http';
 import { toDecimal } from '../common/numeric';
 import { environment } from '../config/environment';
+import { fiscalNumber } from '../sync/cloud/rules';
 import { DatabaseService } from '../database/database.service';
 import {
   auditEvents,
@@ -2361,16 +2362,19 @@ export async function nextFiscalNumber(
   kind: string,
   series: string,
 ): Promise<number> {
-  const rows = await tx.execute<{ last_number: number }>(sql`
-    INSERT INTO fiscal_number_sequences (organization_id, branch_id, kind, series, last_number)
-    VALUES (${organizationId}, ${branchId}, ${kind}, ${series}, 1)
-    ON CONFLICT (organization_id, branch_id, kind, series)
+  const rows = await tx.execute<{ last_number: number; device_id: string }>(sql`
+    INSERT INTO fiscal_number_sequences (organization_id, branch_id, kind, series, device_id, last_number)
+    SELECT ${organizationId}, ${branchId}, ${kind}, ${series},
+      COALESCE(NULLIF(current_setting('kommex.device_id', true), ''), '00000000-0000-0000-0000-000000000000')::uuid,
+      1
+    ON CONFLICT (organization_id, branch_id, kind, series, device_id)
     DO UPDATE SET last_number = fiscal_number_sequences.last_number + 1
-    RETURNING last_number
+    RETURNING last_number, device_id
   `);
   const last = rows.rows[0]?.last_number;
+  const device = rows.rows[0]?.device_id ?? '';
   if (!last) throw new DomainError('Could not allocate fiscal number');
-  return last;
+  return fiscalNumber(device, last);
 }
 
 async function authorizedQuantities(tx: AppTransaction, organizationId: string, orderId: string) {

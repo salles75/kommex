@@ -161,6 +161,7 @@ export class WmsQueryService {
         createdBy: pickingTasks.createdBy,
         createdAt: pickingTasks.createdAt,
         updatedAt: pickingTasks.updatedAt,
+        replicaSyncedAt: pickingTasks.replicaSyncedAt,
       })
       .from(pickingTasks)
       .innerJoin(
@@ -183,6 +184,7 @@ export class WmsQueryService {
       canceledAt: task.canceledAt?.toISOString() ?? null,
       createdAt: task.createdAt.toISOString(),
       updatedAt: task.updatedAt.toISOString(),
+      replicaSyncedAt: task.replicaSyncedAt?.toISOString() ?? null,
     }));
   }
 

@@ -140,7 +140,7 @@ internal static class KommexInstaller
     private static void WriteAdesao(Seal seal)
     {
         var path = Path.Combine(DataDir, "adesao.txt");
-        var text = "Endereço do banco:\r\n" + seal.DatabaseUrl.Trim()
+        var text = "Endereço do banco:\r\n" + (string.IsNullOrWhiteSpace(seal.SyncDatabaseUrl) ? seal.DatabaseUrl : seal.SyncDatabaseUrl).Trim()
             + "\r\n\r\nSegredo do acesso:\r\n" + seal.JwtSecret
             + "\r\n\r\nChave dos arquivos:\r\n" + seal.SecretsKey + "\r\n";
         File.WriteAllText(path, text, Encoding.UTF8);
@@ -1124,6 +1124,7 @@ internal sealed class Seal
     [DataMember] public int DbPort { get; set; }
     [DataMember] public string DbAccountPassword { get; set; }
     [DataMember] public string DatabaseUrl { get; set; }
+    [DataMember] public string SyncDatabaseUrl { get; set; }
 }
 
 internal sealed class LimitedStream : Stream
@@ -1411,6 +1412,9 @@ internal sealed class KommexService : ServiceBase
             { "KOMMEX_UPDATER_TOKEN", seal.UpdaterToken },
             { "NODE_PATH", Path.Combine(api, "node_modules", ".pnpm", "node_modules") }
         };
+        if (!string.IsNullOrWhiteSpace(seal.SyncDatabaseUrl))
+            env["SYNC_DATABASE_URL"] = seal.SyncDatabaseUrl.Trim();
+        env["SYNC_INTERVAL_SECONDS"] = "3";
         if (bootstrap && !seal.Bootstrapped)
         {
             env["APP_BOOTSTRAP_ORGANIZATION_NAME"] = seal.OrganizationName;

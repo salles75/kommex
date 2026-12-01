@@ -34,6 +34,10 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    if (environment().SYNC_DATABASE_URL) {
+      this.logger.log('A réplica na nuvem está ligada. A cópia pela rede local fica parada.');
+      return;
+    }
     this.link = await readLink();
     this.timer = setInterval(() => {
       void this.pull().catch((error: unknown) => {

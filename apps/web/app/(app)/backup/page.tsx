@@ -9,6 +9,7 @@ import { Card, PageHeader } from '@/components/ui/page';
 import { usePermission } from '@/lib/access';
 import { ApiError, apiFetch, httpError } from '@/lib/api';
 import { describeFailure } from '@/lib/failure';
+import { StoreBackupPanel } from './store-panel';
 
 interface BackupScope {
   id: string;
@@ -114,13 +115,14 @@ export default function BackupPage(): React.ReactNode {
     <div className="mx-auto grid w-full max-w-3xl gap-4">
       <PageHeader
         title="Backup"
-        description="Cópia para emergência. A atualização dos outros computadores é automática e não usa este arquivo."
+        description="O backup do computador protege o banco local. A cópia JSON abaixo é só um arquivo para levar na mão."
       />
       {access.ready && !access.allowed ? (
         <InlineAlert>Sua função não gera backup da empresa.</InlineAlert>
       ) : null}
       {loading ? <LoadingState label="Carregando o backup" compact /> : null}
       {error ? <InlineAlert>{error}</InlineAlert> : null}
+      {access.allowed ? <StoreBackupPanel /> : null}
       {!loading && access.allowed ? (
         <>
           <Card className="grid gap-4 px-5 py-4">

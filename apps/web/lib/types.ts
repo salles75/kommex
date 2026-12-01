@@ -305,6 +305,7 @@ export interface OrderView {
   total: number | null;
   createdAt: string | null;
   canceledAt: string | null;
+  replicaSyncedAt?: string | null;
   items: OrderItemView[];
 }
 

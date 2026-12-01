@@ -112,6 +112,12 @@ const PROBLEM_MESSAGES: Record<string, string> = {
   FISCAL_PROVIDER_NOT_CONFIGURED: 'Documento na fila. O provedor fiscal ainda não está configurado.',
   FISCAL_CERTIFICATE_REQUIRED: 'Envie o certificado A1 em Empresa. A nota é assinada com ele e enviada à SEFAZ.',
   LOGIN_THROTTLED: 'Muitas tentativas de entrada. Espere 15 minutos e tente de novo.',
+  STORE_OPENING: 'A loja ainda está atualizando os dados da nuvem.',
+  STORE_MAINTENANCE: 'Sistema em manutenção.',
+  STORE_CONSULT: 'Esta instalação está somente para consulta.',
+  BACKUP_NEWER: 'Este backup é de uma versão mais nova. Atualize o Kommex antes de importar.',
+  BACKUP_CONFIRM: 'A confirmação não confere.',
+  BACKUP_OWNER: 'Só o proprietário importa um backup.',
   FISCAL_ALREADY_AUTHORIZED: 'Cancele o documento fiscal autorizado antes de cancelar a venda.',
   TITLE_SETTLED: 'Há recebimento baixado neste pedido. Estorne o título antes de cancelar.',
   CUSTOMER_REQUIRED: 'Venda a prazo precisa de um cliente.',
@@ -706,6 +712,12 @@ function normalizeOrderRecord(item: unknown): OrderView {
     total: order.total,
     createdAt: order.createdAt,
     canceledAt: order.canceledAt ?? null,
+    replicaSyncedAt:
+      item && typeof item === 'object' && 'replicaSyncedAt' in item
+        ? typeof (item as { replicaSyncedAt?: unknown }).replicaSyncedAt === 'string'
+          ? (item as { replicaSyncedAt: string }).replicaSyncedAt
+          : null
+        : undefined,
     items: (order.items ?? []).map((line) => ({
       productId: line.productId,
       productName: line.productName ?? '',

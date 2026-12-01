@@ -12,6 +12,7 @@ import { DomainError, domainProblem } from '../common/http';
 import { toDecimal } from '../common/numeric';
 import { CreditService } from '../credit/credit.module';
 import { DatabaseService } from '../database/database.service';
+import { assertStoreReady, StoreGate } from '../database/store-gate';
 import {
   auditEvents,
   cashSessions,
@@ -30,6 +31,7 @@ import {
 } from '../database/schema';
 import { AuthenticatedUser } from '../identity/identity.module';
 import { assertPermission } from '../identity/permissions';
+import { salesNumber } from '../sync/cloud/rules';
 import { buildPickingLines } from '../wms/picking-route';
 import {
   applyOnHandDelta,
@@ -49,6 +51,7 @@ export class SalesService {
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
     private readonly credit: CreditService,
+    private readonly gate: StoreGate,
   ) {}
 
   async list(organizationId: string) {
@@ -102,8 +105,9 @@ export class SalesService {
           ),
         ),
       );
-    return orders.map(({ organizationId: _organizationId, ...order }) => ({
+    return orders.map(({ organizationId: _organizationId, replicaSyncedAt, ...order }) => ({
       ...order,
+      replicaSyncedAt: replicaSyncedAt?.toISOString() ?? null,
       total: Number(order.total),
       confirmedAt: order.confirmedAt?.toISOString() ?? null,
       canceledAt: order.canceledAt?.toISOString() ?? null,
@@ -195,9 +199,10 @@ export class SalesService {
         : Promise.resolve(undefined),
     ]);
 
-    const { organizationId: _organizationId, ...serializedOrder } = order;
+    const { organizationId: _organizationId, replicaSyncedAt, ...serializedOrder } = order;
     return {
       ...serializedOrder,
+      replicaSyncedAt: replicaSyncedAt?.toISOString() ?? null,
       customerName: customer?.name ?? null,
       customerTaxPayerType: customer?.taxPayerType ?? null,
       customerState: customer?.state ?? null,
@@ -548,6 +553,7 @@ export class SalesService {
     input: ConfirmSalesOrderRequest = {},
     options?: { collectedExternally?: boolean },
   ) {
+    assertStoreReady(this.gate);
     return this.database.db.transaction(async (tx) => {
       const locked = await tx.execute(sql`
         select id from sales_orders
@@ -647,6 +653,10 @@ export class SalesService {
         });
       }
 
+      await tx.execute(sql`
+        INSERT INTO sales_order_settlements (organization_id, sales_order_id)
+        VALUES (${principal.organizationId}, ${order.id})
+      `);
       const settlement = await recordSalePayments(
         tx,
         principal,
@@ -1078,14 +1088,17 @@ export class SalesService {
 }
 
 async function nextSalesNumber(tx: AppTransaction, organizationId: string): Promise<string> {
-  const rows = await tx.execute<{ last_number: number }>(sql`
-    INSERT INTO sales_order_sequences (organization_id, last_number)
-    VALUES (${organizationId}, 1)
-    ON CONFLICT (organization_id)
+  const rows = await tx.execute<{ last_number: number; device_id: string }>(sql`
+    INSERT INTO sales_order_sequences (organization_id, device_id, last_number)
+    SELECT ${organizationId},
+      COALESCE(NULLIF(current_setting('kommex.device_id', true), ''), '00000000-0000-0000-0000-000000000000')::uuid,
+      1
+    ON CONFLICT (organization_id, device_id)
     DO UPDATE SET last_number = sales_order_sequences.last_number + 1
-    RETURNING last_number
+    RETURNING last_number, device_id
   `);
   const last = rows.rows[0]?.last_number;
+  const device = rows.rows[0]?.device_id ?? '';
   if (!last) throw new DomainError('Could not allocate order number');
-  return `PV-${String(last).padStart(6, '0')}`;
+  return salesNumber(device, last);
 }

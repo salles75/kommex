@@ -18,6 +18,7 @@ import { parseLocalizedDecimal } from '@/lib/form-utils';
 import { cashResource, loadCash, loadSales, salesLoadedFromCache, salesResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 import { describeFailure } from '@/lib/failure';
+import { pendingOnOtherComputers, syncLabel, useSyncStatus } from '@/lib/sync-status';
 
 type Dialog = 'terminal' | 'supply' | 'withdrawal' | 'close' | null;
 
@@ -52,6 +53,11 @@ export default function CashPage(): React.ReactNode {
     if (sales.data) setOfflineSales(salesLoadedFromCache());
   }, [sales.data]);
 
+  const cloud = useSyncStatus(() => {
+    void sales.reload();
+    void reload();
+  });
+  const cloudLabel = syncLabel(cloud);
   const open = data?.sessions.find((session) => session.status === 'OPEN') ?? null;
   useEffect(() => {
     if (!open) {
@@ -164,6 +170,7 @@ export default function CashPage(): React.ReactNode {
           ) : null
         }
       />
+      {cloudLabel ? <InlineAlert tone={cloud?.phase === 'offline' || cloud?.maintenance ? 'danger' : 'neutral'}>{cloudLabel}</InlineAlert> : null}
       {loading ? <LoadingState label="Carregando caixa..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
@@ -302,6 +309,9 @@ export default function CashPage(): React.ReactNode {
                 <li key={order.id} className="grid gap-3 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
                   <div>
                     <p className="font-medium">Venda {order.number}</p>
+                    {pendingOnOtherComputers(order.replicaSyncedAt, Boolean(cloud?.configured)) ? (
+                      <p className="text-sm text-muted">Ainda não chegou aos outros caixas.</p>
+                    ) : null}
                     <p className="text-sm text-muted">
                       {order.customerName ?? 'Consumidor'} ·{' '}
                       {data.warehouses.find((warehouse) => warehouse.id === order.warehouseId)?.name ?? 'Depósito'} ·{' '}
@@ -428,6 +438,9 @@ export default function CashPage(): React.ReactNode {
                       <li key={order.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                         <div>
                           <p className="font-medium">Venda {order.number}</p>
+                          {pendingOnOtherComputers(order.replicaSyncedAt, Boolean(cloud?.configured)) ? (
+                            <p className="text-sm text-muted">Ainda não chegou aos outros caixas.</p>
+                          ) : null}
                           <p className="text-sm text-muted">
                             {formatCurrency(order.total)} · {scenario.kind === 'NFE' ? 'Pede NF-e' : 'NFC-e pendente'}
                           </p>

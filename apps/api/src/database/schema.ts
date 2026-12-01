@@ -19,9 +19,18 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
+// Colunas de réplica. synced_at nulo significa que a linha ainda não foi para a nuvem.
+const syncColumns = {
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  deviceId: uuid('device_id'),
+  version: integer('version').notNull().default(1),
+  replicaSyncedAt: timestamp('replica_synced_at', { withTimezone: true }),
+};
+
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  ...syncColumns,
 };
 
 export const movementType = pgEnum('inventory_movement_type', [

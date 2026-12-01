@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCallback } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
+import { EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import {
   loadPickingTasks,
@@ -15,12 +15,17 @@ import {
 } from '@/lib/screen-data';
 import { formatCalendarDate, formatDate } from '@/lib/format';
 import { useResource } from '@/lib/use-resource';
+import { pendingOnOtherComputers, syncLabel, useSyncStatus } from '@/lib/sync-status';
 
 export default function WmsPage(): React.ReactNode {
   const loader = useCallback(() => loadPickingTasks(), []);
   const overviewLoader = useCallback(() => loadWarehouseOverview(), []);
   const { data, error, loading, reload } = useResource(loader, wmsResource);
   const overview = useResource(overviewLoader, 'wms/overview');
+  const cloud = useSyncStatus(() => {
+    void reload();
+  });
+  const cloudLabel = syncLabel(cloud);
 
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
@@ -36,7 +41,7 @@ export default function WmsPage(): React.ReactNode {
       header={
         <PageHeader
           title="WMS"
-          description="Saldo por endereço, lote e validade. A separação segue a rota das ruas e o que vence primeiro."
+          description="Retirada e separação dos pedidos confirmados. O saldo segue o endereço, o lote e o que vence primeiro."
           actions={
             <Button asChild>
               <Link href="/wms/recebimento">Receber mercadoria</Link>
@@ -46,6 +51,7 @@ export default function WmsPage(): React.ReactNode {
       }
     >
       <>
+        {cloudLabel ? <InlineAlert tone={cloud?.phase === 'offline' || cloud?.maintenance ? 'danger' : 'neutral'}>{cloudLabel}</InlineAlert> : null}
         <WarehouseBoard
           alerts={overview.data?.alerts ?? []}
           warehouses={overview.data?.kpis.byWarehouse ?? []}
@@ -99,6 +105,9 @@ export default function WmsPage(): React.ReactNode {
                   <tr key={task.id} className="hover:bg-surface-subtle">
                     <td className="px-3 py-2 sm:px-4">
                       <div className="font-medium">{task.number}</div>
+                      {pendingOnOtherComputers(task.replicaSyncedAt, Boolean(cloud?.configured)) ? (
+                        <div className="text-xs text-muted">Ainda não chegou aos outros caixas.</div>
+                      ) : null}
                     </td>
                     <td className="px-3 py-2 sm:px-4">{task.warehouseName}</td>
                     <td className="px-3 py-2 sm:px-4">

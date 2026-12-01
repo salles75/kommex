@@ -90,6 +90,7 @@ export const salesOrderSchema = z.object({
   updatedAt: timestampSchema.optional(),
   confirmedAt: timestampSchema.nullable().optional(),
   canceledAt: timestampSchema.nullable().optional(),
+  replicaSyncedAt: z.string().nullable().optional(),
   items: z
     .array(
       z.object({

@@ -4,6 +4,8 @@ import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../identity/identity.module';
 import { CurrentTenant } from '../tenants/current-tenant';
 import { BackupService } from './backup.service';
+import { StoreBackupController } from './store-backup.controller';
+import { StoreBackupService } from './store-backup.service';
 
 @Controller('backup')
 export class BackupController {
@@ -31,8 +33,8 @@ export class BackupController {
 }
 
 @Module({
-  controllers: [BackupController],
-  providers: [BackupService, AuditService],
-  exports: [BackupService],
+  controllers: [BackupController, StoreBackupController],
+  providers: [BackupService, StoreBackupService, AuditService],
+  exports: [BackupService, StoreBackupService],
 })
 export class BackupModule {}

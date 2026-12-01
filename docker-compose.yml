@@ -26,6 +26,9 @@ services:
       NODE_ENV: production
       PORT: 8080
       DATABASE_URL: postgresql://${POSTGRES_USER:-kommex}:${POSTGRES_PASSWORD}@database:5432/${POSTGRES_DB:-kommex}
+      SYNC_DATABASE_URL: ${SYNC_DATABASE_URL:-}
+      SYNC_ORGANIZATION_ID: ${SYNC_ORGANIZATION_ID:-}
+      SYNC_INTERVAL_SECONDS: ${SYNC_INTERVAL_SECONDS:-3}
       APP_JWT_SECRET: ${APP_JWT_SECRET:?Configure APP_JWT_SECRET with at least 64 random characters}
       APP_JWT_EXPIRATION_SECONDS: ${APP_JWT_EXPIRATION_SECONDS:-43200}
       APP_SECRETS_KEY: ${APP_SECRETS_KEY:?Configure APP_SECRETS_KEY with at least 64 random characters}

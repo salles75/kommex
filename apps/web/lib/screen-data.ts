@@ -324,6 +324,7 @@ export interface PickingTask {
   status: string;
   assignedToName: string | null;
   createdAt: string;
+  replicaSyncedAt?: string | null;
 }
 
 export async function loadPickingTasks() {

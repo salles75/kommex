@@ -42,6 +42,7 @@ import {
   type HeldSale,
 } from '@/lib/pdv-counter';
 import { useSincronismo } from '@/lib/use-sincronismo';
+import { pendingOnOtherComputers, syncLabel, useSyncStatus } from '@/lib/sync-status';
 import { loadPdv, loadSales, pdvResource, salesLoadedFromCache } from '@/lib/screen-data';
 import { cn } from '@/lib/styles';
 import type {
@@ -346,7 +347,7 @@ export default function PdvPage(): React.ReactNode {
         reservaKey.current = null;
         limparBalcao();
         setQueuedCount((await listQueuedSales().catch(() => [])).length);
-        setMessage('Sem rede. A nota ficou neste caixa e será enviada quando o computador principal voltar.');
+        setMessage('Sem rede. A nota ficou neste caixa e será enviada quando a nuvem voltar.');
       }
     } finally {
       setSaving(false);
@@ -602,7 +603,7 @@ export default function PdvPage(): React.ReactNode {
       limparBalcao();
       setQueuedCount((await listQueuedSales().catch(() => [])).length);
       setMessage(
-        'Sem rede. A pré-venda ficou neste caixa e será enviada quando o computador principal voltar. Estoque, caixa e NFC-e só acontecem depois disso.',
+        'Sem rede. A pré-venda ficou neste caixa. Estoque, caixa e NFC-e acontecem no recebimento. A nuvem recebe a fila quando a conexão voltar.',
       );
       setSaving(false);
       buscaRef.current?.focus();
@@ -750,7 +751,7 @@ export default function PdvPage(): React.ReactNode {
           sent = true;
           setLastSaleId(created.id);
           setMessage(
-            `Pré-venda ${created.number ?? ''} reservada depois que o computador principal voltou. O estoque ainda não foi baixado.`,
+            `Pré-venda ${created.number ?? ''} reservada. O estoque ainda não foi baixado.`,
           );
         } catch (error) {
           if (stopped) return;
@@ -841,6 +842,16 @@ export default function PdvPage(): React.ReactNode {
     return () => window.removeEventListener('keydown', onKey);
   }, [pagamento]);
 
+  const cloud = useSyncStatus(() => {
+    void loadSales()
+      .then((orders) => {
+        setCupons(orders.filter((order) => (order.channel ?? 'ORDER') === 'COUNTER'));
+        setCuponsLocais(salesLoadedFromCache());
+      })
+      .catch(() => undefined);
+  });
+  const cloudLabel = syncLabel(cloud);
+
   if (!data && sync.products.length === 0) {
     return (
       <div className="space-y-4">
@@ -924,6 +935,7 @@ export default function PdvPage(): React.ReactNode {
           </div>
         }
       />
+      {cloudLabel ? <InlineAlert tone={cloud?.phase === 'offline' || cloud?.maintenance ? 'danger' : 'neutral'}>{cloudLabel}</InlineAlert> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
       {failure ? <InlineAlert tone="danger">{failure}</InlineAlert> : null}
       {message ? <InlineAlert tone="success">{message}</InlineAlert> : null}
@@ -956,6 +968,9 @@ export default function PdvPage(): React.ReactNode {
                     <span className="block text-xs text-muted">
                       {cupom.customerName ?? 'Consumidor'}
                       {cupom.createdAt ? ` · ${formatDate(cupom.createdAt)}` : ''} · {rotuloFiscal(cupom.fiscalStatus)}
+                      {pendingOnOtherComputers(cupom.replicaSyncedAt, Boolean(cloud?.configured))
+                        ? ' · ainda não chegou aos outros caixas'
+                        : ''}
                     </span>
                   </span>
                   <span className="text-2xl font-semibold tracking-tight">{formatCurrency(cupom.total)}</span>

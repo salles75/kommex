@@ -16,6 +16,7 @@ import { formatLocalDate } from '@/lib/format';
 import { loadOrganization, organizationResource } from '@/lib/screen-data';
 import { useResource } from '@/lib/use-resource';
 import { describeFailure } from '@/lib/failure';
+import { syncLabel, useSyncStatus } from '@/lib/sync-status';
 
 type StoredCertificate = {
   branchId: string;
@@ -41,6 +42,7 @@ export default function CompanyPage(): React.ReactNode {
   const [certificateNote, setCertificateNote] = useState<string | null>(null);
   const [computerId, setComputerId] = useState<string | null>(null);
   const [computerName, setComputerName] = useState('');
+  const syncStatus = useSyncStatus();
   const [marking, setMarking] = useState(false);
   const organization = data?.organization;
   const branch = data?.branches[0];
@@ -51,6 +53,7 @@ export default function CompanyPage(): React.ReactNode {
   useEffect(() => {
     if (branch?.fiscalEnvironment) setEnvironment(branch.fiscalEnvironment);
   }, [branch?.fiscalEnvironment]);
+
 
   useEffect(() => {
     if (!owner) return;
@@ -233,6 +236,7 @@ export default function CompanyPage(): React.ReactNode {
         <div className="grid gap-6 xl:grid-cols-[12rem_minmax(0,1fr)]">
           <SectionIndex
             items={[
+              { id: 'sincronizacao', label: 'Nuvem', tone: syncStatus?.online ? 'ready' : 'needed' },
               ...(owner
                 ? [
                     {
@@ -250,6 +254,46 @@ export default function CompanyPage(): React.ReactNode {
             ]}
           />
           <div className="space-y-6">
+            <FormSection
+              id="sincronizacao"
+              title="Sincronização"
+              description="O caixa grava neste computador. A nuvem recebe a fila quando a conexão volta."
+            >
+              <p className="text-sm">
+                {syncLabel(syncStatus) ??
+                  (syncStatus?.configured
+                    ? syncStatus.online
+                      ? 'Online'
+                      : 'Offline'
+                    : 'Nuvem ainda não configurada')}
+                {syncStatus ? ` · ${syncStatus.pending} pendente${syncStatus.pending === 1 ? '' : 's'}` : ''}
+                {syncStatus?.lastSyncAt ? ` · última vez ${formatLocalDate(syncStatus.lastSyncAt)}` : ''}
+              </p>
+              {syncStatus?.lastError ? <InlineAlert tone="danger">{syncStatus.lastError}</InlineAlert> : null}
+              {syncStatus?.alerts.map((alert) => (
+                <InlineAlert key={`${alert.kind}-${alert.createdAt}`} tone="danger">
+                  {alert.kind === 'stock'
+                    ? `Estoque ficou negativo na sincronização. ${alert.reason}`
+                    : `Pagamento duplicado rejeitado. ${alert.reason}`}
+                </InlineAlert>
+              ))}
+              {syncStatus?.backup?.stale ? (
+                <InlineAlert tone="danger">O último backup bem-sucedido passou do prazo configurado.</InlineAlert>
+              ) : null}
+              {syncStatus?.backup?.lowDisk ? (
+                <InlineAlert tone="danger">O disco do backup está com pouco espaço.</InlineAlert>
+              ) : null}
+              {syncStatus?.backup ? (
+                <p className="text-sm text-muted">
+                  Último backup:{' '}
+                  {syncStatus.backup.lastBackupAt
+                    ? `${formatLocalDate(syncStatus.backup.lastBackupAt)} · ${syncStatus.backup.lastBackupOk ? 'concluído' : 'falhou'}`
+                    : 'ainda não feito'}
+                  {syncStatus.backup.nextBackupAt ? ` · próximo ${formatLocalDate(syncStatus.backup.nextBackupAt)}` : ''}
+                  {syncStatus.backup.running ? ` · ${syncStatus.backup.phase ?? 'em andamento'}` : ''}
+                </p>
+              ) : null}
+            </FormSection>
             {owner ? (
               <FormSection
                 id="computador"
