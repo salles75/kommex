@@ -220,6 +220,23 @@ export const users = pgTable(
   ],
 );
 
+export const platformOperators = pgTable(
+  'platform_operators',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: varchar('name', { length: 160 }).notNull(),
+    email: varchar('email', { length: 254 }).notNull(),
+    passwordHash: text('password_hash').notNull(),
+    active: boolean('active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('platform_operators_email_uq').on(table.email),
+    check('platform_operators_email_lower_ck', sql`${table.email} = lower(${table.email})`),
+  ],
+);
+
 export const organizationRoles = pgTable(
   'organization_roles',
   {

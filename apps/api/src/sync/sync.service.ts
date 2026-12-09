@@ -7,6 +7,7 @@ import { BackupService } from '../backup/backup.service';
 import { environment } from '../config/environment';
 import { DatabaseService } from '../database/database.service';
 import { replaceCompany } from './company-import';
+import { CloudSyncService } from './cloud/cloud-sync.service';
 import { LanDirectory, type LanPeer } from './lan-directory';
 
 interface SyncLink {
@@ -31,6 +32,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     private readonly database: DatabaseService,
     private readonly backups: BackupService,
     private readonly lan: LanDirectory,
+    private readonly cloud: CloudSyncService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -56,6 +58,11 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
   async companyExistsOnLan(name: string, waitMs = 900): Promise<boolean> {
     const peers = await this.lan.find(name, waitMs);
     return peers.some((peer) => peer.hasUsers);
+  }
+
+  async adoptCloud(input: LoginBody): Promise<boolean> {
+    if (!environment().SYNC_DATABASE_URL) return false;
+    return this.cloud.adoptCompany(input);
   }
 
   async adopt(input: LoginBody): Promise<boolean> {

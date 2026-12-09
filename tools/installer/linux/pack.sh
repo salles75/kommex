@@ -103,6 +103,31 @@ if [[ -d "$source_dir/apps/web/public" ]]; then
   cp -a "$source_dir/apps/web/public" "$stage/web/apps/web/public"
 fi
 printf '0.1.0\n' >"$stage/version.txt"
+python3 - "$source_dir/.env" "$stage/cloud.json" <<'PY'
+import json, sys
+env = {}
+try:
+    for raw in open(sys.argv[1], encoding="utf-8"):
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        env[key.strip()] = value.strip().strip('"').strip("'")
+except FileNotFoundError:
+    pass
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    json.dump({
+        "syncDatabaseUrl": env.get("SYNC_DATABASE_URL", ""),
+        "jwtSecret": env.get("APP_JWT_SECRET", ""),
+        "secretsKey": env.get("APP_SECRETS_KEY", ""),
+    }, handle)
+    handle.write("\n")
+PY
+chmod 600 "$stage/cloud.json"
+if ! python3 -c 'import json,sys; u=json.load(open(sys.argv[1],encoding="utf-8")).get("syncDatabaseUrl") or ""; sys.exit(0 if u.startswith("postgres") else 1)' "$stage/cloud.json"; then
+  echo "Defina SYNC_DATABASE_URL no .env antes de empacotar. O instalador não pede esse endereço ao cliente." >&2
+  exit 1
+fi
 
 mobile="$stage/api/node_modules/.pnpm"
 if [[ -d "$mobile" ]]; then

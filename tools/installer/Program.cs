@@ -166,32 +166,39 @@ internal static class KommexInstaller
         var key = File.ReadAllBytes(Required(args, "--key"));
         var setup = ReadJson<SetupRequest>(File.ReadAllBytes(Required(args, "--setup")));
         if (key.Length != 64) throw new InvalidOperationException("A chave do instalador está incompleta.");
-        if (!IsPostgresUrl(setup.DatabaseUrl)) throw new InvalidOperationException("Informe o endereço do banco online, começando com postgresql://.");
-        var joining = setup.Join;
-        if (!joining && string.IsNullOrWhiteSpace(setup.OrganizationName)) throw new InvalidOperationException("Informe o nome da empresa.");
-        if (joining && (string.IsNullOrWhiteSpace(setup.JwtSecret) || setup.JwtSecret.Trim().Length < 64 || string.IsNullOrWhiteSpace(setup.SecretsKey) || setup.SecretsKey.Trim().Length < 64))
-            throw new InvalidOperationException("Informe o segredo do acesso e a chave dos arquivos gerados no primeiro computador.");
+        CloudFile cloud = null;
+        var cloudPath = Optional(args, "--cloud");
+        if (!string.IsNullOrWhiteSpace(cloudPath) && File.Exists(cloudPath))
+            cloud = ReadJson<CloudFile>(File.ReadAllBytes(cloudPath));
+        var jwt = cloud != null && !string.IsNullOrWhiteSpace(cloud.JwtSecret) && cloud.JwtSecret.Trim().Length >= 64
+            ? cloud.JwtSecret.Trim()
+            : Hex(64);
+        var secrets = cloud != null && !string.IsNullOrWhiteSpace(cloud.SecretsKey) && cloud.SecretsKey.Trim().Length >= 64
+            ? cloud.SecretsKey.Trim()
+            : Hex(64);
+        var sync = cloud != null && IsPostgresUrl(cloud.SyncDatabaseUrl) ? cloud.SyncDatabaseUrl.Trim() : null;
         var seal = new Seal
         {
             DbPassword = Token(32),
-            JwtSecret = joining ? setup.JwtSecret.Trim() : Hex(64),
-            SecretsKey = joining ? setup.SecretsKey.Trim() : Hex(64),
+            JwtSecret = jwt,
+            SecretsKey = secrets,
             UpdaterToken = Hex(32),
             PayloadKey = Convert.ToBase64String(key),
-            OrganizationName = joining ? "" : setup.OrganizationName.Trim(),
-            OrganizationSlug = joining ? "empresa" : Slug(setup.OrganizationName),
+            OrganizationName = "",
+            OrganizationSlug = "empresa",
             BranchName = "Matriz",
-            AdminName = string.IsNullOrWhiteSpace(setup.AdminName) ? "" : setup.AdminName.Trim(),
-            AdminEmail = string.IsNullOrWhiteSpace(setup.AdminEmail) ? "" : setup.AdminEmail.Trim().ToLowerInvariant(),
-            AdminPassword = joining || string.IsNullOrWhiteSpace(setup.AdminPassword) ? null : setup.AdminPassword,
-            Bootstrapped = joining,
+            AdminName = "",
+            AdminEmail = "",
+            AdminPassword = null,
+            Bootstrapped = true,
+            Principal = setup.Principal,
             ApiPort = 58080,
             WebPort = 53000,
             DbPort = 55432,
-            DatabaseUrl = setup.DatabaseUrl.Trim()
+            DatabaseUrl = null,
+            SyncDatabaseUrl = sync
         };
         WriteSeal(seal);
-        if (!joining) WriteAdesao(seal);
         File.WriteAllText(PortPath, seal.WebPort.ToString(CultureInfo.InvariantCulture));
         return 0;
     }
@@ -1093,6 +1100,15 @@ internal sealed class SetupRequest
     [DataMember(Name = "join")] public bool Join { get; set; }
     [DataMember(Name = "jwtSecret")] public string JwtSecret { get; set; }
     [DataMember(Name = "secretsKey")] public string SecretsKey { get; set; }
+    [DataMember(Name = "principal")] public bool Principal { get; set; }
+}
+
+[DataContract]
+internal sealed class CloudFile
+{
+    [DataMember(Name = "syncDatabaseUrl")] public string SyncDatabaseUrl { get; set; }
+    [DataMember(Name = "jwtSecret")] public string JwtSecret { get; set; }
+    [DataMember(Name = "secretsKey")] public string SecretsKey { get; set; }
 }
 
 [DataContract]
@@ -1125,6 +1141,7 @@ internal sealed class Seal
     [DataMember] public string DbAccountPassword { get; set; }
     [DataMember] public string DatabaseUrl { get; set; }
     [DataMember] public string SyncDatabaseUrl { get; set; }
+    [DataMember] public bool Principal { get; set; }
 }
 
 internal sealed class LimitedStream : Stream
@@ -1415,7 +1432,8 @@ internal sealed class KommexService : ServiceBase
         if (!string.IsNullOrWhiteSpace(seal.SyncDatabaseUrl))
             env["SYNC_DATABASE_URL"] = seal.SyncDatabaseUrl.Trim();
         env["SYNC_INTERVAL_SECONDS"] = "3";
-        if (bootstrap && !seal.Bootstrapped)
+        env["KOMMEX_PRINCIPAL"] = seal.Principal ? "1" : "0";
+        if (bootstrap && !seal.Bootstrapped && !string.IsNullOrWhiteSpace(seal.OrganizationName))
         {
             env["APP_BOOTSTRAP_ORGANIZATION_NAME"] = seal.OrganizationName;
             env["APP_BOOTSTRAP_ORGANIZATION_SLUG"] = seal.OrganizationSlug;

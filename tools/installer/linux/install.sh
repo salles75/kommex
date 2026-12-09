@@ -105,96 +105,60 @@ ensure_company() {
   if [[ -f "$DATA/seal.json" ]]; then
     return 0
   fi
-  local name slug db_password jwt_secret secrets_key url join
-  url="${KOMMEX_DATABASE_URL:-}"
-  if [[ -z "$url" ]]; then
+  local principal jwt_secret secrets_key sync_url db_password
+  principal="${KOMMEX_PRINCIPAL:-}"
+  if [[ -z "$principal" ]]; then
     if [[ ! -t 0 ]]; then
-      echo "Informe o endereço do banco online."
+      echo "Informe se este é o computador principal."
       exit 1
     fi
-    read -r -p "Endereço do banco online (postgresql://...): " url
+    echo "O banco da empresa fica neste computador e não aparece para quem usa o sistema."
+    echo "A nuvem só atualiza contas, cadastros e vendas."
+    echo "Computador principal: é a referência dos números de pedido e de nota."
+    echo "Outro computador: guarda a cópia local para continuar sem internet, mas não é a referência dos números."
+    read -r -p "Este é o computador principal? [s/N] " principal
   fi
-  url="$(printf '%s' "$url" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-  case "$url" in
-    postgresql://*|postgres://*) ;;
-    *)
-      echo "O endereço do banco precisa começar com postgresql://."
-      exit 1
-      ;;
+  case "$principal" in
+    s|S|sim|yes|y|1|true) principal="yes" ;;
+    *) principal="no" ;;
   esac
-  join="${KOMMEX_JOIN:-}"
-  if [[ -z "$join" ]]; then
-    if [[ -t 0 ]]; then
-      read -r -p "Esta empresa já está nesse banco? [s/N] " join
-    else
-      join="n"
-    fi
+  sync_url=""
+  jwt_secret=""
+  secrets_key=""
+  if [[ -f "$PAYLOAD/cloud.json" ]]; then
+    sync_url="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("syncDatabaseUrl") or "")' "$PAYLOAD/cloud.json")"
+    jwt_secret="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("jwtSecret") or "")' "$PAYLOAD/cloud.json")"
+    secrets_key="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("secretsKey") or "")' "$PAYLOAD/cloud.json")"
   fi
-  case "$join" in
-    s|S|sim|yes|y) join="yes" ;;
-    *) join="no" ;;
-  esac
-  if [[ "$join" == "yes" ]]; then
-    name="Empresa"
-    jwt_secret="${KOMMEX_JWT_SECRET:-}"
-    secrets_key="${KOMMEX_SECRETS_KEY:-}"
-    if [[ -z "$jwt_secret" || -z "$secrets_key" ]]; then
-      if [[ ! -t 0 ]]; then
-        echo "Informe o segredo do acesso e a chave dos arquivos."
+  if [[ -n "$sync_url" ]]; then
+    case "$sync_url" in
+      postgresql://*|postgres://*) ;;
+      *)
+        echo "A conexão da nuvem gravada no instalador está incompleta."
         exit 1
-      fi
-      read -r -p "Segredo do acesso: " jwt_secret
-      read -r -p "Chave dos arquivos: " secrets_key
-    fi
-    if [[ ${#jwt_secret} -lt 64 || ${#secrets_key} -lt 64 ]]; then
-      echo "Copie o segredo do acesso e a chave dos arquivos do primeiro computador."
-      exit 1
-    fi
-  else
-    name="${KOMMEX_ORGANIZATION_NAME:-}"
-    if [[ -z "$name" ]]; then
-      if [[ ! -t 0 ]]; then
-        echo "Informe o nome da empresa."
-        exit 1
-      fi
-      read -r -p "Nome da empresa: " name
-    fi
-    name="$(printf '%s' "$name" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-    if [[ -z "$name" ]]; then
-      echo "Informe o nome da empresa."
-      exit 1
-    fi
+        ;;
+    esac
+  fi
+  if [[ -z "$jwt_secret" || ${#jwt_secret} -lt 64 ]]; then
     jwt_secret="$(openssl rand -hex 64)"
+  fi
+  if [[ -z "$secrets_key" || ${#secrets_key} -lt 64 ]]; then
     secrets_key="$(openssl rand -hex 64)"
   fi
-  slug="$(slug_of "$name")"
   db_password="$(openssl rand -hex 32)"
   python3 -c 'import json, sys
 json.dump({
-  "organizationName": sys.argv[1],
-  "organizationSlug": sys.argv[2],
+  "organizationName": "",
+  "organizationSlug": "empresa",
   "branchName": "Matriz",
-  "dbPassword": sys.argv[3],
-  "jwtSecret": sys.argv[4],
-  "secretsKey": sys.argv[5],
-  "syncDatabaseUrl": sys.argv[6],
-  "join": sys.argv[7] == "yes",
-}, open(sys.argv[8], "w"), ensure_ascii=False)
-open(sys.argv[8], "a").write("\n")' "$name" "$slug" "$db_password" "$jwt_secret" "$secrets_key" "$url" "$join" "$DATA/seal.json"
-  if [[ "$join" == "no" ]]; then
-    cat >"$DATA/adesao.txt" <<EOF
-Endereço do banco:
-$url
-
-Segredo do acesso:
-$jwt_secret
-
-Chave dos arquivos:
-$secrets_key
-EOF
-    chown root:root "$DATA/adesao.txt"
-    chmod 600 "$DATA/adesao.txt"
-  fi
+  "dbPassword": sys.argv[1],
+  "jwtSecret": sys.argv[2],
+  "secretsKey": sys.argv[3],
+  "syncDatabaseUrl": sys.argv[4],
+  "join": False,
+  "principal": sys.argv[5] == "yes",
+}, open(sys.argv[6], "w"), ensure_ascii=False)
+open(sys.argv[6], "a").write("\n")' "$db_password" "$jwt_secret" "$secrets_key" "$sync_url" "$principal" "$DATA/seal.json"
   chown root:root "$DATA/seal.json"
   chmod 600 "$DATA/seal.json"
 }
@@ -224,10 +188,11 @@ api = [
   line("KOMMEX_LAN_NAME", socket.gethostname()),
   line("KOMMEX_LAN_PORT", web_port),
   line("KOMMEX_SYNC_FILE", "/var/lib/kommex/sync-link.json"),
+  line("KOMMEX_PRINCIPAL", "1" if seal.get("principal") else "0"),
   line("NODE_PATH", f"{path}/api/node_modules/.pnpm/node_modules"),
   line("HOME", "/var/lib/kommex"),
 ]
-if bootstrap and not seal.get("join"):
+if bootstrap and seal.get("organizationName") and not seal.get("join"):
     api.extend([
       line("APP_BOOTSTRAP_ORGANIZATION_NAME", seal["organizationName"]),
       line("APP_BOOTSTRAP_ORGANIZATION_SLUG", seal["organizationSlug"]),
@@ -533,12 +498,8 @@ install_printing
 install_launcher
 echo "Kommex instalado."
 echo "Neste computador: http://127.0.0.1:$WEB_PORT/login"
-if [[ "$online" -eq 1 || "$replica" -eq 1 ]]; then
-  echo "Nos outros computadores, instale o Kommex com as mesmas chaves e entre com a organização, o e-mail e a senha."
-  if [[ -f "$DATA/adesao.txt" ]]; then
-    echo "As chaves da adesão estão em $DATA/adesao.txt."
-  fi
-else
+echo "Entre com a organização, o e-mail e a senha criados para esta empresa."
+if [[ "$online" -eq 0 && "$replica" -eq 0 ]]; then
   address="$(hostname -I 2>/dev/null | awk '{print $1}')"
   if [[ -n "$address" ]]; then
     echo "Nos outros computadores da rede: http://$address:$WEB_PORT/login"

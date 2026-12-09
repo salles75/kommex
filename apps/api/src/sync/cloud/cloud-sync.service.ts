@@ -1,10 +1,12 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { verify } from 'argon2';
 import { Pool } from 'pg';
 
 import { environment } from '../../config/environment';
 import { DatabaseService, applySqlMigrations, poolConfig } from '../../database/database.service';
 import { StoreGate, SyncClock } from '../../database/store-gate';
 import { StoreBackupService } from '../../backup/store-backup.service';
+import { thisMachine } from '../../tenants/base-computer';
 import { catchUp } from './rules';
 import {
   SYNC_TABLES,
@@ -165,6 +167,7 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
         await this.database.pool.query(`DELETE FROM sync_control WHERE key = 'reconcile'`);
         this.reconcile = null;
       }
+      if (environment().KOMMEX_PRINCIPAL) await this.claimBaseComputer();
       await this.touchWorker();
       this.attempts = 0;
       this.nextRunAt = 0;
@@ -497,6 +500,121 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
     return value ? iso(value) : null;
   }
 
+  async adoptCompany(input: { organizationSlug: string; email: string; password: string }): Promise<boolean> {
+    const remote = this.remote;
+    if (!remote || !databaseIsLocal()) return false;
+    const email = input.email.trim().toLowerCase();
+    const slug = companySlug(input.organizationSlug);
+    const name = input.organizationSlug.trim().toLowerCase();
+    const client = await remote.connect();
+    try {
+      const found = await client.query<{ organization_id: string; password_hash: string }>(
+        `SELECT o.id AS organization_id, u.password_hash
+         FROM users u
+         INNER JOIN organization_memberships m ON m.user_id = u.id
+         INNER JOIN organizations o ON o.id = m.organization_id
+         WHERE u.email = $1
+           AND u.active
+           AND u.deleted_at IS NULL
+           AND m.active
+           AND m.deleted_at IS NULL
+           AND o.active
+           AND o.deleted_at IS NULL
+           AND (o.slug = $2 OR lower(o.name) = $3)
+         LIMIT 1`,
+        [email, slug, name],
+      );
+      const match = found.rows[0];
+      if (!match || !(await verify(match.password_hash, input.password))) return false;
+      await this.copyCompany(match.organization_id);
+      if (environment().KOMMEX_PRINCIPAL) await this.claimBaseComputer();
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        `A conta da nuvem não entrou neste computador: ${error instanceof Error ? error.message : 'erro'}`,
+      );
+      return false;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async copyCompany(organizationId: string): Promise<void> {
+    const remote = this.remote;
+    if (!remote) return;
+    const tables = [
+      { name: 'organizations', sql: 'SELECT to_jsonb(t) AS row FROM organizations t WHERE t.id = $1' },
+      { name: 'branches', sql: 'SELECT to_jsonb(t) AS row FROM branches t WHERE t.organization_id = $1' },
+      {
+        name: 'organization_roles',
+        sql: 'SELECT to_jsonb(t) AS row FROM organization_roles t WHERE t.organization_id = $1',
+      },
+      {
+        name: 'users',
+        sql: `SELECT to_jsonb(t) AS row FROM users t
+              WHERE t.id IN (SELECT user_id FROM organization_memberships WHERE organization_id = $1)`,
+      },
+      {
+        name: 'organization_memberships',
+        sql: 'SELECT to_jsonb(t) AS row FROM organization_memberships t WHERE t.organization_id = $1',
+      },
+    ];
+    const remoteClient = await remote.connect();
+    let local: { query: (text: string, params?: unknown[]) => Promise<unknown>; release: () => void } | null = null;
+    try {
+      const batches: Array<{ name: string; rows: Array<Record<string, unknown>> }> = [];
+      for (const table of tables) {
+        const found = await remoteClient.query<{ row: Record<string, unknown> }>(table.sql, [organizationId]);
+        batches.push({ name: table.name, rows: found.rows.map((entry) => entry.row) });
+      }
+      local = await this.database.pool.connect();
+      await local.query('BEGIN');
+      await local.query(`SELECT set_config('kommex.sync_apply', '1', true)`);
+      for (const batch of batches) {
+        for (const row of batch.rows) {
+          await local.query('SELECT kommex_upsert_row($1, $2::jsonb, $3)', [batch.name, JSON.stringify(row), 'INSERT']);
+        }
+      }
+      await local.query('COMMIT');
+    } catch (error) {
+      await local?.query('ROLLBACK');
+      throw error;
+    } finally {
+      remoteClient.release();
+      local?.release();
+    }
+  }
+
+  private async claimBaseComputer(): Promise<void> {
+    try {
+      const open = await this.database.pool.query<{ id: string }>(
+        `SELECT id FROM organizations
+         WHERE active AND deleted_at IS NULL AND base_computer_id IS NULL
+         ORDER BY created_at
+         LIMIT 1`,
+      );
+      const organizationId = open.rows[0]?.id;
+      if (!organizationId) return;
+      const machine = await thisMachine();
+      const name = machine.suggestedName.trim().slice(0, 40);
+      if (name.length < 2) return;
+      await this.database.pool.query(
+        `UPDATE organizations
+         SET base_computer_id = $2,
+             base_computer_name = $3,
+             base_computer_at = now(),
+             updated_at = now(),
+             version = version + 1
+         WHERE id = $1 AND base_computer_id IS NULL`,
+        [organizationId, machine.machineId, name],
+      );
+    } catch (error) {
+      this.logger.warn(
+        `O computador principal não foi registrado: ${error instanceof Error ? error.message : 'erro'}`,
+      );
+    }
+  }
+
   private async touchWorker(): Promise<void> {
     await this.database.pool.query(
       `INSERT INTO sync_state (table_name, cursor_at, updated_at)
@@ -539,5 +657,25 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
        WHERE id = ANY($1::uuid[])`,
       [ids, message.slice(0, 500)],
     );
+  }
+}
+
+function companySlug(value: string): string {
+  const normalized = value.normalize('NFD').replace(/\p{M}/gu, '');
+  const slug = normalized
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '');
+  return slug || 'empresa';
+}
+
+function databaseIsLocal(): boolean {
+  try {
+    const host = new URL(environment().DATABASE_URL).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  } catch {
+    return false;
   }
 }

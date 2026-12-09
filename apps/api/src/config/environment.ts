@@ -79,6 +79,11 @@ const environmentSchema = z.object({
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.string().min(1).optional(),
   ),
+  KOMMEX_PRINCIPAL: z.preprocess((value) => {
+    if (value === undefined || value === null || value === '') return undefined;
+    if (value === true || value === '1' || value === 'true' || value === 'yes') return true;
+    return false;
+  }, z.boolean().optional()),
   KOMMEX_LAN_PORT: z.preprocess(
     (value) => (value === '' || value === undefined || value === null ? undefined : value),
     z.coerce.number().int().positive().max(65535).optional(),

@@ -194,6 +194,26 @@ if ($LASTEXITCODE -ne 0) { throw "Não foi possível preparar o empacotador." }
 & node (Join-Path $PSScriptRoot "dist\pack.mjs") --input $stage --output (Join-Path $work "payload.bin") --key (Join-Path $work "key.bin")
 if ($LASTEXITCODE -ne 0) { throw "Não foi possível proteger o pacote." }
 
+function Read-DotEnv([string]$path) {
+  $map = @{}
+  if (-not (Test-Path $path)) { return $map }
+  foreach ($line in Get-Content -LiteralPath $path) {
+    if ($line -match '^\s*#' -or $line -notmatch '^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$') { continue }
+    $map[$Matches[1]] = $Matches[2].Trim().Trim('"').Trim("'")
+  }
+  return $map
+}
+$envFile = Read-DotEnv (Join-Path $root ".env")
+$cloud = @{
+  syncDatabaseUrl = [string]$envFile["SYNC_DATABASE_URL"]
+  jwtSecret = [string]$envFile["APP_JWT_SECRET"]
+  secretsKey = [string]$envFile["APP_SECRETS_KEY"]
+}
+$cloud | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work "cloud.json") -Encoding ascii
+if (-not $cloud.syncDatabaseUrl) {
+  throw "Defina SYNC_DATABASE_URL no .env antes de empacotar. O instalador não pede esse endereço ao cliente."
+}
+
 $iscc = @(
   "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
   "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe",

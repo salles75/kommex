@@ -61,10 +61,13 @@ pnpm dev
 ## Instaladores
 
 Os instaladores levam a API, o site e um PostgreSQL local para o computador da
-empresa. A API continua sendo a autoridade: o programa instalado não calcula
-preço, estoque, crédito nem permissão. Na primeira vez, o instalador pede o nome
-da empresa e cria a organização com a filial Matriz. As contas entram depois,
-dentro do Kommex. Se os dados já existem, a reinstalação preserva o banco.
+empresa. O banco local fica só nesta máquina e a instalação não pede endereço
+de Postgres. A única pergunta é se este computador é o principal: ele é a
+referência dos números de pedido e de nota. Os outros também guardam uma cópia
+local, invisível, e trocam alterações pela nuvem. A conexão da nuvem entra no
+pacote a partir de `SYNC_DATABASE_URL` no `.env` de quem gera o instalador. As
+contas e a organização nascem no painel `apps/admin` e descem para o programa
+instalado. Se os dados já existem, a reinstalação preserva o banco.
 
 Os dois usam as mesmas portas: site `53000`, API `58080` e banco `55432`. O site
 aceita outros computadores da rede. A API e o banco escutam só nesta máquina. A

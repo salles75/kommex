@@ -16,7 +16,7 @@ import {
 import { APP_GUARD, Reflector } from '@nestjs/core';
 import { createSecretKey } from 'node:crypto';
 import { hash, verify } from 'argon2';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { SignJWT, jwtVerify } from 'jose';
 import {
   AuthResponse,
@@ -233,7 +233,7 @@ export class AuthService {
       assertLoginAllowed(input.email);
       throw new UnauthorizedException('Invalid credentials');
     }
-    const adopted = await this.sync.adopt(input);
+    const adopted = (await this.sync.adopt(input)) || (await this.sync.adoptCloud(input));
     if (!adopted) {
       recordLoginFailure(input.email);
       assertLoginAllowed(input.email);
@@ -266,8 +266,10 @@ export class AuthService {
             sql`lower(${organizations.name}) = ${input.organizationSlug.trim().toLowerCase()}`,
           ),
           eq(users.active, true),
+          isNull(users.deletedAt),
           eq(organizations.active, true),
           eq(organizationMemberships.active, true),
+          isNull(organizationMemberships.deletedAt),
         ),
       )
       .limit(1);
