@@ -1,20 +1,27 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { verify } from 'argon2';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 
 import { environment } from '../../config/environment';
 import { DatabaseService, applySqlMigrations, poolConfig } from '../../database/database.service';
 import { StoreGate, SyncClock } from '../../database/store-gate';
 import { StoreBackupService } from '../../backup/store-backup.service';
 import { thisMachine } from '../../tenants/base-computer';
+import { LanDirectory } from '../lan-directory';
 import { catchUp } from './rules';
+import { acceptClientRows, type RelayBatch } from './relay';
 import {
   SYNC_TABLES,
   backoffSeconds,
+  DIFFERENT_RECORD,
   decide,
   isDuplicatePayment,
   pullFilter,
   pushDecision,
+  relaySignatureMatches,
+  sameCreation,
+  signRelay,
+  postgresCode,
   syncTable,
   type OutboxRow,
   type Queryable,
@@ -72,24 +79,43 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
   private progress = 0;
   private reconcile: 'merge' | 'local' | null = null;
   private paused = false;
+  private relayOnline = false;
+  private principalUrl: string | null = null;
+  private principalSeenAt = 0;
 
   constructor(
     private readonly database: DatabaseService,
     private readonly gate: StoreGate,
     private readonly clock: SyncClock,
     private readonly backups: StoreBackupService,
+    private readonly lan: LanDirectory,
   ) {}
 
   async onModuleInit(): Promise<void> {
     this.clock.bind(() => this.cycle());
+    if (environment().KOMMEX_PRINCIPAL === false) {
+      this.startRelay();
+      return;
+    }
     const url = environment().SYNC_DATABASE_URL;
     if (!url) return;
     this.remote = new Pool(poolConfig(url));
-    const client = await this.remote.connect();
     try {
-      await applySqlMigrations(client, this.logger);
-    } finally {
-      client.release();
+      const client = await this.remote.connect();
+      try {
+        await applySqlMigrations(client, this.logger);
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      this.online = false;
+      this.lastError = 'A nuvem não respondeu.';
+      this.logger.warn(
+        JSON.stringify({
+          event: 'sync.offline',
+          message: error instanceof Error ? error.message : 'A nuvem não respondeu.',
+        }),
+      );
     }
     this.gate.opening = true;
     const seconds = environment().SYNC_INTERVAL_SECONDS;
@@ -109,11 +135,12 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   async status(): Promise<SyncStatus> {
-    const configured = Boolean(environment().SYNC_DATABASE_URL);
+    const relay = environment().KOMMEX_PRINCIPAL === false;
+    const configured = relay || Boolean(environment().SYNC_DATABASE_URL);
     const pending = await this.pendingCount();
     const lastSyncAt = await this.lastSync();
     const opening = this.gate.opening;
-    const online = configured && this.online;
+    const online = relay ? this.relayOnline : configured && this.online;
     const phase = !configured
       ? 'local'
       : !online
@@ -138,7 +165,57 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  assertRelay(stamp: string, signature: string, body: string): void {
+    if (environment().KOMMEX_PRINCIPAL !== true || !relaySignatureMatches(environment().APP_SECRETS_KEY, stamp, body, signature)) {
+      throw new UnauthorizedException('A assinatura da rede não confere.');
+    }
+  }
+
+  async acceptClientBatch(rows: OutboxRow[]): Promise<RelayBatch> {
+    if (environment().KOMMEX_PRINCIPAL !== true) return { accepted: [], skipped: [], waiting: [] };
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('kommex.sync_apply', '1', true)`);
+      const result = await acceptClientRows(client as Queryable, rows);
+      await client.query('COMMIT');
+      if (result.accepted.length || result.skipped.length || result.waiting.length) {
+        this.logger.log(
+          JSON.stringify({
+            event: 'sync.inbox',
+            accepted: result.accepted.length,
+            skipped: result.skipped.length,
+            waiting: result.waiting.length,
+          }),
+        );
+      }
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async feed(organizationId: string, tableName: string, since: string): Promise<Array<Record<string, unknown>>> {
+    if (environment().KOMMEX_PRINCIPAL !== true) return [];
+    const table = syncTable(tableName);
+    if (!table || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(organizationId)) return [];
+    const owns = await this.database.pool.query('SELECT 1 FROM organizations WHERE id = $1', [organizationId]);
+    if (!owns.rowCount) return [];
+    const found = await this.database.pool.query<{ row: Record<string, unknown> }>(
+      `SELECT to_jsonb(t) - 'bytes' AS row FROM ${table.name} t WHERE ${pullFilter(table)} ORDER BY t.updated_at ASC LIMIT 100`,
+      [sinceStamp(since), organizationId],
+    );
+    return found.rows.map((entry) => entry.row);
+  }
+
   async cycle(): Promise<void> {
+    if (environment().KOMMEX_PRINCIPAL === false) {
+      await this.deliverToPrincipal();
+      return;
+    }
     if (!this.remote || this.running || Date.now() < this.nextRunAt || this.gate.maintenance) return;
     this.running = true;
     try {
@@ -257,18 +334,22 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
           );
           const cloud = found.rows[0]?.row ?? null;
           const table = syncTable(row.table_name);
-          const decision =
-            row.operation === 'DELETE' || this.reconcile === 'local'
+          const payload = row.payload as SyncRow;
+          const collided = cloud != null && !sameCreation(cloud, payload);
+          const decision = collided
+            ? 'collision'
+            : row.operation === 'DELETE' || this.reconcile === 'local'
               ? 'apply'
-              : pushDecision(table?.kind ?? 'cadastro', cloud, row.payload as SyncRow);
-          if (decision === 'skip') {
+              : pushDecision(table?.kind ?? 'cadastro', cloud, payload);
+          if (decision === 'skip' || decision === 'collision') {
             notes.push({
               organizationId,
               table: row.table_name,
               id: String(row.payload.id),
               local: row.payload,
               remote: cloud,
-              reason: skipReason(row.table_name, table?.kind ?? 'cadastro'),
+              reason:
+                decision === 'collision' ? DIFFERENT_RECORD : skipReason(row.table_name, table?.kind ?? 'cadastro'),
             });
             conflicts.push(row.id);
             await client.query('RELEASE SAVEPOINT row_sync');
@@ -356,13 +437,18 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
     return found.rows[0]?.organization_id ?? fallback;
   }
 
-  private async applyPulled(kind: SyncClass, tableName: string, rows: Array<SyncRow & Record<string, unknown>>): Promise<void> {
+  private async applyPulled(
+    kind: SyncClass,
+    tableName: string,
+    rows: Array<SyncRow & Record<string, unknown>>,
+    cursorKey = tableName,
+  ): Promise<void> {
     if (!rows.length) return;
     const client = await this.database.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query(`SELECT set_config('kommex.sync_apply', '1', true)`);
-      let latest = await this.cursor(tableName);
+      let latest = await this.cursor(cursorKey);
       for (const incoming of rows) {
         const currentResult = await client.query<{ row: SyncRow }>(
           `SELECT to_jsonb(t) AS row FROM ${tableName} t WHERE id = $1`,
@@ -401,14 +487,17 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
             }
           }
           if (decision === 'conflict-apply' || decision === 'conflict-keep') {
+            const different = current != null && !sameCreation(current, incoming);
             await this.recordConflict(
               client,
               tableName,
               incoming,
               current,
-              decision === 'conflict-keep'
-                ? 'O registro local foi mantido. Lançamento imutável ou versão mais nova.'
-                : 'A versão mais nova substituiu a local.',
+              different
+                ? DIFFERENT_RECORD
+                : decision === 'conflict-keep'
+                  ? 'O registro local foi mantido. Lançamento imutável ou versão mais nova.'
+                  : 'A versão mais nova substituiu a local.',
             );
           }
         }
@@ -418,7 +507,7 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
         `INSERT INTO sync_state (table_name, cursor_at, updated_at)
          VALUES ($1, $2, now())
          ON CONFLICT (table_name) DO UPDATE SET cursor_at = EXCLUDED.cursor_at, updated_at = now()`,
-        [tableName, latest],
+        [cursorKey, latest],
       );
       await client.query('COMMIT');
       this.logger.log(JSON.stringify({ event: 'sync.pull', table: tableName, count: rows.length }));
@@ -506,7 +595,16 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
     const email = input.email.trim().toLowerCase();
     const slug = companySlug(input.organizationSlug);
     const name = input.organizationSlug.trim().toLowerCase();
-    const client = await remote.connect();
+    let client: PoolClient | null = null;
+    try {
+      client = await remote.connect();
+    } catch (error) {
+      this.logger.warn(JSON.stringify({ event: 'sync.adopt', code: postgresCode(error) }));
+      throw new HttpException(
+        'A nuvem recusou a conexão. A conta não entrou neste computador.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
     try {
       const found = await client.query<{ organization_id: string; password_hash: string }>(
         `SELECT o.id AS organization_id, u.password_hash
@@ -530,9 +628,7 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
       if (environment().KOMMEX_PRINCIPAL) await this.claimBaseComputer();
       return true;
     } catch (error) {
-      this.logger.warn(
-        `A conta da nuvem não entrou neste computador: ${error instanceof Error ? error.message : 'erro'}`,
-      );
+      this.logger.warn(JSON.stringify({ event: 'sync.adopt', code: postgresCode(error) }));
       return false;
     } finally {
       client.release();
@@ -623,6 +719,129 @@ export class CloudSyncService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  private startRelay(): void {
+    const seconds = environment().SYNC_INTERVAL_SECONDS;
+    this.timer = setInterval(() => {
+      void this.deliverToPrincipal();
+    }, seconds * 1000);
+    this.timer.unref?.();
+    void this.deliverToPrincipal();
+  }
+
+  private async deliverToPrincipal(): Promise<void> {
+    if (this.running || this.gate.maintenance) return;
+    this.running = true;
+    try {
+      const base = await this.principalBase();
+      if (!base) {
+        this.relayOnline = false;
+        this.lastError = 'O computador principal não respondeu.';
+        return;
+      }
+      await this.pushToPrincipal(base);
+      await this.pullFromPrincipal(base);
+    } catch (error) {
+      this.relayOnline = false;
+      this.principalUrl = null;
+      this.lastError = 'O computador principal não respondeu.';
+      this.logger.warn(
+        JSON.stringify({
+          event: 'sync.relay',
+          message: error instanceof Error ? error.message.slice(0, 180) : 'falha',
+        }),
+      );
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async principalBase(): Promise<string | null> {
+    if (this.principalUrl && Date.now() - this.principalSeenAt < 30_000) return this.principalUrl;
+    const peer = await this.lan.findPrincipal();
+    if (!peer) {
+      this.principalUrl = null;
+      return null;
+    }
+    this.principalUrl = peer.url.replace(/\/+$/, '');
+    this.principalSeenAt = Date.now();
+    return this.principalUrl;
+  }
+
+  private async pushToPrincipal(baseUrl: string): Promise<void> {
+    const pending = await this.database.pool.query<{
+      id: string;
+      organization_id: string | null;
+      table_name: string;
+      operation: string;
+      payload: Record<string, unknown>;
+    }>(
+      `SELECT id, organization_id, table_name, operation, payload
+       FROM sync_outbox
+       WHERE status <> 'enviado' AND next_attempt_at <= now()
+       ORDER BY created_at
+       LIMIT 50`,
+    );
+    const rows = pending.rows.filter((row) => syncTable(row.table_name) && row.payload && typeof row.payload === 'object');
+    if (!rows.length) return;
+    const response = await this.postRelay(`${baseUrl}/api/sync/relay/inbox`, JSON.stringify({ rows }));
+    if (!response) return;
+    const result = (await response.json()) as Partial<RelayBatch>;
+    const accepted = uuidList(result.accepted);
+    const skipped = uuidList(result.skipped);
+    const waiting = uuidList(result.waiting);
+    if (accepted.length) await this.markSent(accepted);
+    if (skipped.length) await this.markConflict(skipped);
+    if (waiting.length) await this.markFailed(waiting, 'O computador principal ainda não aplicou este registro.');
+  }
+
+  private async pullFromPrincipal(baseUrl: string): Promise<void> {
+    const organizations = await this.organizationIds();
+    for (const organizationId of organizations) {
+      for (const table of SYNC_TABLES) {
+        const since = await this.cursor(`relay:${table.name}`);
+        const response = await this.postRelay(
+          `${baseUrl}/api/sync/relay/feed`,
+          JSON.stringify({ organizationId, table: table.name, since }),
+        );
+        if (!response) return;
+        const payload = (await response.json()) as { rows?: Array<SyncRow & Record<string, unknown>> };
+        const rows = Array.isArray(payload.rows) ? payload.rows : [];
+        if (rows.length) await this.applyPulled(table.kind, table.name, rows, `relay:${table.name}`);
+      }
+    }
+  }
+
+  private async postRelay(url: string, body: string): Promise<Response | null> {
+    const stamp = String(Date.now());
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-Kommex-Stamp': stamp,
+          'X-Kommex-Sign': signRelay(environment().APP_SECRETS_KEY, stamp, body),
+        },
+        body,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) {
+        this.relayOnline = false;
+        this.principalUrl = null;
+        this.lastError = 'O computador principal não respondeu.';
+        return null;
+      }
+      this.relayOnline = true;
+      this.lastError = null;
+      return response;
+    } catch {
+      this.relayOnline = false;
+      this.principalUrl = null;
+      this.lastError = 'O computador principal não respondeu.';
+      return null;
+    }
+  }
+
   private async markSent(ids: string[]): Promise<void> {
     const client = await this.database.pool.connect();
     try {
@@ -678,4 +897,19 @@ function databaseIsLocal(): boolean {
   } catch {
     return false;
   }
+}
+
+function sinceStamp(value: string): string {
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return '1970-01-01T00:00:00.000Z';
+  return new Date(parsed).toISOString();
+}
+
+function uuidList(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  return values.filter(
+    (value): value is string =>
+      typeof value === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value),
+  );
 }

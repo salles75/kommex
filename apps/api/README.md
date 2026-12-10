@@ -20,7 +20,7 @@ Obrigatórias:
 
 ```text
 DATABASE_URL=postgresql://user:password@host:5432/database
-APP_JWT_SECRET=<segredo-aleatorio-com-pelo-menos-32-caracteres>
+APP_JWT_SECRET=<segredo-aleatorio-com-pelo-menos-64-caracteres>
 ```
 
 Opcionais:

@@ -10,6 +10,7 @@ AppPublisher=Kommex
 DefaultDirName={autopf}\Kommex
 DefaultGroupName=Kommex
 DisableProgramGroupPage=yes
+DisableDirPage=auto
 OutputDir=output
 OutputBaseFilename=Kommex-Setup
 SetupIconFile=output\kommex.ico
@@ -66,15 +67,27 @@ begin
   Result := FileExists(ExpandConstant('{commonappdata}\Kommex\seal.bin')) or DirExists(ExpandConstant('{commonappdata}\Kommex\database'));
 end;
 
+procedure StopInstalledKommex;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop Kommex', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop KommexPostgres', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Kommex.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 procedure InitializeWizard;
 begin
   PrincipalMode := True;
+  if ExistingData then
+    WizardForm.WelcomeLabel2.Caption :=
+      'O Kommex já está neste computador. Este instalador atualiza o programa para a versão nova e mantém os dados da empresa, o banco local e a escolha de computador principal.';
   ModePage := CreateInputOptionPage(wpSelectDir,
     'Computador',
     'O banco fica neste computador e não aparece para quem usa o sistema.',
-    'A nuvem só atualiza contas, cadastros e vendas. Ninguém precisa informar endereço de banco.' + #13#10 + #13#10 +
-    'Computador principal: é a referência dos números de pedido e de nota. Os outros computadores trocam alterações com ele pela nuvem, mas não substituem esta referência.' + #13#10 + #13#10 +
-    'Outro computador: também guarda uma cópia local, invisível, para a loja continuar sem internet. Não é a referência dos números.',
+    'Ninguém precisa informar endereço de banco.' + #13#10 + #13#10 +
+    'Computador principal: concentra o sistema. Os outros computadores enviam para ele o que foi criado, com o mesmo identificador. Só este computador publica na nuvem.' + #13#10 + #13#10 +
+    'Outro computador: continua no banco local quando a rede cai. Quando o principal volta, envia o que foi feito sem trocar o identificador e sem substituir um cadastro diferente.',
     True, False);
   ModePage.Add('Este é o computador principal');
   ModePage.Add('Este não é o computador principal');
@@ -144,6 +157,16 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
+  if CurStep = ssInstall then
+  begin
+    if ExistingData then
+    begin
+      WizardForm.StatusLabel.Caption := 'Atualizando o Kommex...';
+      WizardForm.Update;
+      StopInstalledKommex;
+    end;
+    Exit;
+  end;
   if CurStep <> ssPostInstall then Exit;
   WizardForm.StatusLabel.Caption := 'Protegendo os dados...';
   WizardForm.Update;

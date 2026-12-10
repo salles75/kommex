@@ -27,7 +27,7 @@ gerar dados fictícios quando campos obrigatórios estão ausentes.
 Crie `apps/web/.env.local`:
 
 ```bash
-BACKEND_URL=http://localhost:3001
+BACKEND_URL=http://localhost:8081
 ```
 
 `BACKEND_URL` é exclusivamente server-side. Não crie uma variante

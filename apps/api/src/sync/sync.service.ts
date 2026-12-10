@@ -36,8 +36,13 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    if (environment().SYNC_DATABASE_URL) {
-      this.logger.log('A réplica na nuvem está ligada. A cópia pela rede local fica parada.');
+    const env = environment();
+    if (env.SYNC_DATABASE_URL || env.KOMMEX_PRINCIPAL === false) {
+      this.logger.log(
+        env.KOMMEX_PRINCIPAL === false
+          ? 'Este computador guarda a fila e envia ao computador principal. A cópia pela rede local fica parada.'
+          : 'A réplica na nuvem está ligada. A cópia pela rede local fica parada.',
+      );
       return;
     }
     this.link = await readLink();
@@ -67,11 +72,14 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
 
   async adopt(input: LoginBody): Promise<boolean> {
     const peers = (await this.lan.find(input.organizationSlug)).filter((peer) => peer.hasUsers);
-    for (const peer of peers) {
+    const source = environment().KOMMEX_PRINCIPAL === false ? peers.filter((peer) => peer.principal) : peers;
+    for (const peer of source) {
       const copied = await this.copy(peer, input);
       if (!copied) continue;
       await this.exclusive(() => this.apply(copied.snapshot));
-      await this.save({ url: peer.url, token: copied.accessToken });
+      if (environment().KOMMEX_PRINCIPAL !== false) {
+        await this.save({ url: peer.url, token: copied.accessToken });
+      }
       return true;
     }
     return false;

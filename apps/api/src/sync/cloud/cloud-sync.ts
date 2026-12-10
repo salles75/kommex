@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
 export type SyncClass = 'cadastro' | 'estoque' | 'imutavel';
 
 export type SyncTable = {
@@ -68,7 +70,30 @@ export type SyncRow = {
   updated_at?: string;
   version?: number;
   quantity?: string;
+  created_at?: string;
+  device_id?: string | null;
 };
+
+export const DIFFERENT_RECORD =
+  'O mesmo identificador pertence a outro registro. O cadastro existente foi mantido.';
+
+function identityText(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().toLowerCase();
+}
+
+function identityTime(value: unknown): string {
+  if (value instanceof Date) return String(value.getTime());
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? value.trim() : String(parsed);
+}
+
+// O id sozinho não identifica o cadastro. Dois computadores podem gravar dois registros diferentes com o mesmo id.
+export function sameCreation(current: SyncRow, incoming: SyncRow): boolean {
+  if (identityText(current.device_id) !== identityText(incoming.device_id)) return false;
+  return identityTime(current.created_at) === identityTime(incoming.created_at);
+}
 
 export type SyncDecision = 'apply' | 'keep' | 'conflict-apply' | 'conflict-keep' | 'movement';
 
@@ -87,6 +112,7 @@ export function incomingWins(current: SyncRow, incoming: SyncRow): boolean {
 
 export function decide(kind: SyncClass, current: SyncRow | null, incoming: SyncRow): SyncDecision {
   if (!current) return kind === 'estoque' ? 'movement' : 'apply';
+  if (!sameCreation(current, incoming)) return 'conflict-keep';
   if (kind === 'estoque') return 'keep';
   if (kind === 'imutavel') return 'conflict-keep';
   const changed = (current.version ?? 0) !== (incoming.version ?? 0);
@@ -129,8 +155,9 @@ export async function pushBatch(remote: Queryable, rows: OutboxRow[], organizati
   }
 }
 
-export function pushDecision(kind: SyncClass, cloud: SyncRow | null, local: SyncRow): 'apply' | 'skip' {
+export function pushDecision(kind: SyncClass, cloud: SyncRow | null, local: SyncRow): 'apply' | 'skip' | 'collision' {
   if (!cloud) return 'apply';
+  if (!sameCreation(cloud, local)) return 'collision';
   if (kind === 'estoque' || kind === 'imutavel') return 'skip';
   return incomingWins(cloud, local) ? 'apply' : 'skip';
 }
@@ -146,4 +173,31 @@ export function pullFilter(table: SyncTable): string {
     return `t.updated_at > $1 AND t.id IN (SELECT user_id FROM organization_memberships WHERE organization_id = $2)`;
   }
   return 't.updated_at > $1 AND t.organization_id = $2';
+}
+
+export function postgresCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+  }
+  return '';
+}
+
+export function signRelay(secret: string, stamp: string, body: string): string {
+  return createHmac('sha256', secret).update(`${stamp}.${body}`).digest('hex');
+}
+
+export function relaySignatureMatches(
+  secret: string,
+  stamp: string,
+  body: string,
+  signature: string,
+  now = Date.now(),
+): boolean {
+  if (!/^\d{10,16}$/.test(stamp)) return false;
+  const value = Number(stamp);
+  if (!Number.isFinite(value) || Math.abs(now - value) > 120_000) return false;
+  if (!/^[0-9a-f]{64}$/i.test(signature)) return false;
+  const expected = signRelay(secret, stamp, body);
+  return timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(signature, 'hex'));
 }

@@ -1,6 +1,6 @@
 # ADR-0007 — Postgres local é a fonte; a nuvem é réplica
 
-Status: accepted
+Status: accepted. Quem publica na loja instalada está no [ADR-0008](0008-computador-principal.md).
 
 Contexto:
 Cada computador da loja precisa vender sem internet e, quando a rede volta, chegar no mesmo cadastro da organização. O ADR-0004 continua valendo para o mobile: SQLite é fila de comando, não uma cópia do Postgres. O que muda é a API instalada no caixa.

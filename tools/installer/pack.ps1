@@ -163,7 +163,8 @@ $standalone = Join-Path $root "apps\web\.next\standalone"
 Copy-Item "$standalone\*" "$stage\web" -Recurse
 Copy-Item (Join-Path $root "apps\web\.next\static") "$stage\web\apps\web\.next\static" -Recurse
 Copy-Item (Join-Path $root "apps\web\public") "$stage\web\apps\web\public" -Recurse
-Set-Content -Path "$stage\version.txt" -Value "0.1.0" -Encoding ascii
+$version = "0.2.0"
+Set-Content -Path "$stage\version.txt" -Value $version -Encoding ascii
 Get-ChildItem $stage -Recurse -File -Force -ErrorAction SilentlyContinue |
   Where-Object { $_.Extension -in ".map", ".ts", ".tsx" -or $_.Name -like ".ignored*" } |
   Remove-Item -Force -ErrorAction SilentlyContinue
@@ -220,6 +221,6 @@ $iscc = @(
   "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "O compilador do instalador não está instalado." }
-& $iscc (Join-Path $PSScriptRoot "kommex.iss")
+& $iscc "/DVersion=$version" (Join-Path $PSScriptRoot "kommex.iss")
 if ($LASTEXITCODE -ne 0) { throw "Não foi possível gerar o instalador." }
 Write-Host "Instalador pronto: $work\Kommex-Setup.exe"

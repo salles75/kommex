@@ -1,6 +1,6 @@
 # Pacote para abrir o Kommex em outra máquina
 
-Este arquivo registra como o projeto foi empacotado em 5 de outubro de 2026 para continuar a edição no Cursor em outro computador.
+Este arquivo registra o zip de 5 de outubro de 2026. A instalação atual da loja está em [INSTALADOR.md](INSTALADOR.md).
 
 ## O que foi analisado
 

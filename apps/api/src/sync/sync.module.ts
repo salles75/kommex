@@ -4,21 +4,39 @@ import {
   HttpStatus,
   Injectable,
   Module,
+  Post,
+  Req,
+  SetMetadata,
   type CallHandler,
   type ExecutionContext,
   type NestInterceptor,
 } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
-import { Observable, from } from 'rxjs';
+import { Observable, from, catchError } from 'rxjs';
 
 import { BackupModule } from '../backup/backup.module';
 import { domainProblem } from '../common/http';
+import { environment } from '../config/environment';
 import { StoreGate } from '../database/store-gate';
 import type { AuthenticatedUser } from '../identity/identity.module';
 import { CurrentTenant } from '../tenants/current-tenant';
 import { CloudSyncService } from './cloud/cloud-sync.service';
+import type { OutboxRow } from './cloud/cloud-sync';
 import { LanDirectory } from './lan-directory';
 import { SyncService } from './sync.service';
+
+const Public = () => SetMetadata('public-route', true);
+
+type RelayRequest = {
+  rawBody?: string;
+  body?: {
+    rows?: OutboxRow[];
+    organizationId?: string;
+    table?: string;
+    since?: string;
+  };
+  headers: Record<string, string | string[] | undefined>;
+};
 
 export { SyncService } from './sync.service';
 
@@ -53,12 +71,24 @@ export class ReplicaWriteInterceptor implements NestInterceptor {
         this.gate.maintenance ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.CONFLICT,
       );
     }
+    if (environment().KOMMEX_PRINCIPAL === false) return next.handle();
     if (!this.sync.hasPeer()) return next.handle();
     if (!writing || local) return next.handle();
     const contentType = request.headers?.['content-type'];
     const header = Array.isArray(contentType) ? contentType[0] : contentType;
     if (header && !header.includes('application/json') && !header.includes('+json')) return next.handle();
-    return from(this.sync.forward({ method, url, body: request.body }));
+    return from(this.sync.forward({ method, url, body: request.body })).pipe(
+      catchError((error: unknown) => {
+        const offline =
+          typeof error === 'object' &&
+          error !== null &&
+          'getStatus' in error &&
+          typeof error.getStatus === 'function' &&
+          (error as { getStatus: () => number }).getStatus() === HttpStatus.SERVICE_UNAVAILABLE;
+        if (offline) return next.handle();
+        throw error;
+      }),
+    );
   }
 }
 
@@ -78,6 +108,32 @@ export class SyncController {
   status() {
     return this.cloud.status();
   }
+
+  @Public()
+  @Post('inbox')
+  inbox(@Req() request: RelayRequest) {
+    const raw = request.rawBody ?? '';
+    this.cloud.assertRelay(relayHeader(request.headers, 'x-kommex-stamp'), relayHeader(request.headers, 'x-kommex-sign'), raw);
+    const rows = Array.isArray(request.body?.rows) ? request.body.rows : [];
+    return this.cloud.acceptClientBatch(rows);
+  }
+
+  @Public()
+  @Post('feed')
+  feed(@Req() request: RelayRequest) {
+    const raw = request.rawBody ?? '';
+    this.cloud.assertRelay(relayHeader(request.headers, 'x-kommex-stamp'), relayHeader(request.headers, 'x-kommex-sign'), raw);
+    return this.cloud.feed(
+      typeof request.body?.organizationId === 'string' ? request.body.organizationId : '',
+      typeof request.body?.table === 'string' ? request.body.table : '',
+      typeof request.body?.since === 'string' ? request.body.since : '',
+    ).then((rows) => ({ rows }));
+  }
+}
+
+function relayHeader(headers: RelayRequest['headers'], name: string): string {
+  const value = headers[name];
+  return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
 }
 
 @Module({

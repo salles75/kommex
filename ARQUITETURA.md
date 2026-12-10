@@ -22,8 +22,10 @@ flowchart LR
   W[Next.js Web] --> B[BFF Next.js]
   M[Expo Mobile] --> A[NestJS API]
   B --> A
-  A --> P[(PostgreSQL)]
-  P -. implantação cloud .-> S[(Supabase Postgres)]
+  A --> P[(PostgreSQL local)]
+  C[Outro computador] --> P2[(PostgreSQL local)]
+  C -. mesma fila, mesmo id .-> A
+  A -. só o principal publica .-> S[(Supabase Postgres)]
   M --> L[(SQLite local)]
   L -. fila idempotente .-> A
 ```
@@ -103,15 +105,18 @@ duplica a baixa.
 
 ## Operação offline e sincronização
 
-Há dois níveis diferentes:
+Há três níveis:
 
-1. **Offline no dispositivo:** SQLite armazena leitura e fila de comandos.
-2. **Servidor local por loja:** evolução futura para continuidade completa de
-   PDV quando a internet falhar.
+1. **Mobile:** SQLite guarda leitura e fila de comandos. Não é uma cópia do Postgres.
+2. **Loja instalada:** cada computador tem Postgres local. Sem internet, a venda
+   continua nesse banco.
+3. **Nuvem:** réplica. Só o computador principal publica. Os outros entregam a
+   fila ao principal, com o mesmo id. Id igual com outra criação não substitui
+   o cadastro existente.
 
-Sincronização local–cloud completa exige outbox/inbox, checkpoints, ordenação,
-reprocessamento e regras de conflito por domínio. Não será implementada como
-replicação bidirecional genérica.
+O detalhe está em [SYNC.md](SYNC.md), [INSTALADOR.md](INSTALADOR.md) e no
+[ADR-0008](docs/adr/0008-computador-principal.md). Não é replicação bidirecional
+genérica.
 
 ## Decisões registradas
 
@@ -124,6 +129,7 @@ Manual v1.0. Ver `docs/adr/`:
 - offline mobile = SQLite
 - módulos Nest como camada de aplicação (`SalesService` = dono do pedido)
 - SQL em `000N_*.sql` como fonte da verdade das migrations
+- na loja instalada, só o computador principal publica na nuvem
 
 Plano de execução: [docs/PLANO.md](docs/PLANO.md).
 

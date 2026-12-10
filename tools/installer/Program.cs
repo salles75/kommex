@@ -346,8 +346,11 @@ internal static class KommexInstaller
         private readonly string url;
         private readonly bool local;
         private readonly WebView2 view;
+        private readonly Label waiting;
         private readonly System.Windows.Forms.Timer clock;
+        private readonly DateTime opened = DateTime.UtcNow;
         private string failure;
+        private bool serviceSawRunning;
 
         internal KommexWindow(string url, bool local)
         {
@@ -360,9 +363,20 @@ internal static class KommexInstaller
             MinimumSize = new System.Drawing.Size(1024, 680);
             var iconPath = Path.Combine(InstallDir, "kommex.ico");
             if (File.Exists(iconPath)) Icon = new System.Drawing.Icon(iconPath);
+            BackColor = System.Drawing.Color.FromArgb(244, 246, 248);
             view = new WebView2();
             view.Dock = DockStyle.Fill;
+            view.DefaultBackgroundColor = BackColor;
             Controls.Add(view);
+            waiting = new Label();
+            waiting.Dock = DockStyle.Fill;
+            waiting.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            waiting.Font = new System.Drawing.Font("Segoe UI", 16f);
+            waiting.BackColor = BackColor;
+            waiting.ForeColor = System.Drawing.Color.FromArgb(27, 42, 48);
+            waiting.Text = "Abrindo o Kommex…";
+            Controls.Add(waiting);
+            waiting.BringToFront();
             clock = new System.Windows.Forms.Timer();
             clock.Interval = 300;
             clock.Tick += WaitForPage;
@@ -419,6 +433,7 @@ internal static class KommexInstaller
                 return;
             }
             var core = view.CoreWebView2;
+            view.DefaultBackgroundColor = BackColor;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -447,6 +462,27 @@ internal static class KommexInstaller
             catch (Exception) { }
         }
 
+        private bool ServiceStoppedAfterStart()
+        {
+            try
+            {
+                using (var controller = new ServiceController(ServiceName))
+                {
+                    controller.Refresh();
+                    if (controller.Status == ServiceControllerStatus.Running)
+                    {
+                        serviceSawRunning = true;
+                        return false;
+                    }
+                    return serviceSawRunning && controller.Status == ServiceControllerStatus.Stopped;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
         private void WaitForPage(object sender, EventArgs args)
         {
             if (failure != null)
@@ -456,9 +492,22 @@ internal static class KommexInstaller
                 Close();
                 return;
             }
-            if (view.CoreWebView2 == null || !PageReady(url)) return;
+            if (local && ServiceStoppedAfterStart())
+            {
+                failure = LastServiceError();
+            }
+            if (failure == null && view.CoreWebView2 != null && PageReady(url))
+            {
+                clock.Stop();
+                waiting.Visible = false;
+                view.CoreWebView2.Navigate(url);
+                return;
+            }
+            if (failure == null && DateTime.UtcNow - opened < TimeSpan.FromMinutes(3)) return;
+            if (failure == null) failure = LastServiceError();
             clock.Stop();
-            view.CoreWebView2.Navigate(url);
+            waiting.Text = failure;
+            Fail(failure);
         }
     }
 
@@ -1273,7 +1322,9 @@ internal sealed class KommexService : ServiceBase
         if (File.Exists(stampPath) && File.ReadAllText(stampPath) == stamp && File.Exists(Path.Combine(runtime, "node", "node.exe"))) return;
         if (Directory.Exists(runtime)) KommexInstaller.DeleteTree(runtime);
         Directory.CreateDirectory(runtime);
-        var archivePath = Path.Combine(Path.GetDirectoryName(runtime), "payload.tar");
+        var archivePath = Path.Combine(Path.GetDirectoryName(runtime), "payload-" + Guid.NewGuid().ToString("N") + ".tar");
+        var staleArchive = Path.Combine(Path.GetDirectoryName(runtime), "payload.tar");
+        try { if (File.Exists(staleArchive)) File.Delete(staleArchive); } catch (Exception) { }
         using (var source = File.OpenRead(payload))
         {
             var magic = new byte[MagicLength];
@@ -1346,7 +1397,41 @@ internal sealed class KommexService : ServiceBase
         for (var attempt = 0; attempt < 90 && !File.Exists(Path.Combine(data, "PG_VERSION")); attempt++) Thread.Sleep(1000);
         KommexInstaller.Run(schtasks, "/Delete /TN " + task + " /F", true);
         try { File.Delete(script); } catch (Exception) { }
+        for (var attempt = 0; attempt < 30 && Process.GetProcessesByName("initdb").Length > 0; attempt++) Thread.Sleep(1000);
         if (!File.Exists(Path.Combine(data, "PG_VERSION"))) throw new InvalidOperationException("Não foi possível preparar o banco local.");
+    }
+
+    private static string TrimLog(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        var line = value.Replace("\r", " ").Replace("\n", " ").Trim();
+        if (line.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0) return "";
+        return line.Length > 220 ? line.Substring(0, 220) : line;
+    }
+
+    private static void EnsureDatabaseSettings(string data, int port)
+    {
+        var conf = Path.Combine(data, "postgresql.conf");
+        var kept = new List<string>();
+        if (File.Exists(conf))
+        {
+            foreach (var line in File.ReadAllLines(conf))
+            {
+                var trimmed = line.TrimStart();
+                if (trimmed.StartsWith("listen_addresses", StringComparison.Ordinal)) continue;
+                if (trimmed.StartsWith("port", StringComparison.Ordinal)) continue;
+                if (trimmed.StartsWith("logging_collector", StringComparison.Ordinal)) continue;
+                if (trimmed.StartsWith("log_directory", StringComparison.Ordinal)) continue;
+                if (trimmed.StartsWith("log_filename", StringComparison.Ordinal)) continue;
+                kept.Add(line);
+            }
+        }
+        kept.Add("listen_addresses = '127.0.0.1'");
+        kept.Add("port = " + port.ToString(CultureInfo.InvariantCulture));
+        kept.Add("logging_collector = on");
+        kept.Add("log_directory = 'log'");
+        kept.Add("log_filename = 'kommex.log'");
+        File.WriteAllLines(conf, kept.ToArray());
     }
 
     private void StartDatabase(Seal seal, string runtime)
@@ -1386,19 +1471,20 @@ internal sealed class KommexService : ServiceBase
             {
                 if (File.Exists(passwordFile)) File.Delete(passwordFile);
             }
-            File.AppendAllText(Path.Combine(data, "postgresql.conf"), Environment.NewLine + "listen_addresses = 'localhost'" + Environment.NewLine + "port = " + seal.DbPort.ToString(CultureInfo.InvariantCulture) + Environment.NewLine);
+            File.AppendAllText(Path.Combine(data, "postgresql.conf"), Environment.NewLine + "listen_addresses = '127.0.0.1'" + Environment.NewLine + "port = " + seal.DbPort.ToString(CultureInfo.InvariantCulture) + Environment.NewLine);
         }
-        var conf = Path.Combine(data, "postgresql.conf");
-        if (File.Exists(conf) && File.ReadAllText(conf).IndexOf("logging_collector = on", StringComparison.Ordinal) < 0)
-            File.AppendAllText(conf, Environment.NewLine + "logging_collector = on" + Environment.NewLine + "log_directory = 'log'" + Environment.NewLine + "log_filename = 'kommex.log'" + Environment.NewLine);
+        EnsureDatabaseSettings(data, seal.DbPort);
         if (!WaitForPort(seal.DbPort, 2))
         {
             var control = Path.Combine(bin, "pg_ctl.exe");
-            KommexInstaller.Run(control, "unregister -N KommexPostgres", true);
+            var sc = Path.Combine(Environment.SystemDirectory, "sc.exe");
             string registered;
-            var code = KommexInstaller.RunCaptured(control, "register -N KommexPostgres -D \"" + data + "\" -S auto -U " + KommexInstaller.DatabaseAccount + " -P " + seal.DbAccountPassword, out registered);
-            if (code != 0) throw new InvalidOperationException("Não foi possível preparar o banco local.");
-            KommexInstaller.Run(Path.Combine(Environment.SystemDirectory, "sc.exe"), "start KommexPostgres", true);
+            if (KommexInstaller.RunCaptured(sc, "query KommexPostgres", out registered) != 0)
+            {
+                var code = KommexInstaller.RunCaptured(control, "register -N KommexPostgres -D \"" + data + "\" -S auto -U " + KommexInstaller.DatabaseAccount + " -P \"" + seal.DbAccountPassword + "\"", out registered);
+                if (code != 0) throw new InvalidOperationException("Não foi possível preparar o banco local. " + TrimLog(registered));
+            }
+            KommexInstaller.Run(sc, "start KommexPostgres", true);
             if (!WaitForPort(seal.DbPort, 120)) throw new InvalidOperationException("O banco local não ficou pronto. " + DatabaseLog());
         }
         var password = new Dictionary<string, string> { { "PGPASSWORD", seal.DbPassword } };

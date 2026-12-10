@@ -12,6 +12,7 @@ export interface LanPeer {
   name: string;
   url: string;
   hasUsers: boolean;
+  principal: boolean;
 }
 
 interface HereMessage {
@@ -20,6 +21,7 @@ interface HereMessage {
   name: string;
   url: string;
   hasUsers: boolean;
+  principal: boolean;
 }
 
 @Injectable()
@@ -103,6 +105,49 @@ export class LanDirectory implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  findPrincipal(waitMs = 900): Promise<LanPeer | null> {
+    const socket = this.socket;
+    if (!socket) return Promise.resolve(null);
+    const own = this.ownUrl();
+    return new Promise((resolve) => {
+      const found = new Map<string, LanPeer>();
+      const locals = localAddresses();
+      const onMessage = (message: Buffer, remote: RemoteInfo): void => {
+        const peer = readHere(message);
+        if (!peer?.principal) return;
+        if (locals.has(remote.address)) return;
+        if (own && peer.url.toLowerCase() === own.toLowerCase()) return;
+        const port = peerPort(peer.url);
+        const url = `http://${remote.address}:${port}`;
+        found.set(url, { ...peer, url });
+      };
+      socket.on('message', onMessage);
+      const packet = Buffer.from(JSON.stringify({ v: 1, op: 'find-principal' }));
+      let sent = false;
+      for (const target of broadcastTargets()) {
+        try {
+          socket.send(packet, LAN_PORT, target);
+          sent = true;
+        } catch {
+          // Uma faixa da rede pode recusar o anúncio. As outras continuam.
+        }
+      }
+      if (!sent) {
+        socket.off('message', onMessage);
+        resolve(null);
+        return;
+      }
+      setTimeout(() => {
+        socket.off('message', onMessage);
+        const peers = [...found.values()];
+        if (peers.length > 1) {
+          this.logger.warn('Há mais de um computador principal nesta rede. O primeiro anúncio foi usado.');
+        }
+        resolve(peers[0] ?? null);
+      }, waitMs).unref?.();
+    });
+  }
+
   private async answer(message: Buffer, remote: RemoteInfo): Promise<void> {
     const socket = this.socket;
     const url = this.ownUrl();
@@ -111,6 +156,20 @@ export class LanDirectory implements OnModuleInit, OnModuleDestroy {
     try {
       body = JSON.parse(message.toString('utf8')) as { op?: string; name?: string };
     } catch {
+      return;
+    }
+    if (body.op === 'find-principal') {
+      if (!environment().KOMMEX_PRINCIPAL) return;
+      const company = await this.company();
+      const reply: HereMessage = {
+        v: 1,
+        op: 'here',
+        name: company?.name ?? environment().KOMMEX_LAN_NAME ?? 'Kommex',
+        url,
+        hasUsers: company?.hasUsers ?? false,
+        principal: true,
+      };
+      socket.send(Buffer.from(JSON.stringify(reply)), remote.port, remote.address);
       return;
     }
     if (body.op !== 'find' || typeof body.name !== 'string') return;
@@ -122,6 +181,7 @@ export class LanDirectory implements OnModuleInit, OnModuleDestroy {
       name: company.name,
       url,
       hasUsers: company.hasUsers,
+      principal: environment().KOMMEX_PRINCIPAL === true,
     };
     socket.send(Buffer.from(JSON.stringify(reply)), remote.port, remote.address);
   }
@@ -195,7 +255,12 @@ function readHere(message: Buffer): LanPeer | null {
     if (body.op !== 'here' || body.v !== 1) return null;
     if (typeof body.name !== 'string' || typeof body.url !== 'string') return null;
     if (!body.url.startsWith('http://')) return null;
-    return { name: body.name, url: body.url, hasUsers: Boolean(body.hasUsers) };
+    return {
+      name: body.name,
+      url: body.url,
+      hasUsers: Boolean(body.hasUsers),
+      principal: body.principal === true,
+    };
   } catch {
     return null;
   }

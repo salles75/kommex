@@ -18,6 +18,7 @@ da empresa. A emissão fiscal legal e o portal B2B continuam fora.
 apps/
   api/       API transacional e regras de domínio
   web/       aplicação web e BFF
+  admin/     painel do sistema, separado da loja
   mobile/    Android, iOS e tablets
 packages/
   contracts/ schemas e tipos compartilhados
@@ -61,13 +62,15 @@ pnpm dev
 ## Instaladores
 
 Os instaladores levam a API, o site e um PostgreSQL local para o computador da
-empresa. O banco local fica só nesta máquina e a instalação não pede endereço
-de Postgres. A única pergunta é se este computador é o principal: ele é a
-referência dos números de pedido e de nota. Os outros também guardam uma cópia
-local, invisível, e trocam alterações pela nuvem. A conexão da nuvem entra no
-pacote a partir de `SYNC_DATABASE_URL` no `.env` de quem gera o instalador. As
-contas e a organização nascem no painel `apps/admin` e descem para o programa
-instalado. Se os dados já existem, a reinstalação preserva o banco.
+empresa. A instalação não pede endereço de Postgres. A única pergunta, na
+primeira vez, é se este computador é o principal. Só o principal publica na
+nuvem. Os outros gravam no banco local e enviam a fila ao principal, com o
+mesmo id. A URI da nuvem entra no pacote a partir de `SYNC_DATABASE_URL`. As
+contas nascem no painel `apps/admin`. Se o selo já existe, a reinstalação
+atualiza o programa e preserva banco, escolha e URI.
+
+O detalhe, inclusive o que uma edição do `.env` não altera, está em
+[INSTALADOR.md](INSTALADOR.md).
 
 Os dois usam as mesmas portas: site `53000`, API `58080` e banco `55432`. O site
 aceita outros computadores da rede. A API e o banco escutam só nesta máquina. A
@@ -140,6 +143,7 @@ pnpm build
 - Multi-tenancy é validada no backend; clientes nunca escolhem o tenant por body.
 - Estoque e confirmação de venda são operações transacionais e idempotentes.
 
-Consulte [ARQUITETURA.md](ARQUITETURA.md), [docs/PLANO.md](docs/PLANO.md),
+Consulte [INSTALADOR.md](INSTALADOR.md), [SYNC.md](SYNC.md),
+[ARQUITETURA.md](ARQUITETURA.md), [docs/PLANO.md](docs/PLANO.md),
 [docs/ROADMAP.md](docs/ROADMAP.md) e [docs/adr/](docs/adr/) antes de ampliar o
 domínio.

@@ -12,5 +12,7 @@ Formato: contexto, alternativas, decisão, consequências, impacto.
 | [0004](0004-offline-sqlite.md) | Offline local é SQLite no mobile | accepted |
 | [0005](0005-modulos-nest-como-aplicacao.md) | Módulos Nest são a camada de aplicação | accepted |
 | [0006](0006-migrations-sql.md) | Migrations SQL manuais são a fonte da verdade | accepted |
+| [0007](0007-sync-postgres-local.md) | Postgres local é a fonte; a nuvem é réplica | accepted |
+| [0008](0008-computador-principal.md) | Só o computador principal publica na nuvem | accepted |
 
 Qualquer decisão nova que contradiga o manual ou estes ADRs precisa de um ADR `proposed` antes do código.

@@ -1,16 +1,26 @@
 # Sincronização
 
-O caixa lê e grava no Postgres local. A nuvem é uma réplica. Sem internet, a venda continua. A fila `sync_outbox` espera e sai quando `SYNC_DATABASE_URL` responde.
+Cada computador lê e grava no Postgres local. Sem internet, a venda continua. A nuvem é a réplica publicada pelo computador principal. A instalação está em [INSTALADOR.md](INSTALADOR.md). A decisão está no [ADR-0008](docs/adr/0008-computador-principal.md).
+
+## Quem publica
+
+- Computador principal (`KOMMEX_PRINCIPAL=1`): concentra o sistema e é o único que abre `SYNC_DATABASE_URL`.
+- Outro computador (`KOMMEX_PRINCIPAL=0`): não abre a nuvem. A fila fica local e segue para o principal pela rede, com o mesmo id.
+- Desenvolvimento, sem essa variável: se `SYNC_DATABASE_URL` existir, este processo publica. Isso fica fora do instalador.
+
+Com o principal desligado, o outro computador continua vendendo. A fila espera.
 
 ## Ligar
 
-No `.env` da API, em todos os computadores da mesma empresa:
+No `.env` de desenvolvimento:
 
-- `DATABASE_URL` aponta para o Postgres desta máquina.
-- `SYNC_DATABASE_URL` aponta para o Postgres do Supabase, com o papel `kommex_sync`. Não use a service role: ela ignora o RLS.
-- `APP_SECRETS_KEY` é a mesma em todas as máquinas. Sem isso, certificado e token não abrem.
+- `DATABASE_URL` aponta para o Postgres desta máquina. No Docker, o Compose usa o Postgres local do projeto, não a URI da nuvem.
+- `SYNC_DATABASE_URL` aponta para o Postgres do Supabase. O papel da réplica é `kommex_sync`. A service role ignora o RLS e não entra no cliente.
+- `APP_SECRETS_KEY` é a mesma em todas as máquinas. Sem isso, certificado, token e o encaminhamento entre computadores não abrem.
 - `SYNC_INTERVAL_SECONDS` vale 3 se ficar vazio. Com rede, o worker consulta a nuvem nesse intervalo. Sem rede, a espera dobra até 15 minutos.
-- `SYNC_ORGANIZATION_ID` é o id da organização. No segundo computador, ainda sem dados locais, esse id diz qual empresa puxar.
+- `SYNC_ORGANIZATION_ID` restringe o pull quando está preenchido.
+
+No programa instalado, a API lê o selo. Mudar o `.env` ou gerar outro instalador por cima não troca a URI já gravada.
 
 O dono da tabela no banco local ignora o RLS. O papel da nuvem só enxerga a organização da transação (`app.organization_id`).
 
@@ -27,7 +37,7 @@ A API aplica as migrations também na nuvem na primeira subida com `SYNC_DATABAS
 
 ## O que viaja
 
-Cadastro usa a escrita mais nova (`updated_at`, depois `version`). O lado que perde fica em `sync_conflicts`. A marca de envio é `replica_synced_at`, porque `synced_at` já pertence ao anúncio do marketplace.
+Cadastro usa a escrita mais nova (`updated_at`, depois `version`) só quando a criação é a mesma. A criação é `device_id` e `created_at`. Os dois vazios também contam como a mesma criação. Se um dos dois difere, o id coincidiu por acaso: o registro que já está fica, o id não muda e `sync_conflicts` recebe o motivo de registro diferente. Apagar uma criação diferente também não apaga o outro cadastro. O lado que perde uma edição da mesma criação fica em `sync_conflicts`. A marca de envio é `replica_synced_at`, porque `synced_at` já pertence ao anúncio do marketplace.
 
 Estoque viaja como movimento. O saldo local soma a quantidade. O saldo não é copiado por cima.
 
@@ -67,7 +77,7 @@ SELECT table_name, reason, created_at FROM sync_conflicts ORDER BY created_at DE
 
 O payload da fila contém senha cifrada, certificado e token. Não copie essa consulta para um lugar compartilhado.
 
-A cópia pela rede local fica desligada enquanto `SYNC_DATABASE_URL` existe. Os dois caminhos juntos se atropelam.
+A cópia por snapshot da rede local fica desligada quando `SYNC_DATABASE_URL` existe ou quando o computador não é o principal. O outro computador entrega a fila em `http://<ip-do-principal>:53000/api/sync/relay/inbox` e busca o consolidado em `/api/sync/relay/feed`. A assinatura é HMAC SHA-256 de `carimbo.corpo`, com `APP_SECRETS_KEY`. O carimbo tem de 10 a 16 dígitos e vale 120 segundos. O principal grava com o id original e só então publica na nuvem. Linha de organização ainda desconhecida permanece pendente.
 
 Um PC que ficou dias desligado não trava a venda. O worker repete o pull, em segundo plano, até a página da nuvem vir menor que 100 linhas. Caixa e retirada só abrem depois dessa primeira carga. A tela mostra o progresso.
 
@@ -98,15 +108,17 @@ Durante a troca, este computador fica em manutenção. No fim, a API reconecta o
 
 A nuvem fica pausada durante a importação. O padrão depois é mesclar: puxar o que a nuvem tem de mais novo e não empurrar por cima o que for mais antigo. Enviar o local como fonte pede a palavra `ENVIAR`. O que a nuvem tiver a mais entra em `sync_conflicts`, sem apagar em silêncio. Backup de outra instalação pede assumir este computador, com a série sem colisão, ou somente consultar.
 
-## Se o servidor quebrar
+## Se o principal parar
 
-Este modo não depende de um PC único. Se um computador morre:
+A publicação na nuvem depende do principal. Os outros computadores seguem no banco local e guardam a fila até ele responder.
 
-1. Instale o Kommex em outro PC, no modo em que cada computador tem o próprio banco.
-2. Entre com a mesma organização e as mesmas chaves do `adesao.txt`.
+Se o computador principal for substituído:
+
+1. Instale o Kommex no novo computador como principal.
+2. Entre com a mesma organização. As chaves de JWT e de segredos precisam ser as do pacote, para o encaminhamento e os segredos abrirem.
 3. Em Backup, importe o `.backup` mais recente da pasta local, do pen drive ou do segundo destino.
 4. Escolha assumir esta instalação e mesclar com a nuvem.
-5. Confira em Empresa se a sincronização voltou e se não há conflito de pagamento ou de saldo.
+5. Confira em Empresa se a sincronização voltou e se não há conflito de pagamento, de saldo ou de registro diferente.
 
-O instalador ainda não pergunta o modo na primeira tela. A instalação atual já sobe o banco local e a réplica. O empacotamento do setup fica para o fim.
+A instalação já sobe o banco local. A pergunta do principal só aparece quando ainda não há selo. O pacote Windows atual é o `0.2.0`, descrito em [INSTALADOR.md](INSTALADOR.md).
 

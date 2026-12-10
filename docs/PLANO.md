@@ -2,6 +2,8 @@
 
 Este documento é o plano de engenharia. O [roadmap de produto](ROADMAP.md) resume o estado por fase. Os [ADRs](adr/README.md) travam a stack. O Manual v1.0 em `docs/manual/` é o contrato de domínio; onde o código já divergiu de forma consciente, o ADR vence.
 
+A loja instalada, em dezembro de 2026, segue o [ADR-0008](adr/0008-computador-principal.md) e o [instalador](../INSTALADOR.md): Postgres local em todo computador, publicação na nuvem só pelo principal, id preservado e instalação sem pedir endereço de banco. As etapas abaixo registram como o núcleo foi construído. Não descrevem o wizard antigo.
+
 Princípio de execução: **entregar invariantes, não telas**. Cada etapa só avança com testes do módulo anterior em verde. Refatorar ao tocar o arquivo — não abrir um “epic de cleanup” separado. Código morto sai na etapa em que for encontrado.
 
 ## Estado de partida (setembro 2026)

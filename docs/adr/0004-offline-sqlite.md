@@ -18,7 +18,7 @@ O código já cumpre a intenção. IndexedDB no documento é detalhe de platafor
 
 Consequências:
 Melhora: um modelo de fila já existente.
-Piora: web retaguarda não opera offline (aceitável até o PDV).
+A loja instalada opera offline no Postgres local, no [ADR-0008](0008-computador-principal.md). O navegador sozinho continua sem fila. O mobile continua em SQLite.
 Riscos: tratar cache de leitura como confirmação de estoque — proibido.
 
 Aprovado por: realinhamento Kommex × Manual v1.0

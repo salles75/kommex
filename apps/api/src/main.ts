@@ -4,6 +4,7 @@ import { Logger, RequestMethod } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { AppModule } from './app.module';
 import { ProblemDetailsFilter } from './common/http';
 import { environment } from './config/environment';
@@ -27,6 +28,17 @@ export async function createApplication(): Promise<NestFastifyApplication> {
     exposedHeaders: ['X-Request-Id'],
   });
   const fastify = app.getHttpAdapter().getInstance();
+  fastify.addHook('preParsing', async (request, _reply, payload) => {
+    const path = (request.url ?? '').split('?')[0] ?? '';
+    if (!path.endsWith('/sync/inbox') && !path.endsWith('/sync/feed')) return payload;
+    const chunks: Buffer[] = [];
+    for await (const chunk of payload as AsyncIterable<Buffer | string>) {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    }
+    const raw = Buffer.concat(chunks);
+    (request as { rawBody?: string }).rawBody = raw.toString('utf8');
+    return Readable.from(raw);
+  });
   fastify.addHook('onRequest', async (request, reply) => {
     const header = request.headers['x-request-id'];
     const requestId =

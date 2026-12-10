@@ -10,7 +10,7 @@ Fases alinhadas ao Manual de Engenharia v1.0 §42. Cada fase só avança depois 
 | 3 — Comercial           | Preço, crédito, pedido, desconto                                   | Núcleo de crédito/desconto feito; cotação e comissão ficam fora                                |
 | 4 — Estoque             | Depósitos, endereços, saldos, movimentos, reservas, transferências | Núcleo pronto (WMS-lite)                                                                       |
 | 5 — Operação            | Picking, conferência, expedição                                    | Núcleo no código e na suíte de integração; operação de loja real ainda sem hardware dedicado   |
-| 6 — PDV                 | Caixa, pagamento, offline, cupom                                   | Caixa, pagamento e tela web no código; offline de PDV e TEF continuam fora                     |
+| 6 — PDV                 | Caixa, pagamento, offline, cupom                                   | Caixa e pagamento no código; a loja instalada vende no Postgres local sem internet; TEF continua fora |
 | 7 — Fiscal / financeiro | Emissão e títulos                                                  | XML de compra, snapshot e sandbox de homologação, títulos; emissão legal continua fora         |
 | 8 — B2B / omnichannel   | Portal e canais                                                    | Conectores Mercado Livre e Shopee com outbox de estoque; portal B2B continua fora              |
 | 9 — Inteligência        | BI, automações, IA                                                 | Relatórios operacionais; BI e IA continuam fora                                                 |
