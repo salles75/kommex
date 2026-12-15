@@ -90,7 +90,8 @@ export const ModalPagamentoPDV = forwardRef<
   function finalizar(): void {
     const atual = resumoPagamento(total, valorInformado(dinheiro), valorInformado(cartao), valorInformado(pix));
     if (!atual.coberto || salvando) return;
-    onConcluirRef.current(montarPagamentos(dinheiro, cartao, pix, autorizacao));
+    const cartaoTipo = /d[eé]bito/i.test(rotuloCartao) ? 'DEBITO' : 'CREDITO';
+    onConcluirRef.current(montarPagamentos(dinheiro, cartao, pix, autorizacao, cartaoTipo));
   }
 
   useImperativeHandle(ref, () => ({ finalizar }));
@@ -241,7 +242,7 @@ export const ModalPagamentoPDV = forwardRef<
         <Field
           id="pdv-card"
           label={rotuloCartao ? `Valor no ${rotuloCartao.toLocaleLowerCase('pt-BR')}` : 'Valor no cartão'}
-          hint="Crédito e débito entram no caixa como cartão. A maquininha continua manual."
+          hint="Crédito e débito saem separados no cupom. A maquininha continua manual."
         >
           <Input
             ref={cartaoRef}

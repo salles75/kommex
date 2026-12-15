@@ -14,6 +14,7 @@ import { auditEvents, products, purchaseOrders, suppliers } from '../database/sc
 import { AuthenticatedUser } from '../identity/identity.module';
 import { assertPermission } from '../identity/permissions';
 import { CurrentTenant } from '../tenants/tenants.module';
+import { unitDecimal } from '../common/numeric';
 import { onlyDigits, parseNfeXml, type ParsedNfeItem } from './nfe-parser';
 import { PurchasesService } from './purchases.service';
 
@@ -84,15 +85,16 @@ export class NfeService {
     const xmlHash = createHash('sha256').update(input.xml.trim()).digest('hex');
     const createMissingSupplier = input.createMissingSupplier ?? true;
     const createMissingProducts = input.createMissingProducts ?? true;
+    const updateExistingBySku = input.updateExistingBySku ?? false;
+    if (updateExistingBySku) {
+      assertPermission(principal, 'purchases.status');
+    }
     const itemOverrides = new Map((input.items ?? []).map((item) => [item.itemNumber, item]));
 
     const existing = await this.findImported(principal.organizationId, parsed.accessKey);
     if (existing) {
       if (existing.idempotencyKey === input.idempotencyKey) {
-        return {
-          ...(await this.purchases.detail(principal.organizationId, existing.id)),
-          idempotent: true,
-        };
+        return this.finishImported(principal, existing.id, updateExistingBySku, true);
       }
       throw new DomainError('This NF-e was already imported', HttpStatus.CONFLICT);
     }
@@ -109,7 +111,11 @@ export class NfeService {
     const lines: Array<{ productId: string; quantity: number; unitCost: number }> = [];
     for (const item of parsed.items) {
       const override = itemOverrides.get(item.itemNumber);
-      let productId = override?.productId ?? this.matchProduct(item, catalog)?.product.id;
+      const match = override?.productId ? null : this.matchProduct(item, catalog);
+      let productId = override?.productId ?? match?.product.id;
+      if (updateExistingBySku && match?.kind === 'SKU' && productId) {
+        await this.updateProductFromNfe(principal, productId, item);
+      }
       if (!productId && (override?.createProduct || (createMissingProducts && !override))) {
         const created = await this.createProduct(principal, item);
         catalog.push(created);
@@ -140,7 +146,7 @@ export class NfeService {
       }
     }
 
-    return this.purchases.create(
+    const created = await this.purchases.create(
       principal,
       {
         supplierId: supplier.id,
@@ -157,6 +163,26 @@ export class NfeService {
         nfeXmlSha256: xmlHash,
       },
     );
+    return this.finishImported(principal, created.id, updateExistingBySku, false);
+  }
+
+  private async finishImported(
+    principal: AuthenticatedUser,
+    orderId: string,
+    updateExistingBySku: boolean,
+    replay: boolean,
+  ) {
+    const current = await this.purchases.detail(principal.organizationId, orderId);
+    if (!updateExistingBySku) {
+      return { ...current, idempotent: replay };
+    }
+    if (current.status === 'DRAFT') {
+      await this.purchases.approve(principal, orderId);
+    }
+    if (current.status === 'DRAFT' || current.status === 'APPROVED') {
+      return this.purchases.receive(principal, orderId);
+    }
+    return { ...current, idempotent: replay };
   }
 
   private async findImported(organizationId: string, accessKey: string) {
@@ -212,6 +238,10 @@ export class NfeService {
     item: ParsedNfeItem,
     catalog: MatchedProduct[],
   ): { kind: 'SKU' | 'BARCODE'; product: MatchedProduct } | null {
+    const bySku = catalog.find((product) => product.sku.toLowerCase() === item.sku.toLowerCase());
+    if (bySku) {
+      return { kind: 'SKU', product: bySku };
+    }
     if (item.barcode) {
       const byBarcode = catalog.find(
         (product) => product.barcode && onlyDigits(product.barcode) === item.barcode,
@@ -220,8 +250,36 @@ export class NfeService {
         return { kind: 'BARCODE', product: byBarcode };
       }
     }
-    const bySku = catalog.find((product) => product.sku.toLowerCase() === item.sku.toLowerCase());
-    return bySku ? { kind: 'SKU', product: bySku } : null;
+    return null;
+  }
+
+  private async updateProductFromNfe(
+    principal: AuthenticatedUser,
+    productId: string,
+    item: ParsedNfeItem,
+  ) {
+    const name = item.name.trim().slice(0, 160);
+    await this.database.db
+      .update(products)
+      .set({
+        ...(name ? { name } : {}),
+        unit: item.unit,
+        ...(item.ncm ? { ncm: item.ncm } : {}),
+        ...(item.barcode ? { barcode: item.barcode.slice(0, 80) } : {}),
+        costPrice: unitDecimal(item.unitCost).toFixed(4),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(products.organizationId, principal.organizationId), eq(products.id, productId)));
+    await this.database.db.insert(auditEvents).values(
+      this.audit.event({
+        organizationId: principal.organizationId,
+        actorUserId: principal.userId,
+        action: 'product.updated',
+        entityType: 'product',
+        entityId: productId,
+        payload: { source: 'nfe', sku: item.sku },
+      }),
+    );
   }
 
   private async createSupplier(

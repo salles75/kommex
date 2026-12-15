@@ -2106,6 +2106,115 @@ describe('Kommex API integration', () => {
     ]);
   });
 
+  it('updates an existing SKU from the NF-e and adds the invoice quantity to stock', async () => {
+    const token = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
+    const existing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/products',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        sku: 'NFE-EXISTE',
+        name: 'Nome antigo',
+        price: 20,
+        costPrice: 1,
+        trackStock: true,
+      },
+    });
+    expect(existing.statusCode).toBe(201);
+    const existingId = existing.json().id as string;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe">
+        <NFe>
+          <infNFe Id="NFe35200112345678000199550010000000991234567890">
+            <ide><nNF>99</nNF><serie>1</serie><dhEmi>2026-09-08T10:00:00-03:00</dhEmi></ide>
+            <emit><CNPJ>22333444000181</CNPJ><xNome>Fornecedor NF-e</xNome></emit>
+            <det nItem="1">
+              <prod>
+                <cProd>NFE-EXISTE</cProd>
+                <cEAN>7891234567895</cEAN>
+                <xProd>Nome da nota</xProd>
+                <NCM>87654321</NCM>
+                <uCom>CX</uCom>
+                <qCom>2.0000</qCom>
+                <vUnCom>7.5000</vUnCom>
+                <vProd>15.00</vProd>
+              </prod>
+            </det>
+            <det nItem="2">
+              <prod>
+                <cProd>NFE-NOVO</cProd>
+                <cEAN>SEM GTIN</cEAN>
+                <xProd>Produto novo da nota</xProd>
+                <NCM>12345678</NCM>
+                <uCom>UN</uCom>
+                <qCom>4.0000</qCom>
+                <vUnCom>3.0000</vUnCom>
+                <vProd>12.00</vProd>
+              </prod>
+            </det>
+          </infNFe>
+        </NFe>
+      </nfeProc>`;
+    const preview = await app.inject({
+      method: 'POST',
+      url: '/api/v1/purchases/nfe/preview',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { xml },
+    });
+    expect(preview.statusCode).toBe(201);
+    expect(preview.json().items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sku: 'NFE-EXISTE', match: 'SKU', productId: existingId }),
+        expect.objectContaining({ sku: 'NFE-NOVO', match: 'NONE', productId: null }),
+      ]),
+    );
+    const imported = await app.inject({
+      method: 'POST',
+      url: '/api/v1/purchases/nfe/import',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        xml,
+        warehouseId: warehouseA,
+        idempotencyKey: 'ops-nfe-update-sku-0001',
+        createMissingSupplier: true,
+        createMissingProducts: true,
+        updateExistingBySku: true,
+      },
+    });
+    expect(imported.statusCode).toBe(201);
+    expect(imported.json()).toMatchObject({ status: 'RECEIVED' });
+
+    const db = app.get(DatabaseService).db;
+    const [updated] = await db
+      .select()
+      .from(products)
+      .where(eq(products.id, existingId));
+    expect(updated).toMatchObject({
+      name: 'Nome da nota',
+      unit: 'CX',
+      ncm: '87654321',
+      barcode: '7891234567895',
+    });
+    expect(Number(updated?.price)).toBe(20);
+    expect(Number(updated?.costPrice)).toBe(7.5);
+    const [created] = await db
+      .select()
+      .from(products)
+      .where(and(eq(products.organizationId, organizationA), eq(products.sku, 'NFE-NOVO')));
+    expect(created?.name).toBe('Produto novo da nota');
+    const existingBalance = await db.query.stockBalances.findFirst({
+      where: and(eq(stockBalances.warehouseId, warehouseA), eq(stockBalances.productId, existingId)),
+    });
+    const createdBalance = await db.query.stockBalances.findFirst({
+      where: and(
+        eq(stockBalances.warehouseId, warehouseA),
+        eq(stockBalances.productId, created!.id),
+      ),
+    });
+    expect(Number(existingBalance?.quantity)).toBe(2);
+    expect(Number(createdBalance?.quantity)).toBe(4);
+  });
+
   it('blocks sales for inactive customers and over-limit credit', async () => {
     const token = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
     const product = await app.inject({

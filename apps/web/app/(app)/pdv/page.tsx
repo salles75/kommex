@@ -2,11 +2,8 @@
 
 import {
   IconCash,
-  IconCashBanknote,
   IconCircleCheck,
-  IconCreditCard,
   IconPlayerPause,
-  IconQrcode,
   IconSearch,
   IconX,
 } from '@tabler/icons-react';
@@ -610,7 +607,14 @@ export default function PdvPage(): React.ReactNode {
       return;
     }
     const tenders = pagamentos.map((item) => ({
-      method: item.forma === 'DINHEIRO' ? ('CASH' as const) : item.forma === 'CARTAO' ? ('CARD' as const) : ('PIX' as const),
+      method:
+        item.forma === 'DINHEIRO'
+          ? ('CASH' as const)
+          : item.forma === 'PIX'
+            ? ('PIX' as const)
+            : item.cartao === 'DEBITO'
+              ? ('DEBIT' as const)
+              : ('CARD' as const),
       amount: item.valor,
       ...(item.autorizacao ? { authorizationCode: item.autorizacao } : {}),
     }));
@@ -816,32 +820,6 @@ export default function PdvPage(): React.ReactNode {
     },
   });
 
-  const recebimentoRef = useRef({
-    dinheiro: () => {},
-    cartao: () => {},
-    pix: () => {},
-  });
-  recebimentoRef.current = {
-    dinheiro: () => abrirRecebimento('DINHEIRO'),
-    cartao: () => abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' }),
-    pix: () => abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) }),
-  };
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || pagamento) return;
-      if (event.key !== '1' && event.key !== '2' && event.key !== '3') return;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && isTypingField(active)) return;
-      event.preventDefault();
-      if (event.key === '1') recebimentoRef.current.dinheiro();
-      if (event.key === '2') recebimentoRef.current.cartao();
-      if (event.key === '3') recebimentoRef.current.pix();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [pagamento]);
-
   const cloud = useSyncStatus(() => {
     void loadSales()
       .then((orders) => {
@@ -872,9 +850,6 @@ export default function PdvPage(): React.ReactNode {
     { tecla: 'F1', nome: 'Buscar', icon: IconSearch, run: () => { setAlvo('codigo'); buscaRef.current?.focus(); } },
     { tecla: 'F7', nome: 'Espera', icon: IconPlayerPause, run: () => void holdSale() },
     { tecla: 'F8', nome: 'Pagamento', icon: IconCash, run: () => abrirPagamento() },
-    { tecla: '1', nome: 'Dinheiro', icon: IconCashBanknote, run: () => recebimentoRef.current.dinheiro() },
-    { tecla: '2', nome: 'Cartão', icon: IconCreditCard, run: () => recebimentoRef.current.cartao() },
-    { tecla: '3', nome: 'Pix', icon: IconQrcode, run: () => recebimentoRef.current.pix() },
     {
       tecla: 'F10',
       nome: 'Fechar',

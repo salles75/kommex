@@ -120,7 +120,7 @@ export async function recordSalePayments(
       amount: databaseDecimal(tender.amount, 'amount'),
       voucherId: tender.voucherId,
       authorizationCode:
-        tender.method === 'CARD' && tender.authorizationCode?.trim()
+        (tender.method === 'CARD' || tender.method === 'DEBIT') && tender.authorizationCode?.trim()
           ? tender.authorizationCode.trim().slice(0, 40)
           : null,
       createdBy: principal.userId,
@@ -186,7 +186,7 @@ export async function sessionSalesSummary(
   const tenders = await tx.execute<{ pix: string; card: string; credit: string }>(sql`
     select
       coalesce(sum(amount) filter (where method = 'PIX'), 0) as pix,
-      coalesce(sum(amount) filter (where method = 'CARD'), 0) as card,
+      coalesce(sum(amount) filter (where method in ('CARD', 'DEBIT')), 0) as card,
       coalesce(sum(amount) filter (where method = 'STORE_CREDIT'), 0) as credit
     from sale_payments
     where organization_id = ${organizationId} and cash_session_id = ${session.id}

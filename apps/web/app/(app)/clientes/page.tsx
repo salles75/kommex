@@ -5,17 +5,60 @@ import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ColumnFilter } from '@/components/ui/column-filter';
 import { CountLabel, EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
+import { calendarDay, rowMatchesColumns, type ColumnDef } from '@/lib/column-filter';
+import { formatDate } from '@/lib/format';
 import { customerResource, loadCustomers } from '@/lib/screen-data';
+import type { CustomerView } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 import { useRenderWindow } from '@/components/ui/render-window';
 
+const customerColumns: Array<ColumnDef<CustomerView>> = [
+  { id: 'name', label: 'Cliente', value: (customer) => customer.name },
+  { id: 'tradeName', label: 'Nome fantasia', value: (customer) => customer.tradeName ?? '' },
+  {
+    id: 'kind',
+    label: 'Tipo',
+    value: (customer) => customer.kind,
+    labelOf: (value) => (value === 'COMPANY' ? 'Pessoa jurídica' : 'Pessoa física'),
+  },
+  { id: 'document', label: 'Documento', value: (customer) => customer.document ?? '' },
+  { id: 'email', label: 'E-mail', value: (customer) => customer.email ?? '' },
+  { id: 'phone', label: 'Telefone', value: (customer) => customer.mobile ?? customer.phone ?? '' },
+  { id: 'city', label: 'Cidade', value: (customer) => customer.city ?? '' },
+  { id: 'state', label: 'UF', value: (customer) => customer.state ?? '' },
+  {
+    id: 'status',
+    label: 'Status',
+    value: (customer) => customer.status,
+    labelOf: (value) => (value === 'ACTIVE' ? 'Ativo' : value === 'BLOCKED' ? 'Bloqueado' : 'Inativo'),
+  },
+  {
+    id: 'created',
+    label: 'Dt. criação',
+    value: (customer) => calendarDay(customer.createdAt),
+    labelOf: (value) => (value ? formatDate(value) : 'Não informada'),
+  },
+  {
+    id: 'updated',
+    label: 'Dt. atualização',
+    value: (customer) => calendarDay(customer.updatedAt),
+    labelOf: (value) => (value ? formatDate(value) : 'Não informada'),
+  },
+];
+
+function customerStatusLabel(status: CustomerView['status']): string {
+  if (status === 'ACTIVE') return 'Ativo';
+  if (status === 'BLOCKED') return 'Bloqueado';
+  return 'Inativo';
+}
+
 export default function CustomersPage(): React.ReactNode {
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('ALL');
-  const [kind, setKind] = useState('ALL');
+  const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
   const loader = useCallback(() => loadCustomers(), []);
   const { data, error, loading, reload } = useResource(loader, customerResource);
   const filtered = useMemo(
@@ -27,13 +70,9 @@ export default function CustomersPage(): React.ReactNode {
           [customer.name, customer.tradeName, customer.code, customer.document, customer.email]
             .filter(Boolean)
             .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term));
-        return (
-          matchesTerm &&
-          (status === 'ALL' || customer.status === status) &&
-          (kind === 'ALL' || customer.kind === kind)
-        );
+        return matchesTerm && rowMatchesColumns(customer, customerColumns, columnFilters);
       }),
-    [data, kind, search, status],
+    [columnFilters, data, search],
   );
   const { visible, sentinel } = useRenderWindow(filtered);
 
@@ -58,29 +97,14 @@ export default function CustomersPage(): React.ReactNode {
           searchPlaceholder="Buscar: nome, código, documento, e-mail"
           searchValue={search}
           onSearchChange={setSearch}
-          filters={[
-            {
-              id: 'customer-kind-filter',
-              value: kind,
-              onChange: setKind,
-              options: [
-                { value: 'ALL', label: 'Todos os tipos' },
-                { value: 'PERSON', label: 'Pessoa física' },
-                { value: 'COMPANY', label: 'Pessoa jurídica' },
-              ],
-            },
-            {
-              id: 'customer-status-filter',
-              value: status,
-              onChange: setStatus,
-              options: [
-                { value: 'ALL', label: 'Todos os status' },
-                { value: 'ACTIVE', label: 'Ativos' },
-                { value: 'INACTIVE', label: 'Inativos' },
-                { value: 'BLOCKED', label: 'Bloqueados' },
-              ],
-            },
-          ]}
+          extra={
+            <ColumnFilter
+              rows={data ?? []}
+              columns={customerColumns}
+              selected={columnFilters}
+              onChange={setColumnFilters}
+            />
+          }
           count={<CountLabel loading={loading} value={filtered.length} singular="cliente" plural="clientes" />}
         />
       }
@@ -145,13 +169,16 @@ export default function CustomersPage(): React.ReactNode {
                         customer.phone ??
                         'Contato não informado'}
                     </span>
+                    <span className="mt-1 block text-xs text-muted">
+                      Criado {formatDate(customer.createdAt)} · Atualizado {formatDate(customer.updatedAt)}
+                    </span>
                   </span>
                   <IconChevronRight className="mt-1 size-4 shrink-0 text-muted" />
                 </Link>
               ))}
             </div>
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[900px] text-left text-sm">
+              <table className="w-full min-w-[1180px] text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-surface-subtle text-xs uppercase tracking-wide text-muted">
                   <tr>
                     <th className="px-3 py-2 font-semibold">Cliente</th>
@@ -159,6 +186,8 @@ export default function CustomersPage(): React.ReactNode {
                     <th className="px-3 py-2 font-semibold">Contato</th>
                     <th className="px-3 py-2 font-semibold">Localidade</th>
                     <th className="px-3 py-2 font-semibold">Status</th>
+                    <th className="px-3 py-2 font-semibold">Dt. criação</th>
+                    <th className="px-3 py-2 font-semibold">Dt. atualização</th>
                     <th className="px-3 py-2 text-right font-semibold">Ações</th>
                   </tr>
                 </thead>
@@ -200,13 +229,11 @@ export default function CustomersPage(): React.ReactNode {
                                 : 'neutral'
                           }
                         >
-                          {customer.status === 'ACTIVE'
-                            ? 'Ativo'
-                            : customer.status === 'BLOCKED'
-                              ? 'Bloqueado'
-                              : 'Inativo'}
+                          {customerStatusLabel(customer.status)}
                         </Badge>
                       </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(customer.createdAt)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(customer.updatedAt)}</td>
                       <td className="px-3 py-2 text-right">
                         <Button variant="ghost" asChild className="min-h-9 px-3">
                           <Link

@@ -8,7 +8,7 @@ export const PAYMENT_SHORT = 'PAYMENT_SHORT';
 export const PAYMENT_EXCEEDS = 'PAYMENT_EXCEEDS';
 
 export interface TenderLine {
-  method: 'CASH' | 'PIX' | 'CARD' | 'STORE_CREDIT';
+  method: 'CASH' | 'PIX' | 'CARD' | 'DEBIT' | 'STORE_CREDIT';
   amount: Decimal.Value;
 }
 

@@ -18,6 +18,7 @@ export interface ListToolbarProps {
   searchValue: string;
   onSearchChange: (value: string) => void;
   filters?: ListToolbarFilter[];
+  extra?: ReactNode;
   extraSearch?: {
     id: string;
     placeholder: string;
@@ -33,6 +34,7 @@ export function ListToolbar({
   searchValue,
   onSearchChange,
   filters = [],
+  extra,
   extraSearch,
   count,
 }: ListToolbarProps): ReactNode {
@@ -79,6 +81,7 @@ export function ListToolbar({
             ))}
           </Select>
         ))}
+        {extra}
         <div className="shrink-0 text-sm text-muted md:ml-auto">{count}</div>
       </div>
     </Card>

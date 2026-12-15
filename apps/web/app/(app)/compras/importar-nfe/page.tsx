@@ -27,6 +27,7 @@ export default function ImportNfePage(): React.ReactNode {
   const [warehouseId, setWarehouseId] = useState('');
   const [createMissingSupplier, setCreateMissingSupplier] = useState(true);
   const [createMissingProducts, setCreateMissingProducts] = useState(true);
+  const [updateExistingBySku, setUpdateExistingBySku] = useState(true);
   const [preview, setPreview] = useState<NfePreviewView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState<'preview' | 'import' | null>(null);
@@ -73,6 +74,7 @@ export default function ImportNfePage(): React.ReactNode {
           idempotencyKey: createIdempotencyKey(),
           createMissingSupplier,
           createMissingProducts,
+          updateExistingBySku,
         }),
       })) as { id?: string };
       router.push(created.id ? `/compras/${created.id}` : '/compras');
@@ -88,7 +90,7 @@ export default function ImportNfePage(): React.ReactNode {
     <div className="space-y-6">
       <PageHeader
         title="Importar NF-e"
-        description="Leia o XML do fornecedor e gere a compra em rascunho. O estoque só entra no recebimento."
+        description="Leia o XML do fornecedor. O mesmo código (SKU) atualiza o cadastro; um código novo cadastra o produto. A quantidade da nota soma no estoque."
       />
       <InventoryNav />
       {!importNfe.allowed ? (
@@ -145,6 +147,21 @@ export default function ImportNfePage(): React.ReactNode {
               />
               Cadastrar produtos não encontrados (código da NF vira o código da loja)
             </label>
+            <label className="flex min-h-11 items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1 size-4 accent-primary"
+                checked={updateExistingBySku}
+                onChange={(event) => setUpdateExistingBySku(event.target.checked)}
+              />
+              <span>
+                Se o código (SKU) já existe, atualiza o cadastro e soma a quantidade no estoque.
+                <span className="mt-1 block text-muted">
+                  Entram o nome, a unidade, o NCM, o código de barras e o custo da nota. O preço de
+                  venda do item que já existe permanece. A quantidade soma no depósito escolhido.
+                </span>
+              </span>
+            </label>
             {error ? <InlineAlert>{error}</InlineAlert> : null}
             <div className="flex flex-wrap gap-2">
               <Button onClick={runPreview} disabled={!xml || working !== null} aria-busy={working === 'preview'}>
@@ -161,8 +178,8 @@ export default function ImportNfePage(): React.ReactNode {
           <h2 className="text-lg font-semibold">Como funciona</h2>
           <div className="mt-4 space-y-3 text-sm leading-relaxed text-muted">
             <p>1. O sistema lê emitente, chave e itens da NF-e.</p>
-            <p>2. Cruza o CNPJ com o fornecedor e o código/EAN com o catálogo.</p>
-            <p>3. A compra entra como rascunho para você aprovar e receber.</p>
+            <p>2. O mesmo código (SKU) reconhece o produto que já existe. Código novo vira cadastro.</p>
+            <p>3. Com a opção ligada, a quantidade da nota soma no estoque do depósito.</p>
           </div>
         </Card>
       </div>
@@ -222,11 +239,13 @@ export default function ImportNfePage(): React.ReactNode {
                     </td>
                     <td className="px-5 py-4">
                       <Badge tone={item.match === 'NONE' ? 'warning' : 'success'}>
-                        {item.match === 'NONE'
-                          ? createMissingProducts
-                            ? 'Novo produto'
-                            : 'Sem vínculo'
-                          : item.productName}
+                        {item.match === 'SKU' && updateExistingBySku
+                          ? 'Atualizar pelo código'
+                          : item.match === 'NONE'
+                            ? createMissingProducts
+                              ? 'Novo cadastro'
+                              : 'Sem vínculo'
+                            : item.productName}
                       </Badge>
                     </td>
                     <td className="px-5 py-4 text-right tabular-nums">
@@ -248,7 +267,11 @@ export default function ImportNfePage(): React.ReactNode {
                 (!createMissingProducts && preview.unmatchedCount > 0)
               }
             >
-              {working === 'import' ? 'Importando...' : 'Gerar compra em rascunho'}
+              {working === 'import'
+                ? 'Importando...'
+                : updateExistingBySku
+                  ? 'Importar e lançar estoque'
+                  : 'Gerar compra em rascunho'}
             </Button>
           </div>
         </Card>

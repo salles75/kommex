@@ -3,7 +3,8 @@ import type { PrintDocument } from '@kommex/contracts';
 const METHODS: Record<string, string> = {
   CASH: 'Dinheiro',
   PIX: 'PIX',
-  CARD: 'Cartao',
+  CARD: 'Cartao de credito',
+  DEBIT: 'Cartao de debito',
   STORE_CREDIT: 'Credito da loja',
 };
 

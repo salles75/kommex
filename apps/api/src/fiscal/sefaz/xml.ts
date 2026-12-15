@@ -58,6 +58,18 @@ export type FiscalNoteInput = {
   cscToken: string | null;
   purpose?: 'SALE' | 'SALE_RETURN' | 'PURCHASE_RETURN';
   referencedAccessKey?: string | null;
+  payments?: FiscalPayment[];
+  change?: string;
+};
+
+export type FiscalPayment = { method: string; amount: string };
+
+const TENDER: Record<string, { code: string; card: boolean }> = {
+  CASH: { code: '01', card: false },
+  PIX: { code: '17', card: false },
+  CARD: { code: '03', card: true },
+  DEBIT: { code: '04', card: true },
+  STORE_CREDIT: { code: '05', card: false },
 };
 
 function esc(value: string): string {
@@ -210,13 +222,91 @@ export function renderInfNFe(input: FiscalNoteInput): { inf: string; icmsBase: s
   });
   const paymentXml = devolution
     ? '<pag><detPag><tPag>90</tPag><vPag>0.00</vPag></detPag></pag>'
-    : `<pag><detPag><tPag>${input.kind === 'NFCE' ? '01' : '99'}</tPag>${input.kind === 'NFE' ? '<xPag>Pagamento informado no pedido</xPag>' : ''}<vPag>${ibsDocument.invoiceTotal}</vPag></detPag></pag>`;
+    : paymentGroup({
+        kind: input.kind,
+        total: ibsDocument.invoiceTotal,
+        payments: input.payments,
+        change: input.change,
+      });
   const customer =
     input.customer == null
       ? ''
       : `<dest>${digits(input.customer.document).length === 14 ? `<CNPJ>${digits(input.customer.document)}</CNPJ>` : `<CPF>${digits(input.customer.document)}</CPF>`}<xNome>${esc(homologation ? HOMOLOGATION_NAME : input.customer.name)}</xNome>${address(input.customer, 'enderDest')}<indIEDest>${input.customer.taxPayerType === 'CONTRIBUTOR' ? '1' : input.customer.taxPayerType === 'EXEMPT' ? '2' : '9'}</indIEDest>${input.customer.taxPayerType === 'CONTRIBUTOR' && input.customer.stateRegistration ? `<IE>${esc(input.customer.stateRegistration)}</IE>` : ''}</dest>`;
   const inf = `<infNFe xmlns="http://www.portalfiscal.inf.br/nfe" Id="NFe${input.accessKey}" versao="4.00"><ide><cUF>${input.issuer.cityCode.slice(0, 2)}</cUF><cNF>${input.accessKey.slice(35, 43)}</cNF><natOp>${esc(input.nature)}</natOp><mod>${model}</mod><serie>${Number(input.series)}</serie><nNF>${input.number}</nNF><dhEmi>${input.emittedAt}</dhEmi><tpNF>${tpNf}</tpNF><idDest>${input.interstate ? '2' : '1'}</idDest><cMunFG>${input.issuer.cityCode}</cMunFG><tpImp>${model === '65' ? '4' : '1'}</tpImp><tpEmis>1</tpEmis><cDV>${input.accessKey.slice(43)}</cDV><tpAmb>${tpAmb}</tpAmb><finNFe>${finNFe}</finNFe><indFinal>${model === '65' || input.customer?.taxPayerType !== 'CONTRIBUTOR' ? '1' : '0'}</indFinal><indPres>${model === '65' ? '1' : '2'}</indPres><procEmi>0</procEmi><verProc>Kommex</verProc>${reference}</ide><emit><CNPJ>${digits(input.issuer.document)}</CNPJ><xNome>${esc(input.issuer.name)}</xNome>${address(input.issuer, 'enderEmit')}<IE>${esc(input.issuer.stateRegistration ?? '')}</IE><CRT>${input.crt}</CRT></emit>${customer}${items}<total><ICMSTot><vBC>${money(icmsBase)}</vBC><vICMS>${money(icmsAmount)}</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>${money(input.total)}</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>0.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>${money(pisAmount)}</vPIS><vCOFINS>${money(cofinsAmount)}</vCOFINS><vOutro>0.00</vOutro><vNF>${ibsDocument.invoiceTotal}</vNF></ICMSTot>${ibsDocument.xml}</total><transp><modFrete>9</modFrete></transp>${paymentXml}<infAdic><infCpl>${esc(complement)}</infCpl></infAdic></infNFe>`;
   return { inf, icmsBase: money(icmsBase), icms: money(icmsAmount), pis: money(pisAmount), cofins: money(cofinsAmount) };
+}
+
+function paymentGroup(input: {
+  kind: 'NFCE' | 'NFE';
+  total: string;
+  payments?: FiscalPayment[];
+  change?: string;
+}): string {
+  if (!input.payments) {
+    const description = input.kind === 'NFE' ? '<xPag>Pagamento informado no pedido</xPag>' : '';
+    return `<pag><detPag><tPag>${input.kind === 'NFCE' ? '01' : '99'}</tPag>${description}<vPag>${money(input.total)}</vPag></detPag></pag>`;
+  }
+
+  const note = new Decimal(money(input.total));
+  const recorded = input.payments
+    .map((payment) => ({ method: payment.method, amount: new Decimal(payment.amount || 0) }))
+    .filter((payment) => payment.amount.gt(0));
+  const tendered = recorded.reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
+  const cash = recorded
+    .filter((payment) => payment.method === 'CASH')
+    .reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
+  const change = Decimal.min(Decimal.max(new Decimal(input.change || 0), 0), cash);
+  const applied = Decimal.max(tendered.minus(change), 0);
+
+  type Line = { code: string; amount: Decimal; description?: string; card: boolean };
+  const asLine = (method: string, amount: Decimal): Line => {
+    const known = TENDER[method];
+    if (known) return { code: known.code, amount, card: known.card };
+    return { code: '99', amount, description: method.slice(0, 60) || 'Outros', card: false };
+  };
+
+  let lines: Line[];
+  let troco = new Decimal(0);
+  if (!recorded.length) {
+    lines = [{ code: '99', amount: note, description: 'A prazo', card: false }];
+  } else if (applied.lte(note)) {
+    lines = recorded.map((payment) => asLine(payment.method, payment.amount));
+    const remainder = note.minus(applied);
+    if (remainder.gt(0)) lines.push({ code: '99', amount: remainder, description: 'A prazo', card: false });
+    troco = change;
+  } else {
+    const parts = share(note, recorded.map((payment) => payment.amount));
+    lines = recorded.map((payment, index) => asLine(payment.method, parts[index] ?? new Decimal(0)));
+  }
+
+  lines = lines.filter((line) => line.amount.gt(0));
+  if (!lines.length) lines = [{ code: '99', amount: note, description: 'Nao informado', card: false }];
+
+  const rounded = lines.map((line) => ({ ...line, amount: new Decimal(money(line.amount)) }));
+  const target = note.plus(new Decimal(money(troco)));
+  const drift = target.minus(rounded.reduce((sum, line) => sum.plus(line.amount), new Decimal(0)));
+  const last = rounded[rounded.length - 1]!;
+  last.amount = last.amount.plus(drift);
+
+  const det = rounded
+    .map((line) => {
+      const description = line.code === '99' ? `<xPag>${esc((line.description || 'Outros').slice(0, 60))}</xPag>` : '';
+      const card = line.card ? '<card><tpIntegra>2</tpIntegra></card>' : '';
+      return `<detPag><tPag>${line.code}</tPag>${description}<vPag>${money(line.amount)}</vPag>${card}</detPag>`;
+    })
+    .join('');
+  const trocoXml = troco.gt(0) ? `<vTroco>${money(troco)}</vTroco>` : '';
+  return `<pag>${det}${trocoXml}</pag>`;
+}
+
+function share(total: Decimal, parts: Decimal[]): Decimal[] {
+  const base = parts.reduce((sum, part) => sum.plus(part), new Decimal(0));
+  if (base.lte(0)) return parts.map(() => new Decimal(0));
+  const raw = parts.map((part) => total.mul(part).div(base).toDecimalPlaces(2, Decimal.ROUND_HALF_UP));
+  const drift = total.minus(raw.reduce((sum, part) => sum.plus(part), new Decimal(0)));
+  const last = raw.length - 1;
+  raw[last] = raw[last]!.plus(drift);
+  return raw;
 }
 
 export function assembleNFe(input: FiscalNoteInput, signature: string): string {

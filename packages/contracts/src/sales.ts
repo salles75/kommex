@@ -48,7 +48,7 @@ export const confirmSalesOrderRequestSchema = z.preprocess(
         .array(
           z
             .object({
-              method: z.enum(['CASH', 'PIX', 'CARD', 'STORE_CREDIT']),
+              method: z.enum(['CASH', 'PIX', 'CARD', 'DEBIT', 'STORE_CREDIT']),
               amount: decimalInputSchema.positive(),
               voucherId: uuidSchema.optional(),
               authorizationCode: z.string().trim().min(1).max(40).optional(),

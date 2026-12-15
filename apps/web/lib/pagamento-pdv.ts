@@ -6,6 +6,7 @@ export interface PagamentoFechamento {
   forma: FormaPagamento;
   valor: number;
   autorizacao?: string;
+  cartao?: 'CREDITO' | 'DEBITO';
 }
 
 export interface ResumoPagamento {
@@ -46,6 +47,7 @@ export function montarPagamentos(
   cartao: string,
   pix: string,
   autorizacao: string,
+  cartaoTipo: 'CREDITO' | 'DEBITO' = 'CREDITO',
 ): PagamentoFechamento[] {
   const linhas: PagamentoFechamento[] = [];
   const cash = valorInformado(dinheiro);
@@ -53,7 +55,14 @@ export function montarPagamentos(
   const pixValor = valorInformado(pix);
   const nsu = autorizacao.trim();
   if (cash > 0) linhas.push({ forma: 'DINHEIRO', valor: cash });
-  if (card > 0) linhas.push({ forma: 'CARTAO', valor: card, ...(nsu ? { autorizacao: nsu } : {}) });
+  if (card > 0) {
+    linhas.push({
+      forma: 'CARTAO',
+      valor: card,
+      ...(cartaoTipo === 'DEBITO' ? { cartao: 'DEBITO' as const } : {}),
+      ...(nsu ? { autorizacao: nsu } : {}),
+    });
+  }
   if (pixValor > 0) linhas.push({ forma: 'PIX', valor: pixValor });
   return linhas;
 }

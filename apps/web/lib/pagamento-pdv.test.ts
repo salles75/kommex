@@ -21,5 +21,6 @@ describe('resumoPagamento', () => {
       { forma: 'CARTAO', valor: 30, autorizacao: 'NSU123' },
     ]);
     expect(montarPagamentos('10', '', '', 'NSU123')).toEqual([{ forma: 'DINHEIRO', valor: 10 }]);
+    expect(montarPagamentos('', '30,00', '', '', 'DEBITO')).toEqual([{ forma: 'CARTAO', valor: 30, cartao: 'DEBITO' }]);
   });
 });

@@ -14,7 +14,7 @@ import {
 export const taxRegimeSchema = z.enum(['SIMPLES_NACIONAL', 'LUCRO_PRESUMIDO', 'LUCRO_REAL']);
 export const salesChannelSchema = z.enum(['COUNTER', 'ORDER', 'FIELD']);
 export const paymentModeSchema = z.enum(['CASH', 'CREDIT']);
-export const tenderMethodSchema = z.enum(['CASH', 'PIX', 'CARD', 'STORE_CREDIT']);
+export const tenderMethodSchema = z.enum(['CASH', 'PIX', 'CARD', 'DEBIT', 'STORE_CREDIT']);
 export const fiscalKindSchema = z.enum(['NFCE', 'NFE']);
 
 const optionalText = (max: number) =>

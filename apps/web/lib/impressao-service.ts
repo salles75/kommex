@@ -31,8 +31,8 @@ const CUT = '\x1d\x56\x00';
 const METHODS: Record<string, string> = {
   CASH: 'Dinheiro',
   PIX: 'Pix',
-  CARD: 'Cartao',
-  DEBIT: 'Debito',
+  CARD: 'Cartao de credito',
+  DEBIT: 'Cartao de debito',
   STORE_CREDIT: 'Credito da loja',
 };
 

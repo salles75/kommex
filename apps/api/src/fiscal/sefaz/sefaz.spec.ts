@@ -163,6 +163,50 @@ describe('signed XML', () => {
     expect(rendered.inf).toContain('NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL');
   });
 
+  it('writes each sale tender into the NFC-e payment group', () => {
+    const rendered = renderInfNFe({
+      ...note(),
+      total: '100.00',
+      lines: [{ ...note().lines[0]!, lineTotal: '100.00', unitPrice: '100.00' }],
+      payments: [
+        { method: 'CASH', amount: '60.00' },
+        { method: 'PIX', amount: '20.00' },
+        { method: 'CARD', amount: '10.00' },
+        { method: 'STORE_CREDIT', amount: '5.00' },
+      ],
+      change: '0',
+    });
+    expect(rendered.inf).toContain('<tPag>01</tPag><vPag>60.00</vPag>');
+    expect(rendered.inf).toContain('<tPag>17</tPag><vPag>20.00</vPag>');
+    expect(rendered.inf).toContain('<tPag>03</tPag><vPag>10.00</vPag><card><tpIntegra>2</tpIntegra></card>');
+    expect(rendered.inf).toContain('<tPag>05</tPag><vPag>5.00</vPag>');
+    expect(rendered.inf).toContain('<tPag>99</tPag><xPag>A prazo</xPag><vPag>5.00</vPag>');
+    expect(rendered.inf).not.toContain('<vTroco>');
+  });
+
+  it('sends the cash tender and the change when the customer overpays', () => {
+    const rendered = renderInfNFe({
+      ...note(),
+      payments: [{ method: 'CASH', amount: '20.00' }],
+      change: '10.00',
+    });
+    expect(rendered.inf).toContain('<pag><detPag><tPag>01</tPag><vPag>20.00</vPag></detPag><vTroco>10.00</vTroco></pag>');
+  });
+
+  it('writes an unpaid sale as a prazo', () => {
+    const rendered = renderInfNFe({ ...note(), payments: [], change: '0' });
+    expect(rendered.inf).toContain('<tPag>99</tPag><xPag>A prazo</xPag><vPag>10.00</vPag>');
+  });
+
+  it('writes debit card as tPag 04', () => {
+    const rendered = renderInfNFe({
+      ...note(),
+      payments: [{ method: 'DEBIT', amount: '10.00' }],
+      change: '0',
+    });
+    expect(rendered.inf).toContain('<tPag>04</tPag><vPag>10.00</vPag><card><tpIntegra>2</tpIntegra></card>');
+  });
+
   it('asks the SEFAZ with the authorization SOAP action', async () => {
     let action = '';
     const answer = await authorizeNote({

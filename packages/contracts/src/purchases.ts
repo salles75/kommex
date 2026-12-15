@@ -145,6 +145,7 @@ export const importNfeRequestSchema = z
     idempotencyKey: idempotencyKeySchema,
     createMissingSupplier: z.boolean().optional(),
     createMissingProducts: z.boolean().optional(),
+    updateExistingBySku: z.boolean().optional(),
     items: z
       .array(
         z

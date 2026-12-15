@@ -822,6 +822,8 @@ export class FiscalService {
           total: total.toFixed(2),
           cscId: branch.nfceCscId,
           cscToken: branch.nfceCscToken,
+          payments: await recordedTenders(tx, principal.organizationId, order.id),
+          change: order.changeAmount,
         });
         const pfxBase64 = openSecret(certificate.pfxSealed);
         password = openSecret(certificate.passwordSealed);
@@ -1985,7 +1987,8 @@ export class FiscalService {
     const labels: Record<string, string> = {
       CASH: '01 - Dinheiro',
       PIX: '17 - PIX',
-      CARD: 'Cartão',
+      CARD: '03 - Cartão de crédito',
+      DEBIT: '04 - Cartão de débito',
       STORE_CREDIT: '05 - Crédito da loja',
     };
     const tendered = payments.reduce((sum, payment) => sum.plus(payment.amount ?? 0), new Decimal(0));
@@ -1996,8 +1999,8 @@ export class FiscalService {
       label: labels[payment.method] ?? payment.method,
       amount: payment.amount,
     }));
-    if (financed.gt(0)) listed.push({ label: 'A prazo', amount: financed.toFixed(2) });
-    if (listed.length === 0) listed.push({ label: 'Não informado', amount: noteTotal.toFixed(2) });
+    if (financed.gt(0)) listed.push({ label: '99 - A prazo', amount: financed.toFixed(2) });
+    if (listed.length === 0) listed.push({ label: '99 - Não informado', amount: noteTotal.toFixed(2) });
     const taxParts = [document.icmsTotal, document.pisTotal, document.cofinsTotal];
     const taxTotal = taxParts.every((part) => part == null)
       ? null
@@ -2353,6 +2356,18 @@ export function sandboxAccessKey(input: {
   } catch {
     return null;
   }
+}
+
+async function recordedTenders(
+  tx: AppTransaction,
+  organizationId: string,
+  salesOrderId: string,
+): Promise<Array<{ method: string; amount: string }>> {
+  const rows = await tx
+    .select({ method: salePayments.method, amount: salePayments.amount })
+    .from(salePayments)
+    .where(and(eq(salePayments.organizationId, organizationId), eq(salePayments.salesOrderId, salesOrderId)));
+  return rows.map((row) => ({ method: row.method, amount: row.amount }));
 }
 
 export async function nextFiscalNumber(
