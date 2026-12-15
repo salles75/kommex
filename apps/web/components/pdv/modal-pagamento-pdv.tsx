@@ -14,6 +14,7 @@ import {
   type PagamentoFechamento,
 } from '@/lib/pagamento-pdv';
 import { cn } from '@/lib/styles';
+import { useShortcuts } from '@/lib/use-shortcuts';
 
 const FORMAS: FormaPagamento[] = ['DINHEIRO', 'CARTAO', 'PIX'];
 
@@ -158,33 +159,44 @@ export const ModalPagamentoPDV = forwardRef<
     };
   }, [aberto, pix]);
 
+  function mover(delta: number): void {
+    const index = FORMAS.indexOf(formaRef.current);
+    const next = FORMAS[(index + delta + FORMAS.length) % FORMAS.length] ?? 'DINHEIRO';
+    escolher(next);
+  }
+  const moverRef = useRef(mover);
+  useEffect(() => {
+    moverRef.current = mover;
+  });
+
+  useShortcuts(
+    'modal',
+    {
+      '1': () => escolher('DINHEIRO'),
+      '2': () => escolher('CARTAO'),
+      '3': () => escolher('PIX'),
+      Enter: () => finalizar(),
+      F10: () => finalizar(),
+      Esc: () => onFechar(),
+    },
+    aberto,
+  );
+
   useEffect(() => {
     if (!aberto) return;
-    function mover(delta: number): void {
-      const index = FORMAS.indexOf(formaRef.current);
-      const next = FORMAS[(index + delta + FORMAS.length) % FORMAS.length] ?? 'DINHEIRO';
-      escolher(next);
-    }
-    function onKey(event: KeyboardEvent): void {
+    function onArrows(event: KeyboardEvent): void {
       if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
-      const typing =
-        event.target instanceof HTMLElement &&
-        (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA');
-      if (!typing && (event.key === '1' || event.key === '2' || event.key === '3')) {
-        event.preventDefault();
-        escolher(event.key === '1' ? 'DINHEIRO' : event.key === '2' ? 'CARTAO' : 'PIX');
-      }
       if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
         event.preventDefault();
-        mover(1);
+        moverRef.current(1);
       }
       if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
         event.preventDefault();
-        mover(-1);
+        moverRef.current(-1);
       }
     }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onArrows);
+    return () => window.removeEventListener('keydown', onArrows);
   }, [aberto]);
 
   return (

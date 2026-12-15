@@ -3,22 +3,32 @@
 import {
   IconCash,
   IconCircleCheck,
-  IconPlayerPause,
+  IconHash,
+  IconHelp,
+  IconLock,
+  IconPercentage,
+  IconPrinter,
   IconSearch,
+  IconTrash,
+  IconUser,
   IconX,
 } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 
 import { BuscaProdutoPDV, type BuscaProdutoPDVHandle } from '@/components/pdv/busca-produto-pdv';
 import { ModalPagamentoPDV, type ModalPagamentoPDVHandle } from '@/components/pdv/modal-pagamento-pdv';
 import { Button } from '@/components/ui/button';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/fields';
+import { Modal } from '@/components/ui/modal';
 import { PageHeader } from '@/components/ui/page';
 import { useAccess, usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { createIdempotencyKey } from '@/lib/idempotency';
-import { useRetailHotkeys } from '@/lib/retail-hotkeys';
+import { beepItem } from '@/lib/pdv-beep';
+import { PDV_SHORTCUTS } from '@/lib/shortcuts';
+import { useShortcuts } from '@/lib/use-shortcuts';
 import { spoolReceipt, type DadosNfce } from '@/lib/silent-print';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
 import { parseLocalizedDecimal } from '@/lib/form-utils';
@@ -72,6 +82,21 @@ interface AtalhoPdv {
   run: () => void;
 }
 
+const iconeAtalho: Record<string, typeof IconSearch> = {
+  F1: IconHelp,
+  F2: IconSearch,
+  F3: IconUser,
+  F4: IconPercentage,
+  F5: IconTrash,
+  F6: IconHash,
+  F7: IconPrinter,
+  F8: IconCash,
+  F9: IconX,
+  F10: IconCircleCheck,
+  F12: IconLock,
+  Esc: IconX,
+};
+
 interface CartLine {
   product: ProductView;
   quantity: string;
@@ -93,6 +118,9 @@ export default function PdvPage(): React.ReactNode {
   const access = useAccess();
   const discountOverride = usePermission('pricing.discount.override');
   const cashAny = usePermission('cash.session.any');
+  const cashSession = usePermission('cash.session');
+  const cashMovement = usePermission('cash.movement');
+  const cancelSale = usePermission('sales.cancel');
   const loader = useCallback(async () => {
     try {
       const fresh = await loadPdv();
@@ -144,6 +172,10 @@ export default function PdvPage(): React.ReactNode {
   const [message, setMessage] = useState<string | null>(null);
   const [lastSaleId, setLastSaleId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [painel, setPainel] = useState<null | 'help' | 'remove' | 'cancel' | 'move' | 'open' | 'close'>(null);
+  const [gavetaBusy, setGavetaBusy] = useState(false);
+  const [gavetaErro, setGavetaErro] = useState<string | null>(null);
+  const [registerId, setRegisterId] = useState('');
   const [saving, setSaving] = useState(false);
   const [offlineCatalog, setOfflineCatalog] = useState(false);
   const [held, setHeld] = useState<HeldSale[]>([]);
@@ -258,6 +290,7 @@ export default function PdvPage(): React.ReactNode {
     setLaunchQty('1');
     setManualPrice('');
     setAlvo('codigo');
+    beepItem();
     buscaRef.current?.clear();
     buscaRef.current?.focus();
   }
@@ -777,48 +810,275 @@ export default function PdvPage(): React.ReactNode {
     };
   }, []);
 
-  useRetailHotkeys({
-    onSearch: () => {
+  function focarCampo(id: string): void {
+    setAba('venda');
+    window.setTimeout(() => {
+      const field = document.getElementById(id);
+      if (!(field instanceof HTMLElement)) return;
+      field.focus();
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.select();
+    }, 0);
+  }
+
+  function focarLinha(rotulo: string, fallback: string): void {
+    const line = cart.find((item) => item.product.id === selectedId);
+    if (line) {
+      const esperado = `${rotulo} de ${line.product.name}`;
+      const field = [...document.querySelectorAll('input')].find((input) => input.getAttribute('aria-label') === esperado);
+      if (field instanceof HTMLInputElement) {
+        field.focus();
+        field.select();
+        return;
+      }
+    }
+    focarCampo(fallback);
+  }
+
+  function pedirRemocao(): void {
+    const line = cart.find((item) => item.product.id === selectedId) ?? cart.at(-1);
+    if (!line) {
+      setFailure('Não há item para tirar.');
+      return;
+    }
+    setSelectedId(line.product.id);
+    setFailure(null);
+    setPainel('remove');
+  }
+
+  function pedirCancelamento(): void {
+    if (!cart.length && !pedidoReservado) {
+      setFailure('Não há venda para cancelar.');
+      return;
+    }
+    if (pedidoReservado && !cancelSale.ready) return;
+    if (pedidoReservado && !cancelSale.allowed) {
+      setFailure('Esta venda já está reservada. Só quem pode cancelar vendas encerra esse pedido.');
+      return;
+    }
+    setFailure(null);
+    setPainel('cancel');
+  }
+
+  function confirmarRemocao(): void {
+    const line = cart.find((item) => item.product.id === selectedId) ?? cart.at(-1);
+    setPainel(null);
+    if (!line) return;
+    setCart((current) => current.filter((item) => item.product.id !== line.product.id));
+    setSelectedId(null);
+    buscaRef.current?.focus();
+  }
+
+  async function confirmarCancelamento(): Promise<void> {
+    if (saving) return;
+    setPainel(null);
+    if (pedidoReservado) {
+      setSaving(true);
+      try {
+        await apiFetch(`sales/orders/${pedidoReservado.id}/cancel`, { method: 'POST' });
+      } catch (error) {
+        setFailure(describeFailure(error, 'Não foi possível cancelar a venda.'));
+        setSaving(false);
+        return;
+      }
+      setSaving(false);
+    }
+    limparBalcao();
+    buscaRef.current?.focus();
+  }
+
+  function reimprimir(): void {
+    if (!lastSaleId) {
+      setFailure('Não há cupom para reimprimir.');
+      return;
+    }
+    void spoolReceipt(lastSaleId).then((printed) => {
+      if (!printed.printed) window.open(`/imprimir/venda/${lastSaleId}?kind=RECEIPT`, '_blank', 'noopener');
+    });
+  }
+
+  function abrirGaveta(): void {
+    if (!cashMovement.ready) return;
+    if (!cashMovement.allowed) {
+      setFailure('Sem permissão para sangria ou suprimento.');
+      return;
+    }
+    if (!openSession) {
+      setFailure('Abra o caixa antes de registrar sangria ou suprimento.');
+      return;
+    }
+    setGavetaErro(null);
+    setPainel('move');
+  }
+
+  function abrirCaixaTecla(): void {
+    if (!cashSession.ready) return;
+    if (!cashSession.allowed) {
+      setFailure('Sem permissão para abrir ou fechar o caixa.');
+      return;
+    }
+    setGavetaErro(null);
+    if (openSession) {
+      setPainel('close');
+      return;
+    }
+    setRegisterId((current) => current || data?.registers[0]?.id || '');
+    setPainel('open');
+  }
+
+  function fecharPainel(): void {
+    setPainel(null);
+    setGavetaErro(null);
+    buscaRef.current?.focus();
+  }
+
+  function acaoAtalho(key: string): void {
+    if (key === 'F1') {
       setAba('venda');
+      setPainel('help');
+      return;
+    }
+    if (key === 'F2') {
+      setAba('venda');
+      setAlvo('codigo');
       window.setTimeout(() => buscaRef.current?.focus(), 0);
-    },
-    onHold: () => void holdSale(),
-    onPay: () => abrirPagamento(),
-    onClose: () => {
-      if (pagamento) {
-        pagamentoRef.current?.finalizar();
-        return;
-      }
-      if (!cart.length && !pedidoReservado) {
-        if (lastSaleId) {
-          void spoolReceipt(lastSaleId).then((printed) => {
-            if (!printed.printed) window.open(`/imprimir/venda/${lastSaleId}?kind=RECEIPT`, '_blank', 'noopener');
-          });
-        }
-        return;
-      }
-      abrirPagamento();
-    },
-    onCancel: () => {
-      if (pagamento) {
-        setPagamento(false);
-        buscaRef.current?.focus();
-        return;
-      }
-      if (pedidoReservado) {
-        setFailure('Esta venda já está reservada. F10 conclui o recebimento.');
-        return;
-      }
-      const active = document.activeElement;
-      const field = buscaRef.current?.element ?? null;
-      if (active instanceof HTMLElement && active !== field && isTypingField(active)) {
-        buscaRef.current?.focus();
-        return;
-      }
-      limparBalcao();
+      return;
+    }
+    if (key === 'F3') {
+      focarCampo('pdv-customer');
+      return;
+    }
+    if (key === 'F4') {
+      focarLinha('Desconto', 'pdv-order-discount');
+      return;
+    }
+    if (key === 'F5') {
+      pedirRemocao();
+      return;
+    }
+    if (key === 'F6') {
+      focarLinha('Quantidade', 'pdv-qty');
+      return;
+    }
+    if (key === 'F7') {
+      reimprimir();
+      return;
+    }
+    if (key === 'F8') {
+      abrirGaveta();
+      return;
+    }
+    if (key === 'F9') {
+      pedirCancelamento();
+      return;
+    }
+    if (key === 'F10') {
+      if (pagamento) pagamentoRef.current?.finalizar();
+      else abrirPagamento();
+      return;
+    }
+    if (key === 'F12') {
+      abrirCaixaTecla();
+      return;
+    }
+    const active = document.activeElement;
+    const field = buscaRef.current?.element ?? null;
+    if (active instanceof HTMLElement && active !== field && isTypingField(active)) {
       buscaRef.current?.focus();
+    }
+  }
+
+  async function registrarMovimento(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!openSession) return;
+    const form = new FormData(event.currentTarget);
+    const kind = String(form.get('kind')) === 'SUPPLY' ? 'SUPPLY' : 'WITHDRAWAL';
+    const amount = parseLocalizedDecimal(String(form.get('amount') ?? ''));
+    if (amount == null || amount <= 0) {
+      setGavetaErro('Informe um valor maior que zero.');
+      return;
+    }
+    setGavetaBusy(true);
+    setGavetaErro(null);
+    try {
+      await apiFetch(`cash/sessions/${openSession.id}/movements`, {
+        method: 'POST',
+        body: JSON.stringify({ kind, amount, reason: String(form.get('reason') ?? '') }),
+      });
+      setPainel(null);
+      setMessage(kind === 'WITHDRAWAL' ? 'Sangria registrada.' : 'Suprimento registrado.');
+      await reload();
+      buscaRef.current?.focus();
+    } catch (error) {
+      setGavetaErro(describeFailure(error, 'Não foi possível registrar o movimento.'));
+    } finally {
+      setGavetaBusy(false);
+    }
+  }
+
+  async function abrirTurno(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!registerId) return;
+    const parsed = parseLocalizedDecimal(String(new FormData(event.currentTarget).get('openingAmount') ?? ''));
+    const openingAmount = parsed != null && parsed >= 0 ? parsed : 0;
+    setGavetaBusy(true);
+    setGavetaErro(null);
+    try {
+      await apiFetch('cash/sessions', {
+        method: 'POST',
+        body: JSON.stringify({
+          registerId,
+          openingAmount,
+          idempotencyKey: createIdempotencyKey(),
+        }),
+      });
+      setPainel(null);
+      setMessage('Caixa aberto.');
+      await reload();
+      buscaRef.current?.focus();
+    } catch (error) {
+      setGavetaErro(describeFailure(error, 'Não foi possível abrir o caixa.'));
+    } finally {
+      setGavetaBusy(false);
+    }
+  }
+
+  async function fecharTurno(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!openSession) return;
+    const parsed = parseLocalizedDecimal(String(new FormData(event.currentTarget).get('countedCash') ?? ''));
+    if (parsed == null || parsed < 0) {
+      setGavetaErro('Informe o dinheiro contado.');
+      return;
+    }
+    setGavetaBusy(true);
+    setGavetaErro(null);
+    try {
+      await apiFetch(`cash/sessions/${openSession.id}/close`, {
+        method: 'POST',
+        body: JSON.stringify({ countedCash: parsed }),
+      });
+      setPainel(null);
+      setMessage('Caixa fechado.');
+      await reload();
+      buscaRef.current?.focus();
+    } catch (error) {
+      setGavetaErro(describeFailure(error, 'Não foi possível fechar o caixa.'));
+    } finally {
+      setGavetaBusy(false);
+    }
+  }
+
+  const atalhoHandlers = Object.fromEntries(PDV_SHORTCUTS.map((item) => [item.key, () => acaoAtalho(item.key)]));
+  useShortcuts('pdv', { ...atalhoHandlers, 'Ctrl+s': () => undefined, 'Ctrl+p': () => undefined });
+  useShortcuts(
+    'modal',
+    {
+      Esc: fecharPainel,
+      ...(painel === 'remove' ? { Enter: confirmarRemocao } : {}),
+      ...(painel === 'cancel' ? { Enter: () => void confirmarCancelamento() } : {}),
     },
-  });
+    painel !== null,
+  );
 
   const cloud = useSyncStatus(() => {
     void loadSales()
@@ -846,35 +1106,13 @@ export default function PdvPage(): React.ReactNode {
     );
   }
 
-  const atalhos: AtalhoPdv[] = [
-    { tecla: 'F1', nome: 'Buscar', icon: IconSearch, run: () => { setAlvo('codigo'); buscaRef.current?.focus(); } },
-    { tecla: 'F7', nome: 'Espera', icon: IconPlayerPause, run: () => void holdSale() },
-    { tecla: 'F8', nome: 'Pagamento', icon: IconCash, run: () => abrirPagamento() },
-    {
-      tecla: 'F10',
-      nome: 'Fechar',
-      icon: IconCircleCheck,
-      run: () => (pagamento ? pagamentoRef.current?.finalizar() : abrirPagamento()),
-    },
-    {
-      tecla: 'Esc',
-      nome: 'Cancelar',
-      icon: IconX,
-      run: () => {
-        if (pagamento) {
-          setPagamento(false);
-          buscaRef.current?.focus();
-          return;
-        }
-        if (pedidoReservado) {
-          setFailure('Esta venda já está reservada. F10 conclui o recebimento.');
-          return;
-        }
-        limparBalcao();
-        buscaRef.current?.focus();
-      },
-    },
-  ];
+  const atalhos: AtalhoPdv[] = PDV_SHORTCUTS.map((item) => ({
+    tecla: item.label,
+    nome: item.description,
+    icon: iconeAtalho[item.key] ?? IconSearch,
+    run: () => acaoAtalho(item.key),
+  }));
+  const linhaAlvo = cart.find((line) => line.product.id === selectedId) ?? cart.at(-1) ?? null;
 
   return (
     <div className="flex h-[calc(100dvh-6.5rem)] min-h-0 flex-col gap-2">
@@ -999,6 +1237,135 @@ export default function PdvPage(): React.ReactNode {
             }}
             onConcluir={(pagamentos) => void fecharVenda(pagamentos)}
           />
+          <Modal
+            open={painel === 'help'}
+            title="Atalhos do balcão"
+            description="O leitor continua no campo de busca. 3*código lança essa quantidade. *5 vale só para o próximo item."
+            onClose={fecharPainel}
+          >
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {PDV_SHORTCUTS.map((item) => (
+                <li key={item.id} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2 text-sm">
+                  <span className="w-10 shrink-0 font-semibold text-primary">{item.label}</span>
+                  <span>{item.description}</span>
+                </li>
+              ))}
+            </ul>
+          </Modal>
+          <ConfirmModal
+            open={painel === 'remove'}
+            title="Tirar item"
+            description={linhaAlvo ? `Tirar ${linhaAlvo.product.name} desta venda?` : 'Tirar o item desta venda?'}
+            confirmLabel="Tirar"
+            danger
+            onClose={fecharPainel}
+            onConfirm={confirmarRemocao}
+          />
+          <ConfirmModal
+            open={painel === 'cancel'}
+            title="Cancelar venda"
+            description={
+              pedidoReservado
+                ? 'A nota já está reservada. Cancelar devolve o estoque e limpa o balcão.'
+                : 'Isso tira os itens deste balcão. A venda ainda não foi gravada.'
+            }
+            confirmLabel="Cancelar venda"
+            submitting={saving}
+            danger
+            onClose={fecharPainel}
+            onConfirm={() => void confirmarCancelamento()}
+          />
+          <Modal
+            open={painel === 'move'}
+            title="Sangria ou suprimento"
+            description="Sangria tira dinheiro da gaveta. Suprimento coloca, por exemplo troco trazido do banco."
+            onClose={fecharPainel}
+            footer={
+              <>
+                <Button variant="secondary" onClick={fecharPainel} disabled={gavetaBusy}>
+                  Voltar
+                </Button>
+                <Button type="submit" form="pdv-cash-move" disabled={gavetaBusy || !openSession}>
+                  {gavetaBusy ? 'Salvando...' : 'Registrar'}
+                </Button>
+              </>
+            }
+          >
+            {gavetaErro ? <InlineAlert tone="danger">{gavetaErro}</InlineAlert> : null}
+            <form id="pdv-cash-move" className="grid gap-3" onSubmit={(event) => void registrarMovimento(event)}>
+              <Field id="pdv-move-kind" label="Movimento">
+                <Select id="pdv-move-kind" name="kind" defaultValue="WITHDRAWAL">
+                  <option value="WITHDRAWAL">Sangria</option>
+                  <option value="SUPPLY">Suprimento</option>
+                </Select>
+              </Field>
+              <Field id="pdv-move-amount" label="Valor">
+                <Input id="pdv-move-amount" name="amount" inputMode="decimal" required autoFocus placeholder="0,00" />
+              </Field>
+              <Field id="pdv-move-reason" label="Motivo">
+                <Input id="pdv-move-reason" name="reason" required />
+              </Field>
+            </form>
+          </Modal>
+          <Modal
+            open={painel === 'open'}
+            title="Abrir caixa"
+            description="Informe o fundo de troco e o terminal. Esse valor já está na gaveta, não é venda."
+            onClose={fecharPainel}
+            footer={
+              <>
+                <Button variant="secondary" onClick={fecharPainel} disabled={gavetaBusy}>
+                  Voltar
+                </Button>
+                <Button type="submit" form="pdv-cash-open" disabled={gavetaBusy || !registerId}>
+                  {gavetaBusy ? 'Abrindo...' : 'Abrir caixa'}
+                </Button>
+              </>
+            }
+          >
+            {gavetaErro ? <InlineAlert tone="danger">{gavetaErro}</InlineAlert> : null}
+            {(data?.registers.length ?? 0) === 0 ? (
+              <p className="text-sm text-muted">Crie um terminal no Caixa antes de abrir o turno.</p>
+            ) : (
+              <form id="pdv-cash-open" className="grid gap-3" onSubmit={(event) => void abrirTurno(event)}>
+                <Field id="pdv-cash-register" label="Terminal">
+                  <Select id="pdv-cash-register" value={registerId} onChange={(event) => setRegisterId(event.target.value)}>
+                    {data?.registers.map((register) => (
+                      <option key={register.id} value={register.id}>
+                        {register.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field id="pdv-opening-amount" label="Fundo de troco">
+                  <Input id="pdv-opening-amount" name="openingAmount" inputMode="decimal" autoFocus placeholder="0,00" />
+                </Field>
+              </form>
+            )}
+          </Modal>
+          <Modal
+            open={painel === 'close'}
+            title="Fechar caixa"
+            description="Conte só o dinheiro da gaveta. Pix e cartão não entram nessa conta."
+            onClose={fecharPainel}
+            footer={
+              <>
+                <Button variant="secondary" onClick={fecharPainel} disabled={gavetaBusy}>
+                  Voltar
+                </Button>
+                <Button type="submit" form="pdv-cash-close" disabled={gavetaBusy || !openSession}>
+                  {gavetaBusy ? 'Fechando...' : 'Fechar caixa'}
+                </Button>
+              </>
+            }
+          >
+            {gavetaErro ? <InlineAlert tone="danger">{gavetaErro}</InlineAlert> : null}
+            <form id="pdv-cash-close" className="grid gap-3" onSubmit={(event) => void fecharTurno(event)}>
+              <Field id="pdv-counted-cash" label="Dinheiro contado">
+                <Input id="pdv-counted-cash" name="countedCash" inputMode="decimal" required autoFocus placeholder="0,00" />
+              </Field>
+            </form>
+          </Modal>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-card">
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 bg-primary px-4 py-3 text-on-primary">
               <div>
@@ -1243,7 +1610,7 @@ export default function PdvPage(): React.ReactNode {
                     disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
                     onClick={() => abrirPagamento()}
                   >
-                    Pagamento (F8)
+                    Pagamento (F10)
                   </Button>
                   <Button
                     type="button"
@@ -1295,7 +1662,7 @@ export default function PdvPage(): React.ReactNode {
                     Cartão de débito
                   </Button>
                   <Button type="button" variant="secondary" className="min-h-11" disabled={cart.length === 0 && held.length === 0} onClick={() => void holdSale()}>
-                    Espera (F7)
+                    Espera
                   </Button>
                 </div>
                 <p className="shrink-0 px-4 py-2 text-xs text-muted">

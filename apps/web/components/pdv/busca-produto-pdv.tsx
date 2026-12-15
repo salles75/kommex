@@ -5,6 +5,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState, useSyncEx
 import { CodeCapture } from '@/components/catalog/code-capture';
 import { Field, Input } from '@/components/ui/fields';
 import { formatCurrency } from '@/lib/format';
+import { comandoDeBalcao } from '@/lib/pdv-comando';
 import { lerConsultaLocal, produtosVersion, subscribeProdutos } from '@/lib/pdv-catalog';
 import { cn } from '@/lib/styles';
 import type { ProductView } from '@/lib/types';
@@ -37,6 +38,7 @@ export const BuscaProdutoPDV = forwardRef<
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const consumed = useRef<string | null>(null);
+  const proximaQuantidade = useRef('1');
   const onSelectRef = useRef(onProdutoSelecionado);
   const onDestaqueRef = useRef(onDestaque);
   const version = useSyncExternalStore(subscribeProdutos, produtosVersion, () => 0);
@@ -64,13 +66,7 @@ export const BuscaProdutoPDV = forwardRef<
       inputRef.current?.focus();
     },
     confirm() {
-      const leitura = lerConsultaLocal(inputRef.current?.value ?? '');
-      const chosen =
-        leitura.produtoUnico ??
-        leitura.resultados.find((product) => product.id === selectedId) ??
-        leitura.resultados[0];
-      if (!chosen || !leitura.texto) return;
-      aceitarRef.current(chosen, '1');
+      resolver(inputRef.current?.value ?? '', selectedId);
     },
     get element() {
       return inputRef.current;
@@ -111,6 +107,24 @@ export const BuscaProdutoPDV = forwardRef<
     };
   }, []);
 
+  function resolver(raw: string, highlightedId: string | null): void {
+    const comando = comandoDeBalcao(raw, proximaQuantidade.current);
+    if (comando.tipo === 'quantidade') {
+      proximaQuantidade.current = comando.quantidade;
+      setQuery('');
+      setDebounced('');
+      return;
+    }
+    const leitura = lerConsultaLocal(comando.texto);
+    const chosen =
+      leitura.produtoUnico ??
+      leitura.resultados.find((product) => product.id === highlightedId) ??
+      leitura.resultados[0];
+    if (!chosen || !leitura.texto) return;
+    proximaQuantidade.current = '1';
+    aceitarRef.current(chosen, comando.quantidade);
+  }
+
   function aceitar(produto: ProductView, quantidade: string): void {
     if (consumed.current === produto.id) return;
     consumed.current = produto.id;
@@ -126,18 +140,29 @@ export const BuscaProdutoPDV = forwardRef<
   aceitarRef.current = aceitar;
 
   useEffect(() => {
-    const leitura = lerConsultaLocal(debounced);
-    if (leitura.produtoUnico && leitura.texto) {
-      aceitarRef.current(leitura.produtoUnico, '1');
+    const comando = comandoDeBalcao(debounced, proximaQuantidade.current);
+    if (comando.tipo === 'quantidade') {
+      if (debounced.trim()) {
+        proximaQuantidade.current = comando.quantidade;
+        setQuery('');
+        setDebounced('');
+      }
       return;
     }
-    const destaque = leitura.texto
+    const leitura = lerConsultaLocal(comando.texto);
+    if (leitura.produtoUnico && comando.texto) {
+      proximaQuantidade.current = '1';
+      aceitarRef.current(leitura.produtoUnico, comando.quantidade);
+      return;
+    }
+    const destaque = comando.texto
       ? (leitura.resultados.find((product) => product.id === selectedId) ?? leitura.resultados[0] ?? null)
       : null;
     onDestaqueRef.current?.(destaque);
   }, [debounced, selectedId, version]);
 
-  const consulta = lerConsultaLocal(debounced);
+  const comandoLista = comandoDeBalcao(debounced, '1');
+  const consulta = lerConsultaLocal(comandoLista.tipo === 'busca' ? comandoLista.texto : '');
   const highlighted = selectedId ?? consulta.resultados[0]?.id ?? null;
 
   return (
@@ -148,7 +173,7 @@ export const BuscaProdutoPDV = forwardRef<
         hint={
           compact
             ? undefined
-            : 'F1 busca. F7 deixa em espera. F8 vai para o pagamento. F10 fecha a nota. Esc limpa o carrinho.'
+            : 'F2 busca. 3*código lança a quantidade. *5 vale para o próximo item. F1 lista os atalhos.'
         }
         info={
           compact
@@ -175,14 +200,8 @@ export const BuscaProdutoPDV = forwardRef<
               if (next) setSelectedId(next.id);
             }
             if (event.key === 'Enter') {
-              const leitura = lerConsultaLocal(event.currentTarget.value);
-              const chosen =
-                leitura.produtoUnico ??
-                leitura.resultados.find((product) => product.id === selectedId) ??
-                leitura.resultados[0];
-              if (!chosen || !leitura.texto) return;
               event.preventDefault();
-              aceitar(chosen, '1');
+              resolver(event.currentTarget.value, selectedId);
             }
           }}
           onPointerDown={() => onFoco?.()}
@@ -193,9 +212,16 @@ export const BuscaProdutoPDV = forwardRef<
           <CodeCapture
             label={compact ? 'Câmera' : 'Ler com a câmera'}
             onCode={(code) => {
-              const leitura = lerConsultaLocal(code);
-              if (leitura.produtoUnico && leitura.texto) aceitar(leitura.produtoUnico, '1');
-              else setQuery(code);
+              const comando = comandoDeBalcao(code, proximaQuantidade.current);
+              if (comando.tipo === 'quantidade') {
+                proximaQuantidade.current = comando.quantidade;
+                return;
+              }
+              const leitura = lerConsultaLocal(comando.texto);
+              if (leitura.produtoUnico && leitura.texto) {
+                proximaQuantidade.current = '1';
+                aceitar(leitura.produtoUnico, comando.quantidade);
+              } else setQuery(comando.texto);
             }}
           />
         </div>
@@ -214,7 +240,11 @@ export const BuscaProdutoPDV = forwardRef<
                 product.id === highlighted && 'bg-surface-subtle',
               )}
               onMouseEnter={() => setSelectedId(product.id)}
-              onClick={() => aceitar(product, '1')}
+              onClick={() => {
+                const quantidade = proximaQuantidade.current;
+                proximaQuantidade.current = '1';
+                aceitar(product, quantidade);
+              }}
             >
               <span>
                 <span className="block font-medium">{product.name}</span>
