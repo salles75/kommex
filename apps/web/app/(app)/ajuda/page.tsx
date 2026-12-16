@@ -16,6 +16,7 @@ import {
   IconGauge,
   IconHelp,
   IconKey,
+  IconKeyboard,
   IconLayoutDashboard,
   IconNotes,
   IconPackage,
@@ -47,6 +48,7 @@ interface Topic {
   points: string[];
   steps: string[];
   words?: Array<{ term: string; meaning: string }>;
+  shortcuts?: Array<{ where: string; items: Array<{ key: string; text: string }> }>;
 }
 
 const GROUPS = ['Balcão', 'Loja', 'Depósito', 'Canais', 'Gestão'] as const;
@@ -81,6 +83,7 @@ const GROUP_LOOK: Record<(typeof GROUPS)[number], { tile: string; chip: string; 
 
 const TOPIC_ICON: Record<string, typeof IconBook> = {
   pdv: IconBuildingStore,
+  atalhos: IconKeyboard,
   caixa: IconWallet,
   vendas: IconShoppingCart,
   inicio: IconLayoutDashboard,
@@ -123,6 +126,7 @@ const TOPICS: Topic[] = [
       'O total da direita é uma prévia. Preço, estoque e crédito são confirmados quando a venda fecha.',
       'À vista pode ser para Consumidor. A prazo precisa de um cliente cadastrado, porque o restante vira conta a receber.',
       'Com o caixa aberto, a venda sai do depósito daquele terminal. Sem turno, venda em dinheiro não confirma.',
+      'As teclas do balcão, do caixa e do fiscal estão no assunto Atalhos.',
     ],
     steps: [
       'Abra o turno em Caixa.',
@@ -133,6 +137,118 @@ const TOPICS: Topic[] = [
     words: [
       { term: 'À vista', meaning: 'Dinheiro, PIX e cartão precisam cobrir o total. O troco sai só do dinheiro.' },
       { term: 'A prazo', meaning: 'O que não foi pago agora fica para receber. Sem cliente, essa venda não segue.' },
+    ],
+  },
+  {
+    id: 'atalhos',
+    group: 'Balcão',
+    title: 'Atalhos',
+    where: 'PDV, Caixa e Fiscal',
+    summary: 'É o mapa das teclas que o operador usa sem o mouse.',
+    purpose:
+      'Serve para vender, receber e achar um pedido com o teclado. Cada tecla vale na tela em que está escrita. Uma janela aberta, como pagamento ou confirmação, fica com o teclado até fechar.',
+    points: [
+      'F1 a F12, Esc, Enter, Ctrl e Alt funcionam mesmo com o cursor dentro de um campo.',
+      'Letras, números e setas só disparam a ação quando o cursor está fora de um campo. Dentro da busca, o código continua sendo digitado.',
+      'Com a busca vazia, a seta para cima entra na grade. Se a busca está mostrando produtos, as setas andam nessa lista.',
+      'No PDV, Ctrl+R repete o item e o navegador deixa de recarregar a página. Nas outras telas, Ctrl+R continua recarregando.',
+      'No PDV, Ctrl+S e Ctrl+P ficam sem efeito, para o navegador não salvar nem imprimir a página no meio da venda.',
+      'Depósito, cliente, som e teclado numérico escolhidos no balcão ficam guardados neste computador.',
+    ],
+    steps: [
+      'Abra o PDV. F2 deixa o cursor na busca, pronto para o leitor.',
+      'Bipe o produto. Item comum entra com quantidade 1 e o cursor volta à busca.',
+      'Para peso ou volume (KG, G, L, ML), digite a quantidade e pressione Enter. Se o preço de tabela está vazio ou zero, o preço vem primeiro.',
+      '↑ e ↓ escolhem o item. + e − mudam a quantidade. D abre o desconto da linha. Delete pede para tirar.',
+      'Alt+1 abre o dinheiro com troco. Enter confirma quando o valor cobre a venda.',
+    ],
+    words: [
+      { term: '3*código', meaning: 'Lança só esse item na quantidade escrita antes do asterisco. Exemplo: 3*789 entra três unidades daquele código.' },
+      { term: '*5', meaning: 'Guarda a quantidade 5 para o próximo item. Depois do lançamento, a quantidade volta a 1.' },
+      { term: 'Item pesado', meaning: 'Unidade KG, G, L ou ML. O cursor vai para Quantidade e o Enter lança.' },
+      { term: 'Preço variável', meaning: 'Produto com preço vazio ou zero. O cursor vai para Preço. Enter segue para a quantidade quando a unidade também pede.' },
+    ],
+    shortcuts: [
+      {
+        where: 'PDV · venda',
+        items: [
+          { key: 'F1', text: 'Abre esta lista de atalhos na tela do balcão.' },
+          { key: 'F2', text: 'Coloca o cursor na busca de produto.' },
+          { key: 'F3', text: 'Abre a lista de clientes. O mesmo que Alt+C.' },
+          { key: 'F4', text: 'Abre o desconto do item selecionado. Sem item selecionado, abre o desconto da venda. O desconto é em percentual, até o limite já cadastrado.' },
+          { key: 'F5', text: 'Pede confirmação para tirar o item selecionado. Sem seleção, pede o último. Enter confirma e Esc volta.' },
+          { key: 'F6', text: 'Abre a quantidade do item selecionado. Sem seleção, abre a quantidade do painel.' },
+          { key: 'F7', text: 'Reimprime o último cupom.' },
+          { key: 'F8', text: 'Abre sangria ou suprimento, com o caixa aberto e com permissão.' },
+          { key: 'F9', text: 'Pede confirmação para cancelar a venda. Venda já reservada segue o cancelamento da função. Venda ainda no balcão é limpa da tela.' },
+          { key: 'F10', text: 'Abre o pagamento. Com o pagamento aberto, confirma a venda quando o total está coberto.' },
+          { key: 'F12', text: 'Abre o caixa se estiver fechado, ou pede o fechamento se já houver turno. Respeita a permissão.' },
+          { key: 'Esc', text: 'Volta o cursor para a busca. Durante a edição de quantidade ou desconto da linha, volta para a linha sem perder o lugar.' },
+          { key: 'Enter', text: 'Na busca, lança o produto encontrado. Em Preço ou Quantidade, lança o item que está esperando e volta à busca. Na linha, entra na quantidade. Dentro do campo da linha, confirma e volta para a linha.' },
+          { key: 'Alt+1', text: 'Dinheiro com troco. Abre o valor recebido vazio e com o cursor nele.' },
+          { key: 'Alt+2', text: 'Dinheiro sem troco. Preenche o valor exato da venda.' },
+          { key: 'Alt+3', text: 'Pix. Preenche o valor da venda no Pix.' },
+          { key: 'Alt+4', text: 'Cartão de crédito, no valor da venda.' },
+          { key: 'Alt+5', text: 'Cartão de débito, no valor da venda. O cupom guarda débito separado do crédito.' },
+          { key: 'Alt+E', text: 'Coloca a venda em espera e libera a tela. Com o balcão vazio, abre a lista. Os números 1 a 9 retomam a venda daquela posição.' },
+          { key: 'Alt+N', text: 'Emite a nota e deixa o recebimento para o caixa.' },
+          { key: 'Alt+C', text: 'Abre o cliente. O último cliente escolhido volta na venda seguinte.' },
+          { key: 'Alt+D', text: 'Abre o depósito, quando o turno não trava o depósito do terminal. O último depósito escolhido volta na venda seguinte.' },
+          { key: 'Ctrl+R', text: 'Repete o último item lançado. Item comum entra de novo. Item pesado ou sem preço pede a quantidade ou o preço outra vez.' },
+          { key: 'Ctrl+Z', text: 'Desfaz o último lançamento de item. Pagamento e emissão ficam como estão.' },
+          { key: 'Alt+P', text: 'Abre as pendências de sincronização, só para leitura: quantos itens faltam, o aviso e as pré-vendas deste caixa.' },
+          { key: 'Alt+M', text: 'Liga ou silencia o som. O bip de item lido e o bip de erro ficam baixos. A escolha fica neste computador.' },
+          { key: 'Alt+K', text: 'Oculta ou mostra o teclado numérico da lateral. No lugar dele aparece o último item lido, em tamanho grande.' },
+        ],
+      },
+      {
+        where: 'PDV · grade, com a linha selecionada',
+        items: [
+          { key: '↑', text: 'Seleciona o item anterior. A linha fica com a borda de foco. Da busca vazia, a primeira seta para cima entra na grade pelo último item.' },
+          { key: '↓', text: 'Seleciona o próximo item.' },
+          { key: '+', text: 'Aumenta 1 na quantidade do item selecionado. Vale também no mais do teclado numérico do computador.' },
+          { key: '−', text: 'Diminui 1 na quantidade do item selecionado, até 1.' },
+          { key: 'D', text: 'Abre o desconto da linha, com o campo selecionado. Enter aplica e volta para a linha. Esc volta sem sair da lista.' },
+          { key: 'Delete', text: 'Pede para tirar o item selecionado. Enter tira. Esc cancela e a linha continua selecionada.' },
+        ],
+      },
+      {
+        where: 'PDV · pagamento aberto',
+        items: [
+          { key: '1', text: 'Dinheiro, quando o cursor está fora do valor.' },
+          { key: '2', text: 'Cartão, quando o cursor está fora do valor.' },
+          { key: '3', text: 'Pix, quando o cursor está fora do valor.' },
+          { key: 'Setas', text: 'Trocam a forma, mesmo com o cursor no valor.' },
+          { key: 'Enter', text: 'Com uma parte paga, preenche o restante na forma seguinte e o recebimento continua aberto. Com o total coberto, confirma a venda.' },
+          { key: 'F10', text: 'O mesmo que Enter neste recebimento.' },
+          { key: 'Esc', text: 'Fecha o recebimento e devolve o cursor à busca. A venda continua no balcão.' },
+          { key: 'Ctrl+1', text: 'Preenche R$ 10,00 no dinheiro recebido.' },
+          { key: 'Ctrl+2', text: 'Preenche R$ 20,00.' },
+          { key: 'Ctrl+5', text: 'Preenche R$ 50,00.' },
+          { key: 'Ctrl+0', text: 'Preenche R$ 100,00.' },
+          { key: 'Ctrl+E', text: 'Preenche o valor exato que ainda falta, depois de cartão e Pix.' },
+        ],
+      },
+      {
+        where: 'Caixa',
+        items: [
+          { key: 'F1', text: 'Coloca o cursor na busca da pré-venda.' },
+          { key: 'F3', text: 'Abre os terminais, com permissão.' },
+          { key: 'F4', text: 'Abre o suprimento, com o turno aberto e com permissão.' },
+          { key: 'F6', text: 'Abre a sangria, com o turno aberto e com permissão.' },
+          { key: 'F8', text: 'Coloca o cursor na busca da pré-venda.' },
+          { key: 'F9', text: 'Pede o fechamento do turno, com o caixa aberto e com permissão.' },
+          { key: 'F10', text: 'Envia o recebimento que está na tela.' },
+          { key: 'Esc', text: 'Limpa o texto da busca da pré-venda.' },
+        ],
+      },
+      {
+        where: 'Fiscal',
+        items: [
+          { key: 'F2', text: 'Coloca o cursor na busca do pedido para emitir a nota.' },
+          { key: 'Ctrl+K', text: 'O mesmo que F2. A busca do navegador fica de lado nesta tela.' },
+        ],
+      },
     ],
   },
   {
@@ -681,6 +797,10 @@ export default function HelpPage(): React.ReactNode {
           ...topic.points,
           ...(topic.steps ?? []),
           ...(topic.words ?? []).flatMap((word) => [word.term, word.meaning]),
+          ...(topic.shortcuts ?? []).flatMap((group) => [
+            group.where,
+            ...group.items.flatMap((item) => [item.key, item.text]),
+          ]),
         ]
           .join(' ')
           .toLocaleLowerCase('pt-BR');
@@ -871,6 +991,25 @@ export default function HelpPage(): React.ReactNode {
                         </li>
                       ))}
                     </ol>
+                  </section>
+                ) : null}
+
+                {selected.shortcuts ? (
+                  <section className="space-y-5">
+                    <h3 className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted uppercase">Todas as teclas</h3>
+                    {selected.shortcuts.map((group) => (
+                      <div key={group.where}>
+                        <h4 className="text-sm font-semibold">{group.where}</h4>
+                        <ul className="mt-2 divide-y divide-border overflow-hidden rounded-xl border border-border">
+                          {group.items.map((item) => (
+                            <li key={`${group.where}-${item.key}`} className="flex gap-3 bg-surface px-3.5 py-3">
+                              <span className="w-20 shrink-0 pt-0.5 text-sm font-semibold text-primary">{item.key}</span>
+                              <span className="text-sm leading-6">{item.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
                   </section>
                 ) : null}
 

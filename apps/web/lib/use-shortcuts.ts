@@ -34,7 +34,7 @@ function typingTarget(target: EventTarget | null): boolean {
 }
 
 function onKey(event: KeyboardEvent): void {
-  if (event.repeat) return;
+  if (event.repeat || event.defaultPrevented) return;
   const code = codigoDaTecla(event);
   if (!code || !atalhoDispara(code, typingTarget(event.target))) return;
   const list = [...entries.values()];

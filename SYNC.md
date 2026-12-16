@@ -120,5 +120,5 @@ Se o computador principal for substituído:
 4. Escolha assumir esta instalação e mesclar com a nuvem.
 5. Confira em Empresa se a sincronização voltou e se não há conflito de pagamento, de saldo ou de registro diferente.
 
-A instalação já sobe o banco local. A pergunta do principal só aparece quando ainda não há selo. O pacote Windows atual é o `0.2.0`, descrito em [INSTALADOR.md](INSTALADOR.md).
+A instalação já sobe o banco local. A pergunta do principal só aparece quando ainda não há selo. O pacote Windows fica em `1.0.0` até a liberação oficial das atualizações, descrito em [INSTALADOR.md](INSTALADOR.md).
 

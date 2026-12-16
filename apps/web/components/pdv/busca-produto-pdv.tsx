@@ -31,8 +31,13 @@ export const BuscaProdutoPDV = forwardRef<
     detalhe?: (produto: ProductView) => string;
     compact?: boolean;
     onFoco?: () => void;
+    onSubirGrade?: () => void;
+    onNaoEncontrado?: (texto: string) => void;
   }
->(function BuscaProdutoPDV({ onProdutoSelecionado, onDestaque, detalhe, compact = false, onFoco }, ref) {
+>(function BuscaProdutoPDV(
+  { onProdutoSelecionado, onDestaque, detalhe, compact = false, onFoco, onSubirGrade, onNaoEncontrado },
+  ref,
+) {
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -85,17 +90,20 @@ export const BuscaProdutoPDV = forwardRef<
   useEffect(() => {
     const field = inputRef.current;
     if (!field) return;
+    function naGrade(active: Element | null): boolean {
+      return active instanceof HTMLElement && active.id.startsWith('pdv-linha-');
+    }
     function restore() {
       if (document.querySelector('dialog[open]')) return;
       const active = document.activeElement;
-      if (active instanceof HTMLElement && isTypingField(active)) return;
+      if (active instanceof HTMLElement && (isTypingField(active) || naGrade(active))) return;
       field?.focus();
     }
     function captureScan(event: KeyboardEvent) {
       if (document.querySelector('dialog[open]')) return;
       if (event.ctrlKey || event.altKey || event.metaKey || event.key.length !== 1) return;
       const active = document.activeElement;
-      if (active instanceof HTMLElement && isTypingField(active)) return;
+      if (active instanceof HTMLElement && (isTypingField(active) || naGrade(active))) return;
       field?.focus();
     }
     restore();
@@ -120,7 +128,11 @@ export const BuscaProdutoPDV = forwardRef<
       leitura.produtoUnico ??
       leitura.resultados.find((product) => product.id === highlightedId) ??
       leitura.resultados[0];
-    if (!chosen || !leitura.texto) return;
+    if (!leitura.texto) return;
+    if (!chosen) {
+      onNaoEncontrado?.(comando.texto);
+      return;
+    }
     proximaQuantidade.current = '1';
     aceitarRef.current(chosen, comando.quantidade);
   }
@@ -191,9 +203,20 @@ export const BuscaProdutoPDV = forwardRef<
           placeholder="Ex.: coca 2l, arroz 5kg ou código"
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
+              if (!query.trim() && event.key === 'ArrowUp') {
+                event.preventDefault();
+                onSubirGrade?.();
+                return;
+              }
               const list = consulta.resultados;
-              if (!list.length) return;
+              if (!list.length) {
+                if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  onSubirGrade?.();
+                }
+                return;
+              }
+              event.preventDefault();
               const current = Math.max(0, list.findIndex((product) => product.id === (selectedId ?? list[0]?.id)));
               const offset = event.key === 'ArrowDown' ? 1 : -1;
               const next = list[(current + offset + list.length) % list.length];

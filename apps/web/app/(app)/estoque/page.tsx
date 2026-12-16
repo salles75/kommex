@@ -15,12 +15,14 @@ import { useCallback, useMemo, useState } from 'react';
 import { InventoryNav } from '@/components/layout/inventory-nav';
 import { usePermission } from '@/lib/access';
 import { Button } from '@/components/ui/button';
+import { ColumnFilter } from '@/components/ui/column-filter';
 import { Field, Input, Select } from '@/components/ui/fields';
 import { CountLabel, EmptyState, ErrorState, InlineAlert, LoadingState } from '@/components/ui/feedback';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { Modal } from '@/components/ui/modal';
 import { Badge, Card, PageHeader, StickyPageLayout } from '@/components/ui/page';
 import { apiFetch } from '@/lib/api';
+import { rowMatchesColumns, type ColumnDef } from '@/lib/column-filter';
 import { createIdempotencyKey } from '@/lib/idempotency';
 import type { CreateInventoryMovementRequest } from '@/lib/contract-types';
 import { formatLocationOccupancy, formatNumber } from '@/lib/format';
@@ -42,6 +44,32 @@ function addressText(item: StockView): Array<string | null> {
   ];
 }
 
+function stockSituation(item: StockView): 'LOW' | 'REGULAR' {
+  return item.minimumQuantity !== null && item.quantity <= item.minimumQuantity ? 'LOW' : 'REGULAR';
+}
+
+const stockColumns: Array<ColumnDef<StockView>> = [
+  { id: 'product', label: 'Produto', value: (item) => item.productName },
+  {
+    id: 'code',
+    label: 'Código',
+    value: (item) => item.sku ?? '',
+    labelOf: (value) => value || 'SKU não informado',
+  },
+  { id: 'warehouse', label: 'Depósito', value: (item) => item.warehouseName },
+  { id: 'address', label: 'Endereço', value: (item) => formatStockAddress(item) },
+  {
+    id: 'situation',
+    label: 'Situação',
+    value: (item) => stockSituation(item),
+    labelOf: (value) => (value === 'LOW' ? 'Estoque baixo' : 'Regular'),
+    choices: [
+      { value: 'REGULAR', label: 'Regular' },
+      { value: 'LOW', label: 'Estoque baixo' },
+    ],
+  },
+];
+
 function formatStockAddress(item: StockView): string {
   const place = [item.locationAisle, item.locationRack, item.locationShelf, item.locationBin]
     .filter((part): part is string => Boolean(part))
@@ -58,8 +86,7 @@ export default function InventoryPage(): React.ReactNode {
   const [modalOpen, setModalOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [address, setAddress] = useState('');
-  const [warehouseFilter, setWarehouseFilter] = useState('ALL');
-  const [situation, setSituation] = useState('ALL');
+  const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
   const loader = useCallback(() => loadStock(), []);
   const { data, error, loading, reload } = useResource(loader, stockResource);
   const canAdjust = data?.canAdjust ?? false;
@@ -68,28 +95,19 @@ export default function InventoryPage(): React.ReactNode {
     () =>
       searchByKeywords(
         searchByKeywords(
-          (data?.stock ?? []).filter((item) => {
-            const low = item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
-            return (
-              (warehouseFilter === 'ALL' || item.warehouseId === warehouseFilter) &&
-              (situation === 'ALL' || (situation === 'LOW' ? low : !low))
-            );
-          }),
+          (data?.stock ?? []).filter((item) => rowMatchesColumns(item, stockColumns, columnFilters)),
           search,
           (item) => [item.productName, item.sku, ...addressText(item)],
         ),
         address,
         addressText,
       ),
-    [address, data, search, situation, warehouseFilter],
+    [address, columnFilters, data, search],
   );
   const { visible, sentinel } = useRenderWindow(filtered);
   const totalQuantity = data?.stock.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
   const reservedQuantity = data?.stock.reduce((sum, item) => sum + item.reservedQuantity, 0) ?? 0;
-  const lowCount =
-    data?.stock.filter(
-      (item) => item.minimumQuantity !== null && item.quantity <= item.minimumQuantity,
-    ).length ?? 0;
+  const lowCount = data?.stock.filter((item) => stockSituation(item) === 'LOW').length ?? 0;
 
   return (
     <StickyPageLayout
@@ -135,29 +153,14 @@ export default function InventoryPage(): React.ReactNode {
             value: address,
             onChange: setAddress,
           }}
-          filters={[
-            {
-              id: 'stock-warehouse',
-              value: warehouseFilter,
-              onChange: setWarehouseFilter,
-              className: 'w-[13.5rem] max-w-full shrink-0',
-              options: [
-                { value: 'ALL', label: 'Todos os depósitos' },
-                ...warehouses.map((w) => ({ value: w.id, label: w.name })),
-              ],
-            },
-            {
-              id: 'stock-situation',
-              value: situation,
-              onChange: setSituation,
-              className: 'w-[11rem] max-w-full shrink-0',
-              options: [
-                { value: 'ALL', label: 'Todas' },
-                { value: 'REGULAR', label: 'Regular' },
-                { value: 'LOW', label: 'Estoque baixo' },
-              ],
-            },
-          ]}
+          extra={
+            <ColumnFilter
+              rows={data?.stock ?? []}
+              columns={stockColumns}
+              selected={columnFilters}
+              onChange={setColumnFilters}
+            />
+          }
           count={<CountLabel loading={loading} value={filtered.length} singular="saldo" plural="saldos" />}
         />
       }
@@ -208,14 +211,14 @@ export default function InventoryPage(): React.ReactNode {
         {data?.stock.length && !filtered.length ? (
           <EmptyState
             title="Nenhum saldo encontrado"
-            message="Revise o produto, o endereço, o depósito ou a situação."
+            message="Revise o produto, o endereço ou os filtros."
           />
         ) : null}
         {data?.stock.length ? (
           <>
             <div className="divide-y md:hidden">
               {visible.map((item) => {
-                const low = item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
+                const low = stockSituation(item) === 'LOW';
                 return (
                   <article key={item.id} className="p-4">
                     <div className="flex items-start justify-between gap-3">
@@ -270,8 +273,7 @@ export default function InventoryPage(): React.ReactNode {
                 </thead>
                 <tbody className="divide-y">
                   {visible.map((item) => {
-                    const low =
-                      item.minimumQuantity !== null && item.quantity <= item.minimumQuantity;
+                    const low = stockSituation(item) === 'LOW';
                     return (
                       <tr key={item.id} className="transition-colors hover:bg-surface-subtle">
                         <td className="px-3 py-2">

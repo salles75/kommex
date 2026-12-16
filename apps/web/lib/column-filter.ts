@@ -3,6 +3,7 @@ export interface ColumnDef<T> {
   label: string;
   value: (row: T) => string;
   labelOf?: (value: string) => string;
+  choices?: Array<{ value: string; label: string }>;
 }
 
 export function foldFilterText(value: string): string {
@@ -27,6 +28,9 @@ export function columnChoices<T>(
 ): Array<{ value: string; label: string }> {
   const labelOf = column.labelOf ?? ((value: string) => value || 'Não informado');
   const seen = new Map<string, string>();
+  for (const choice of column.choices ?? []) {
+    if (!seen.has(choice.value)) seen.set(choice.value, choice.label || 'Não informado');
+  }
   for (const row of rows) {
     const value = column.value(row);
     if (!seen.has(value)) seen.set(value, labelOf(value) || 'Não informado');

@@ -13,7 +13,7 @@ import {
   IconUser,
   IconX,
 } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent } from 'react';
 
 import { BuscaProdutoPDV, type BuscaProdutoPDVHandle } from '@/components/pdv/busca-produto-pdv';
 import { ModalPagamentoPDV, type ModalPagamentoPDVHandle } from '@/components/pdv/modal-pagamento-pdv';
@@ -26,7 +26,8 @@ import { PageHeader } from '@/components/ui/page';
 import { useAccess, usePermission } from '@/lib/access';
 import { ApiError, apiFetch } from '@/lib/api';
 import { createIdempotencyKey } from '@/lib/idempotency';
-import { beepItem } from '@/lib/pdv-beep';
+import { beepErro, beepItem } from '@/lib/pdv-beep';
+import { focoAposLeitura, unidadePedeQuantidade } from '@/lib/pdv-foco';
 import { PDV_SHORTCUTS } from '@/lib/shortcuts';
 import { useShortcuts } from '@/lib/use-shortcuts';
 import { spoolReceipt, type DadosNfce } from '@/lib/silent-print';
@@ -63,10 +64,6 @@ import type {
 } from '@/lib/types';
 import { useResource } from '@/lib/use-resource';
 import { describeFailure } from '@/lib/failure';
-
-function isTypingField(node: HTMLElement): boolean {
-  return node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || node.isContentEditable;
-}
 
 function rotuloFiscal(status: string | undefined): string {
   if (status === 'AUTHORIZED') return 'NFC-e autorizada';
@@ -166,13 +163,21 @@ export default function PdvPage(): React.ReactNode {
   const [pedidoReservado, setPedidoReservado] = useState<{ id: string; number?: string; total: number } | null>(null);
   const reservaKey = useRef<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [customerId, setCustomerId] = useState('');
-  const [warehouseId, setWarehouseId] = useState('');
+  const [customerEscolhido, setCustomerEscolhido] = useState<string | null>(null);
+  const [warehouseEscolhido, setWarehouseEscolhido] = useState<string | null>(null);
+  const memoria = useMemoriaBalcao();
+  const [tecladoVisivel, alternarTeclado] = useFlag('kommex-pdv-teclado');
+  const [somLigado, alternarSom] = useFlag('kommex-pdv-som');
   const [orderDiscount, setOrderDiscount] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [lastSaleId, setLastSaleId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [painel, setPainel] = useState<null | 'help' | 'remove' | 'cancel' | 'move' | 'open' | 'close'>(null);
+  const [painel, setPainel] = useState<null | 'help' | 'remove' | 'cancel' | 'move' | 'open' | 'close' | 'espera' | 'sync'>(null);
+  const [pendente, setPendente] = useState<ProductView | null>(null);
+  const [ultimo, setUltimo] = useState<ProductView | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [trocoAviso, setTrocoAviso] = useState<number | null>(null);
+  const undoRef = useRef<{ id: string; quantity: string | null } | null>(null);
   const [gavetaBusy, setGavetaBusy] = useState(false);
   const [gavetaErro, setGavetaErro] = useState<string | null>(null);
   const [registerId, setRegisterId] = useState('');
@@ -188,7 +193,15 @@ export default function PdvPage(): React.ReactNode {
     if (catalog.length) indexProdutos(catalog);
   }, [catalog]);
 
-  const warehouse = sessionWarehouseId || warehouseId || data?.warehouses[0]?.id || '';
+  const customerId =
+    customerEscolhido ??
+    (data?.customers.some((item) => item.id === memoria.customerId) ? memoria.customerId : '');
+  const warehouse =
+    sessionWarehouseId ||
+    warehouseEscolhido ||
+    (data?.warehouses.some((item) => item.id === memoria.warehouseId) ? memoria.warehouseId : '') ||
+    data?.warehouses[0]?.id ||
+    '';
   const supplierByProduct = useMemo(() => lastSuppliers(data?.purchases ?? []), [data?.purchases]);
   const preview =
     buscaPreview ??
@@ -267,16 +280,80 @@ export default function PdvPage(): React.ReactNode {
   const nfceLimit = Number(branch?.nfceMaxAmount ?? 10000);
   const overNfceLimit = Number.isFinite(nfceLimit) && total > nfceLimit;
 
+  function avisarLeitura(product: ProductView): void {
+    const notice = data ? stockNotice(product, warehouse, data.stock) : null;
+    if (notice?.startsWith('Sem estoque')) {
+      beepErro();
+      setFailure(notice);
+      return;
+    }
+    beepItem();
+    setFailure(null);
+  }
+
+  function focarCampoDireto(id: string): void {
+    window.setTimeout(() => {
+      const field = document.getElementById(id);
+      if (field instanceof HTMLInputElement) {
+        field.focus();
+        field.select();
+      } else if (field instanceof HTMLElement) field.focus();
+    }, 0);
+  }
+
+  function confirmarLeitura(product: ProductView, quantity = '1'): void {
+    const destino = focoAposLeitura(product, quantity !== '1');
+    setTrocoAviso(null);
+    avisarLeitura(product);
+    if (destino === 'busca') {
+      addProduct(product, quantity);
+      return;
+    }
+    setPendente(product);
+    setBuscaPreview(product);
+    setSelectedId(null);
+    setManualPrice('');
+    setLaunchQty('');
+    setAlvo(destino === 'preco' ? 'preco' : 'qtd');
+    buscaRef.current?.clear();
+    focarCampoDireto(destino === 'preco' ? 'pdv-price' : 'pdv-qty');
+  }
+
+  function lancarDoPainel(): void {
+    const product = pendente;
+    if (!product) {
+      if (selectedId) document.getElementById(`pdv-linha-${selectedId}`)?.focus();
+      else buscaRef.current?.focus();
+      return;
+    }
+    const precoDigitado = parseLocalizedDecimal(manualPrice);
+    if ((product.price == null || product.price <= 0) && (precoDigitado == null || precoDigitado <= 0)) {
+      beepErro();
+      setFailure('Informe o preço antes de lançar.');
+      setAlvo('preco');
+      focarCampoDireto('pdv-price');
+      return;
+    }
+    if (unidadePedeQuantidade(product.unit) && !launchQty.trim()) {
+      setAlvo('qtd');
+      focarCampoDireto('pdv-qty');
+      return;
+    }
+    addProduct(product, launchQty.trim() || '1');
+  }
+
   function addProduct(product: ProductView, quantity = '1') {
     const fromSearch = parseLocalizedDecimal(quantity) ?? 1;
     const typed = parseLocalizedDecimal(launchQty) ?? 1;
     const adding = quantity !== '1' ? fromSearch : typed > 0 ? typed : 1;
     if (adding <= 0) return;
     const price = manualPrice;
+    const found = cart.find((line) => line.product.id === product.id);
+    undoRef.current = { id: product.id, quantity: found ? found.quantity : null };
     setCart((current) => {
-      const found = current.find((line) => line.product.id === product.id);
-      if (found) {
-        const next = (parseLocalizedDecimal(found.quantity) ?? 0) + adding;
+      const existing = current.find((line) => line.product.id === product.id);
+      if (existing) {
+        const next = (parseLocalizedDecimal(existing.quantity) ?? 0) + adding;
         return current.map((line) =>
           line.product.id === product.id ? { ...line, quantity: String(next) } : line,
         );
@@ -286,13 +363,44 @@ export default function PdvPage(): React.ReactNode {
         { product, quantity: String(adding), unitPrice: price, discount: '', packageId: '' },
       ];
     });
+    setPendente(null);
+    setUltimo(product);
+    setFlashId(product.id);
     setSelectedId(product.id);
     setLaunchQty('1');
     setManualPrice('');
     setAlvo('codigo');
-    beepItem();
     buscaRef.current?.clear();
     buscaRef.current?.focus();
+  }
+
+  function desfazerUltimo(): void {
+    const undo = undoRef.current;
+    if (!undo) {
+      setFailure('Não há lançamento para desfazer.');
+      return;
+    }
+    undoRef.current = null;
+    setCart((current) => {
+      if (undo.quantity == null) return current.filter((line) => line.product.id !== undo.id);
+      return current.map((line) => (line.product.id === undo.id ? { ...line, quantity: undo.quantity ?? line.quantity } : line));
+    });
+    setSelectedId(undo.quantity == null ? null : undo.id);
+    setPendente(null);
+    setMessage('Último lançamento desfeito.');
+    buscaRef.current?.focus();
+  }
+
+  function moverGrade(delta: number): void {
+    if (!cart.length) return;
+    const index = cart.findIndex((line) => line.product.id === selectedId);
+    const next = index < 0 ? (delta < 0 ? cart.length - 1 : 0) : (index + delta + cart.length) % cart.length;
+    const line = cart[next];
+    if (!line) return;
+    setSelectedId(line.product.id);
+    setBuscaPreview(null);
+    setPendente(null);
+    document.getElementById(`pdv-linha-${line.product.id}`)?.focus();
   }
 
   async function printQuote() {
@@ -397,8 +505,10 @@ export default function PdvPage(): React.ReactNode {
     setCart([]);
     setSelectedId(null);
     setBuscaPreview(null);
+    setPendente(null);
     setOrderDiscount('');
-    setCustomerId('');
+    setCustomerEscolhido(null);
+    setWarehouseEscolhido(null);
     setPagamento(false);
     setPedidoReservado(null);
     setLaunchQty('1');
@@ -483,7 +593,8 @@ export default function PdvPage(): React.ReactNode {
           ? (cart.find((line) => line.product.id === selectedId)?.unitPrice ?? '')
           : manualPrice;
     if (char === 'OK') {
-      if (destino === 'qtd' && buscaPreview) addProduct(buscaPreview);
+      if (pendente) lancarDoPainel();
+      else if (destino === 'qtd' && buscaPreview) confirmarLeitura(buscaPreview);
       return;
     }
     const proximo =
@@ -687,6 +798,13 @@ export default function PdvPage(): React.ReactNode {
     };
     setCupons((current) => [cupom, ...current.filter((item) => item.id !== cupom.id)]);
     setLastSaleId(reserved.id);
+    const troco = resumoPagamento(
+      reserved.total,
+      pagamentos.filter((item) => item.forma === 'DINHEIRO').reduce((sum, item) => sum + item.valor, 0),
+      pagamentos.filter((item) => item.forma === 'CARTAO').reduce((sum, item) => sum + item.valor, 0),
+      pagamentos.filter((item) => item.forma === 'PIX').reduce((sum, item) => sum + item.valor, 0),
+    );
+    setTrocoAviso(troco.trocoCents > 0 ? troco.trocoCents / 100 : null);
     limparBalcao();
     try {
       await emitirNfce(reserved.id, reserved.number);
@@ -714,9 +832,8 @@ export default function PdvPage(): React.ReactNode {
       return;
     }
     if (cart.length === 0) {
-      const [latest] = await listHeldSales().catch(() => []);
-      if (!latest) return;
-      await restoreSale(latest.id);
+      if (held.length === 0) return;
+      setPainel('espera');
       return;
     }
     const label = pricedCart.map((line) => line.product.name).slice(0, 2).join(', ');
@@ -726,7 +843,7 @@ export default function PdvPage(): React.ReactNode {
       label: label || 'Venda em espera',
       cart,
       customerId,
-      warehouseId,
+      warehouseId: warehouse,
       orderDiscount,
     });
     setCart([]);
@@ -734,10 +851,9 @@ export default function PdvPage(): React.ReactNode {
     setBuscaPreview(null);
     buscaRef.current?.clear();
     setOrderDiscount('');
-    setCustomerId('');
     setPagamento(false);
     await refreshCounter();
-    setMessage('Venda em espera. A tela ficou livre para o próximo cliente. F7 recupera a última.');
+    setMessage('Venda em espera. Alt+E abre a lista e o número retoma a venda.');
     buscaRef.current?.focus();
   }
 
@@ -749,8 +865,9 @@ export default function PdvPage(): React.ReactNode {
     const sale = await takeHeldSale(id);
     if (!sale) return;
     setCart(sale.cart as CartLine[]);
-    setCustomerId(sale.customerId);
-    if (!sessionWarehouseId) setWarehouseId(sale.warehouseId);
+    setCustomerEscolhido(sale.customerId);
+    if (!sessionWarehouseId) setWarehouseEscolhido(sale.warehouseId);
+    gravarMemoriaBalcao({ customerId: sale.customerId, warehouseId: sale.warehouseId });
     setOrderDiscount(sale.orderDiscount);
     await refreshCounter();
     setMessage('Venda recuperada.');
@@ -980,11 +1097,110 @@ export default function PdvPage(): React.ReactNode {
       abrirCaixaTecla();
       return;
     }
+    if (key === 'Alt+1') {
+      abrirRecebimento('DINHEIRO');
+      return;
+    }
+    if (key === 'Alt+2') {
+      abrirRecebimento('DINHEIRO', { dinheiro: moneyInput(valorDaVenda()) });
+      return;
+    }
+    if (key === 'Alt+3') {
+      abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) });
+      return;
+    }
+    if (key === 'Alt+4') {
+      abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' });
+      return;
+    }
+    if (key === 'Alt+5') {
+      abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de débito' });
+      return;
+    }
+    if (key === 'Alt+e') {
+      void holdSale();
+      return;
+    }
+    if (key === 'Alt+n') {
+      void emitirNota();
+      return;
+    }
+    if (key === 'Alt+c') {
+      focarCampo('pdv-customer');
+      return;
+    }
+    if (key === 'Alt+d') {
+      focarCampo('pdv-warehouse');
+      return;
+    }
+    if (key === 'Ctrl+r') {
+      if (ultimo) confirmarLeitura(ultimo);
+      else setFailure('Não há item para repetir.');
+      return;
+    }
+    if (key === 'Ctrl+z') {
+      desfazerUltimo();
+      return;
+    }
+    if (key === 'Alt+p') {
+      setAba('venda');
+      setPainel('sync');
+      return;
+    }
+    if (key === 'Alt+m') {
+      alternarSom();
+      return;
+    }
+    if (key === 'Alt+k') {
+      alternarTeclado();
+      return;
+    }
+    if (key === 'ArrowUp') {
+      moverGrade(-1);
+      return;
+    }
+    if (key === 'ArrowDown') {
+      moverGrade(1);
+      return;
+    }
+    if (key === '+' || key === '-') {
+      if (selectedId) ajustarQuantidade(key === '+' ? 1 : -1);
+      return;
+    }
+    if (key === 'Delete') {
+      pedirRemocao();
+      return;
+    }
+    if (key === 'd' || key === 'D') {
+      focarLinha('Desconto', 'pdv-order-discount');
+      return;
+    }
+    if (key === 'Enter') {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || active.id === 'pdv-search') return;
+      if (active.id === 'pdv-qty' || active.id === 'pdv-price') {
+        lancarDoPainel();
+        return;
+      }
+      if (active.id.startsWith('pdv-linha-')) {
+        active.querySelector('input')?.focus();
+        return;
+      }
+      const label = active.getAttribute('aria-label') ?? '';
+      if (label.startsWith('Quantidade de') || label.startsWith('Desconto de')) {
+        active.closest('tr')?.focus();
+      }
+      return;
+    }
     const active = document.activeElement;
     const field = buscaRef.current?.element ?? null;
-    if (active instanceof HTMLElement && active !== field && isTypingField(active)) {
-      buscaRef.current?.focus();
+    if (!(active instanceof HTMLElement) || active === field) return;
+    const label = active.getAttribute('aria-label') ?? '';
+    if (label.startsWith('Quantidade de') || label.startsWith('Desconto de')) {
+      active.closest('tr')?.focus();
+      return;
     }
+    buscaRef.current?.focus();
   }
 
   async function registrarMovimento(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -1069,17 +1285,38 @@ export default function PdvPage(): React.ReactNode {
   }
 
   const atalhoHandlers = Object.fromEntries(PDV_SHORTCUTS.map((item) => [item.key, () => acaoAtalho(item.key)]));
-  useShortcuts('pdv', { ...atalhoHandlers, 'Ctrl+s': () => undefined, 'Ctrl+p': () => undefined });
+  useShortcuts('pdv', { ...atalhoHandlers, 'Ctrl+s': () => undefined, 'Ctrl+p': () => undefined, D: () => acaoAtalho('D') });
   useShortcuts(
     'modal',
     {
       Esc: fecharPainel,
       ...(painel === 'remove' ? { Enter: confirmarRemocao } : {}),
       ...(painel === 'cancel' ? { Enter: () => void confirmarCancelamento() } : {}),
+      ...(painel === 'espera'
+        ? Object.fromEntries(
+            held.slice(0, 9).map((sale, index) => [
+              String(index + 1),
+              () => {
+                setPainel(null);
+                void restoreSale(sale.id);
+              },
+            ]),
+          )
+        : {}),
     },
     painel !== null,
   );
-
+  useEffect(() => {
+    if (painel !== 'espera' && painel !== 'sync') return;
+    const id = painel === 'espera' ? 'pdv-espera' : 'pdv-sync';
+    const timer = window.setTimeout(() => document.getElementById(id)?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [painel]);
+  useEffect(() => {
+    if (!flashId) return;
+    const timer = window.setTimeout(() => setFlashId(null), 700);
+    return () => window.clearTimeout(timer);
+  }, [flashId]);
   const cloud = useSyncStatus(() => {
     void loadSales()
       .then((orders) => {
@@ -1106,7 +1343,7 @@ export default function PdvPage(): React.ReactNode {
     );
   }
 
-  const atalhos: AtalhoPdv[] = PDV_SHORTCUTS.map((item) => ({
+  const atalhos: AtalhoPdv[] = PDV_SHORTCUTS.filter((item) => /^F\d/.test(item.key) || item.key === 'Esc').map((item) => ({
     tecla: item.label,
     nome: item.description,
     icon: iconeAtalho[item.key] ?? IconSearch,
@@ -1240,17 +1477,53 @@ export default function PdvPage(): React.ReactNode {
           <Modal
             open={painel === 'help'}
             title="Atalhos do balcão"
-            description="O leitor continua no campo de busca. 3*código lança essa quantidade. *5 vale só para o próximo item."
+            description="O leitor continua no campo de busca. 3*código lança essa quantidade. *5 vale só para o próximo item. KG, G, L e ML pedem a quantidade. Preço zero pede o preço. Enter lança."
             onClose={fecharPainel}
           >
             <ul className="grid gap-2 sm:grid-cols-2">
               {PDV_SHORTCUTS.map((item) => (
                 <li key={item.id} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2 text-sm">
-                  <span className="w-10 shrink-0 font-semibold text-primary">{item.label}</span>
+                  <span className="w-16 shrink-0 font-semibold text-primary">{item.label}</span>
                   <span>{item.description}</span>
                 </li>
               ))}
             </ul>
+          </Modal>
+          <Modal
+            open={painel === 'espera'}
+            title="Vendas em espera"
+            description="Digite o número da venda para retomá-la. Esc volta à busca."
+            onClose={fecharPainel}
+          >
+            <ol id="pdv-espera" tabIndex={-1} className="space-y-2 outline-none">
+              {held.length === 0 ? <li className="text-sm text-muted">Nenhuma venda em espera.</li> : null}
+              {held.slice(0, 9).map((sale, index) => (
+                <li key={sale.id}>
+                  <Button type="button" variant="secondary" className="min-h-11 w-full justify-start" onClick={() => void restoreSale(sale.id)}>
+                    {index + 1}. {sale.label}
+                  </Button>
+                </li>
+              ))}
+            </ol>
+          </Modal>
+          <Modal
+            open={painel === 'sync'}
+            title="Pendências"
+            description="Somente leitura. Nada é reenviado por aqui."
+            onClose={fecharPainel}
+          >
+            <div id="pdv-sync" tabIndex={-1} className="space-y-2 text-sm outline-none">
+              <p>{cloudLabel ?? 'Nada pendente na nuvem.'}</p>
+              <p>
+                {queuedCount === 1 ? '1 pré-venda' : `${queuedCount} pré-vendas`} neste caixa, aguardando a rede.
+              </p>
+              {cloud?.lastError ? <p className="text-danger">{cloud.lastError}</p> : null}
+              {cloud?.alerts.map((alert) => (
+                <p key={`${alert.kind}-${alert.createdAt}`} className="text-muted">
+                  {alert.kind === 'payment' ? 'Pagamento' : 'Estoque'}: {alert.reason}
+                </p>
+              ))}
+            </div>
           </Modal>
           <ConfirmModal
             open={painel === 'remove'}
@@ -1381,11 +1654,11 @@ export default function PdvPage(): React.ReactNode {
               <div className="flex min-h-0 min-w-0 flex-col">
                 {held.length > 0 ? (
                   <ul className="divide-y border-b">
-                    {held.map((sale) => (
+                    {held.map((sale, index) => (
                       <li key={sale.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                         <span>
-                          <span className="block font-medium">{sale.label}</span>
-                          <span className="block text-xs text-muted">Em espera</span>
+                          <span className="block font-medium">{index + 1}. {sale.label}</span>
+                          <span className="block text-xs text-muted">Em espera · Alt+E e o número</span>
                         </span>
                         <Button type="button" variant="secondary" className="min-h-11" onClick={() => void restoreSale(sale.id)}>
                           Recuperar
@@ -1421,9 +1694,12 @@ export default function PdvPage(): React.ReactNode {
                           return (
                             <tr
                               key={line.product.id}
+                              id={`pdv-linha-${line.product.id}`}
+                              tabIndex={-1}
                               className={cn(
-                                'cursor-pointer border-t align-top transition-colors hover:bg-surface-subtle',
-                                line.product.id === selectedId && 'bg-primary-soft',
+                                'cursor-pointer border-t align-top transition-colors outline-none hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                                line.product.id === selectedId && 'bg-primary-soft ring-2 ring-inset ring-primary',
+                                line.product.id === flashId && 'bg-success-soft',
                               )}
                               onClick={() => {
                                 setSelectedId(line.product.id);
@@ -1545,7 +1821,10 @@ export default function PdvPage(): React.ReactNode {
                         id="pdv-warehouse"
                         value={warehouse}
                         disabled={Boolean(sessionWarehouseId)}
-                        onChange={(event) => setWarehouseId(event.target.value)}
+                        onChange={(event) => {
+                          setWarehouseEscolhido(event.target.value);
+                          gravarMemoriaBalcao({ warehouseId: event.target.value, customerId });
+                        }}
                       >
                         {(data?.warehouses ?? []).map((item: WarehouseView) => (
                           <option key={item.id} value={item.id}>
@@ -1555,7 +1834,14 @@ export default function PdvPage(): React.ReactNode {
                       </Select>
                     </Field>
                     <Field id="pdv-customer" label="Cliente">
-                      <Select id="pdv-customer" value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
+                      <Select
+                        id="pdv-customer"
+                        value={customerId}
+                        onChange={(event) => {
+                          setCustomerEscolhido(event.target.value);
+                          gravarMemoriaBalcao({ warehouseId: warehouse, customerId: event.target.value });
+                        }}
+                      >
                         <option value="">Consumidor</option>
                         {(data?.customers ?? []).map((customer: CustomerView) => (
                           <option key={customer.id} value={customer.id}>
@@ -1579,6 +1865,10 @@ export default function PdvPage(): React.ReactNode {
                   </div>
                   <div className="text-right">
                     {subtotal > total ? <p className="text-xs text-muted">Tabela {formatCurrency(subtotal)}</p> : null}
+                    {ultimo ? <p className="truncate text-lg font-semibold">{ultimo.name}</p> : null}
+                    {trocoAviso != null ? (
+                      <p className="text-3xl font-semibold text-success tabular-nums">Troco {formatCurrency(trocoAviso)}</p>
+                    ) : null}
                     <p className="text-xs font-medium uppercase tracking-wide text-muted">Total a pagar</p>
                     <p className="text-4xl font-semibold tracking-tight tabular-nums">{formatCurrency(valorDaVenda())}</p>
                     <CartProfit profits={pricedCart.map((line) => resolvedPrices[line.product.id]?.lineProfit)} />
@@ -1602,6 +1892,7 @@ export default function PdvPage(): React.ReactNode {
                 >
                   <Button type="button" className="min-h-11" disabled={(!cart.length && !pedidoReservado) || saving} onClick={() => void emitirNota()}>
                     {saving ? 'Emitindo...' : 'Emitir nota ao caixa'}
+                    <Selo>Alt+N</Selo>
                   </Button>
                   <Button
                     type="button"
@@ -1610,7 +1901,7 @@ export default function PdvPage(): React.ReactNode {
                     disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
                     onClick={() => abrirPagamento()}
                   >
-                    Pagamento (F10)
+                    Pagamento <Selo>F10</Selo>
                   </Button>
                   <Button
                     type="button"
@@ -1619,7 +1910,7 @@ export default function PdvPage(): React.ReactNode {
                     disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
                     onClick={() => abrirRecebimento('DINHEIRO')}
                   >
-                    Dinheiro com troco
+                    Dinheiro com troco <Selo>Alt+1</Selo>
                   </Button>
                   <Button
                     type="button"
@@ -1628,7 +1919,7 @@ export default function PdvPage(): React.ReactNode {
                     disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
                     onClick={() => abrirRecebimento('DINHEIRO', { dinheiro: moneyInput(valorDaVenda()) })}
                   >
-                    Dinheiro sem troco
+                    Dinheiro sem troco <Selo>Alt+2</Selo>
                   </Button>
                   <Button
                     type="button"
@@ -1637,7 +1928,7 @@ export default function PdvPage(): React.ReactNode {
                     disabled={(!cart.length && !pedidoReservado) || saving || interstate || overNfceLimit}
                     onClick={() => abrirRecebimento('PIX', { pix: moneyInput(valorDaVenda()) })}
                   >
-                    Pix
+                    Pix <Selo>Alt+3</Selo>
                   </Button>
                   <Button
                     type="button"
@@ -1648,7 +1939,7 @@ export default function PdvPage(): React.ReactNode {
                       abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de crédito' })
                     }
                   >
-                    Cartão de crédito
+                    Cartão de crédito <Selo>Alt+4</Selo>
                   </Button>
                   <Button
                     type="button"
@@ -1659,10 +1950,10 @@ export default function PdvPage(): React.ReactNode {
                       abrirRecebimento('CARTAO', { cartao: moneyInput(valorDaVenda()), rotuloCartao: 'Cartão de débito' })
                     }
                   >
-                    Cartão de débito
+                    Cartão de débito <Selo>Alt+5</Selo>
                   </Button>
                   <Button type="button" variant="secondary" className="min-h-11" disabled={cart.length === 0 && held.length === 0} onClick={() => void holdSale()}>
-                    Espera
+                    Espera <Selo>Alt+E</Selo>
                   </Button>
                 </div>
                 <p className="shrink-0 px-4 py-2 text-xs text-muted">
@@ -1675,8 +1966,14 @@ export default function PdvPage(): React.ReactNode {
                   ref={buscaRef}
                   compact
                   onFoco={() => setAlvo('codigo')}
-                  onProdutoSelecionado={addProduct}
+                  onProdutoSelecionado={confirmarLeitura}
                   onDestaque={setBuscaPreview}
+                  onSubirGrade={() => moverGrade(-1)}
+                  onNaoEncontrado={(texto) => {
+                    if (texto.trim().length < 2) return;
+                    beepErro();
+                    setFailure(`Nenhum produto para “${texto}”. O cadastro rápido fica de fora: a nota exige NCM e não há padrão fiscal para item avulso.`);
+                  }}
                   detalhe={(product) =>
                     [
                       product.brand,
@@ -1755,6 +2052,25 @@ export default function PdvPage(): React.ReactNode {
                 </div>
                 </div>
                 <div className="space-y-1 border-t bg-surface px-3 py-1.5">
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      className="min-h-8 cursor-pointer rounded-lg border border-border text-xs font-semibold"
+                      onMouseDown={prepararClique}
+                      onClick={alternarSom}
+                    >
+                      {somLigado ? 'Som ligado' : 'Som mudo'}
+                    </button>
+                    <button
+                      type="button"
+                      className="min-h-8 cursor-pointer rounded-lg border border-border text-xs font-semibold"
+                      onMouseDown={prepararClique}
+                      onClick={alternarTeclado}
+                    >
+                      {tecladoVisivel ? 'Ocultar teclado' : 'Mostrar teclado'}
+                    </button>
+                  </div>
+                  {tecladoVisivel ? (
                   <div className="grid grid-cols-3 gap-1">
                     {['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫', 'C', 'OK'].map((key) => (
                       <button
@@ -1771,6 +2087,17 @@ export default function PdvPage(): React.ReactNode {
                       </button>
                     ))}
                   </div>
+                  ) : (
+                    <div className="px-1 py-3">
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted">Último item</p>
+                      <p className="text-2xl font-semibold">{ultimo?.name ?? 'Nenhum item lido'}</p>
+                      {ultimo ? (
+                        <p className="text-sm text-muted">
+                          {ultimo.sku || ultimo.barcode || ultimo.unit} · {formatCurrency(ultimo.price ?? 0)}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-1.5">
                     {atalhos.map((atalho) => (
                       <AtalhoButton key={atalho.tecla} atalho={atalho} />
@@ -1785,6 +2112,78 @@ export default function PdvPage(): React.ReactNode {
       ) : null}
     </div>
   );
+}
+
+function Selo({ children }: { children: string }): React.ReactNode {
+  return (
+    <span className="ml-2 rounded border border-current/30 px-1 text-[10px] font-semibold tracking-wide opacity-80">
+      {children}
+    </span>
+  );
+}
+
+const MEMORIA_VAZIA = { warehouseId: '', customerId: '' };
+let memoriaCache = MEMORIA_VAZIA;
+
+function lerMemoriaBalcao(): { warehouseId: string; customerId: string } {
+  try {
+    const raw = localStorage.getItem('kommex-pdv-memoria');
+    if (!raw) return MEMORIA_VAZIA;
+    const parsed = JSON.parse(raw) as { warehouseId?: string; customerId?: string };
+    const next = { warehouseId: parsed.warehouseId ?? '', customerId: parsed.customerId ?? '' };
+    if (next.warehouseId === memoriaCache.warehouseId && next.customerId === memoriaCache.customerId) return memoriaCache;
+    memoriaCache = next;
+    return memoriaCache;
+  } catch {
+    return memoriaCache;
+  }
+}
+
+function gravarMemoriaBalcao(next: { warehouseId: string; customerId: string }): void {
+  memoriaCache = next;
+  try {
+    localStorage.setItem('kommex-pdv-memoria', JSON.stringify(next));
+  } catch {
+    return;
+  }
+  window.dispatchEvent(new Event('kommex-pdv-memoria'));
+}
+
+function useMemoriaBalcao(): { warehouseId: string; customerId: string } {
+  return useSyncExternalStore(
+    (notify) => {
+      window.addEventListener('kommex-pdv-memoria', notify);
+      return () => window.removeEventListener('kommex-pdv-memoria', notify);
+    },
+    lerMemoriaBalcao,
+    () => MEMORIA_VAZIA,
+  );
+}
+
+function useFlag(chave: string): [boolean, () => void] {
+  const ligado = useSyncExternalStore(
+    (notify) => {
+      window.addEventListener(chave, notify);
+      return () => window.removeEventListener(chave, notify);
+    },
+    () => {
+      try {
+        return localStorage.getItem(chave) !== '0';
+      } catch {
+        return true;
+      }
+    },
+    () => true,
+  );
+  const alternar = () => {
+    try {
+      localStorage.setItem(chave, ligado ? '0' : '1');
+    } catch {
+      return;
+    }
+    window.dispatchEvent(new Event(chave));
+  };
+  return [ligado, alternar];
 }
 
 function prepararClique(event: MouseEvent<HTMLButtonElement>): void {

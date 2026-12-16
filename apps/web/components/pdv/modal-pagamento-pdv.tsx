@@ -169,15 +169,57 @@ export const ModalPagamentoPDV = forwardRef<
     moverRef.current = mover;
   });
 
+  function reais(cents: number): string {
+    return (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function avancar(): void {
+    if (salvando || resumo.excede) return;
+    if (resumo.coberto) {
+      finalizar();
+      return;
+    }
+    const falta = reais(resumo.faltaCents);
+    const cash = valorInformado(dinheiro);
+    const card = valorInformado(cartao);
+    const pixValor = valorInformado(pix);
+    if (cash > 0 && card === 0 && pixValor === 0) {
+      setCartao(falta);
+      escolher('CARTAO');
+      return;
+    }
+    if ((cash > 0 || card > 0) && pixValor === 0) {
+      setPix(falta);
+      escolher('PIX');
+      return;
+    }
+    escolher('DINHEIRO');
+  }
+
+  function cedula(valor: string): void {
+    setDinheiro(valor);
+    escolher('DINHEIRO');
+  }
+
+  function valorExato(): void {
+    const rest = Math.max(Math.round(total * 100) - Math.round(valorInformado(cartao) * 100) - Math.round(valorInformado(pix) * 100), 0);
+    cedula(reais(rest));
+  }
+
   useShortcuts(
     'modal',
     {
       '1': () => escolher('DINHEIRO'),
       '2': () => escolher('CARTAO'),
       '3': () => escolher('PIX'),
-      Enter: () => finalizar(),
-      F10: () => finalizar(),
+      Enter: avancar,
+      F10: avancar,
       Esc: () => onFechar(),
+      'Ctrl+1': () => cedula('10,00'),
+      'Ctrl+2': () => cedula('20,00'),
+      'Ctrl+5': () => cedula('50,00'),
+      'Ctrl+0': () => cedula('100,00'),
+      'Ctrl+e': valorExato,
     },
     aberto,
   );
@@ -213,7 +255,9 @@ export const ModalPagamentoPDV = forwardRef<
       <h2 id="pagamento-pdv-titulo" className="mt-1 text-4xl font-semibold tracking-tight tabular-nums">
         {formatCurrency(total)}
       </h2>
-      <p className="mt-2 text-sm text-muted">1 - Dinheiro · 2 - Cartão · 3 - Pix · setas trocam a forma · F10 - Fechar</p>
+      <p className="mt-2 text-sm text-muted">
+        1 dinheiro · 2 cartão · 3 Pix · Enter segue o restante · F10 fecha · Esc volta
+      </p>
       <div className="mt-4 grid grid-cols-3 gap-2" role="tablist" aria-label="Formas de pagamento">
         {FORMAS.map((item, index) => (
           <button
@@ -248,8 +292,11 @@ export const ModalPagamentoPDV = forwardRef<
             onChange={(event) => setDinheiro(event.target.value)}
           />
         </Field>
+        <p className="text-xs text-muted">Ctrl+1 R$ 10 · Ctrl+2 R$ 20 · Ctrl+5 R$ 50 · Ctrl+0 R$ 100 · Ctrl+E valor exato</p>
         {resumo.trocoCents > 0 ? (
-          <p className="text-4xl font-semibold tracking-tight text-success tabular-nums">Troco {formatCurrency(resumo.trocoCents / 100)}</p>
+          <p className="rounded-xl bg-success-soft px-3 py-4 text-center text-5xl font-semibold tracking-tight text-success tabular-nums">
+            Troco {formatCurrency(resumo.trocoCents / 100)}
+          </p>
         ) : null}
         <Field
           id="pdv-card"

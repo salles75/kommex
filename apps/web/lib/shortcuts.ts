@@ -20,7 +20,28 @@ export const PDV_SHORTCUTS: ShortcutDef[] = [
   { id: 'pdv.cancel', key: 'F9', scope: 'pdv', label: 'F9', description: 'Cancelar venda' },
   { id: 'pdv.pay', key: 'F10', scope: 'pdv', label: 'F10', description: 'Pagamento' },
   { id: 'pdv.cash', key: 'F12', scope: 'pdv', label: 'F12', description: 'Caixa' },
-  { id: 'pdv.back', key: 'Esc', scope: 'pdv', label: 'Esc', description: 'Voltar' },
+  { id: 'pdv.back', key: 'Esc', scope: 'pdv', label: 'Esc', description: 'Voltar à busca' },
+  { id: 'pdv.cashChange', key: 'Alt+1', scope: 'pdv', label: 'Alt+1', description: 'Dinheiro com troco' },
+  { id: 'pdv.cashExact', key: 'Alt+2', scope: 'pdv', label: 'Alt+2', description: 'Dinheiro sem troco' },
+  { id: 'pdv.pix', key: 'Alt+3', scope: 'pdv', label: 'Alt+3', description: 'Pix' },
+  { id: 'pdv.credit', key: 'Alt+4', scope: 'pdv', label: 'Alt+4', description: 'Cartão de crédito' },
+  { id: 'pdv.debit', key: 'Alt+5', scope: 'pdv', label: 'Alt+5', description: 'Cartão de débito' },
+  { id: 'pdv.hold', key: 'Alt+e', scope: 'pdv', label: 'Alt+E', description: 'Espera' },
+  { id: 'pdv.note', key: 'Alt+n', scope: 'pdv', label: 'Alt+N', description: 'Emitir nota ao caixa' },
+  { id: 'pdv.customerAlt', key: 'Alt+c', scope: 'pdv', label: 'Alt+C', description: 'Cliente' },
+  { id: 'pdv.warehouse', key: 'Alt+d', scope: 'pdv', label: 'Alt+D', description: 'Depósito' },
+  { id: 'pdv.repeat', key: 'Ctrl+r', scope: 'pdv', label: 'Ctrl+R', description: 'Repetir o último item' },
+  { id: 'pdv.undo', key: 'Ctrl+z', scope: 'pdv', label: 'Ctrl+Z', description: 'Desfazer o último lançamento' },
+  { id: 'pdv.pending', key: 'Alt+p', scope: 'pdv', label: 'Alt+P', description: 'Pendências de sincronização' },
+  { id: 'pdv.sound', key: 'Alt+m', scope: 'pdv', label: 'Alt+M', description: 'Silenciar o som' },
+  { id: 'pdv.keypad', key: 'Alt+k', scope: 'pdv', label: 'Alt+K', description: 'Ocultar o teclado numérico' },
+  { id: 'pdv.up', key: 'ArrowUp', scope: 'pdv', label: '↑', description: 'Item anterior na grade' },
+  { id: 'pdv.down', key: 'ArrowDown', scope: 'pdv', label: '↓', description: 'Próximo item na grade' },
+  { id: 'pdv.plus', key: '+', scope: 'pdv', label: '+', description: 'Aumenta a quantidade do item' },
+  { id: 'pdv.minus', key: '-', scope: 'pdv', label: '−', description: 'Diminui a quantidade do item' },
+  { id: 'pdv.delete', key: 'Delete', scope: 'pdv', label: 'Del', description: 'Tirar o item selecionado' },
+  { id: 'pdv.lineDiscount', key: 'd', scope: 'pdv', label: 'D', description: 'Desconto do item' },
+  { id: 'pdv.launch', key: 'Enter', scope: 'pdv', label: 'Enter', description: 'Lançar e voltar à busca' },
 ];
 
 const ALWAYS = /^(F\d{1,2}|Esc|Enter|Ctrl\+.+|Alt\+.+)$/;
@@ -43,6 +64,8 @@ export function codigoDaTecla(event: {
   if (event.altKey && event.key.length === 1) return `Alt+${event.key.toLowerCase()}`;
   if (event.key === 'Escape') return 'Esc';
   if (/^F\d{1,2}$/.test(event.key)) return event.key;
+  if (event.key === 'Add') return '+';
+  if (event.key === 'Subtract') return '-';
   if (event.key === 'Enter' || event.key.startsWith('Arrow') || event.key === 'Delete') return event.key;
   if (event.key.length === 1) return event.key;
   return null;

@@ -36,6 +36,16 @@ const rows: Row[] = [
 ];
 
 describe('column filter', () => {
+  it('keeps a fixed choice even when no row has that value', () => {
+    const status = columns[1]!;
+    const onlyActive = rows.filter((row) => row.status === 'ACTIVE');
+    expect(
+      columnChoices(onlyActive, { ...status, choices: [{ value: 'INACTIVE', label: 'Inativo' }] }).map(
+        (choice) => choice.label,
+      ),
+    ).toEqual(['Ativo', 'Inativo']);
+  });
+
   it('lists each column value once, with the display label', () => {
     expect(columnChoices(rows, columns[1]!).map((choice) => choice.label)).toEqual(['Ativo', 'Inativo']);
     expect(columnChoices(rows, columns[2]!).some((choice) => choice.label === 'Não informada')).toBe(true);

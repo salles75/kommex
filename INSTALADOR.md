@@ -125,7 +125,7 @@ instalado é uma atualização do selo, não uma edição do `.env`.
 
 ## Atualizar um Kommex já instalado
 
-A versão do pacote Windows é `0.2.0`. O identificador do instalador não muda,
+A versão do pacote Windows fica em `1.0.0` até a liberação oficial das atualizações. Esse pacote não entra no canal de atualização automática. O identificador do instalador não muda,
 então o setup novo substitui o programa no mesmo lugar.
 
 Se já existem `seal.bin` ou o diretório do banco:

@@ -163,7 +163,7 @@ $standalone = Join-Path $root "apps\web\.next\standalone"
 Copy-Item "$standalone\*" "$stage\web" -Recurse
 Copy-Item (Join-Path $root "apps\web\.next\static") "$stage\web\apps\web\.next\static" -Recurse
 Copy-Item (Join-Path $root "apps\web\public") "$stage\web\apps\web\public" -Recurse
-$version = "0.2.0"
+$version = "1.0.0"
 Set-Content -Path "$stage\version.txt" -Value $version -Encoding ascii
 Get-ChildItem $stage -Recurse -File -Force -ErrorAction SilentlyContinue |
   Where-Object { $_.Extension -in ".map", ".ts", ".tsx" -or $_.Name -like ".ignored*" } |
