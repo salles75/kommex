@@ -11,20 +11,17 @@ describe('atalhos', () => {
   });
 
   it('deixa o botão e o campo com a tecla nativa e segura a grade', () => {
-    const button = { tagName: 'BUTTON', id: 'pagar', isContentEditable: false, getAttribute: () => null };
-    const linha = { tagName: 'TR', id: 'pdv-linha-1', isContentEditable: false, getAttribute: () => null };
-    const quantidade = {
-      tagName: 'INPUT',
-      id: 'pdv-qty',
-      isContentEditable: false,
-      getAttribute: () => null,
-    };
+    const controle = (tagName: string, id = ''): EventTarget =>
+      ({ tagName, id, isContentEditable: false, getAttribute: () => null }) as unknown as EventTarget;
+    const button = controle('BUTTON', 'pagar');
+    const linha = controle('TR', 'pdv-linha-1');
+    const quantidade = controle('INPUT', 'pdv-qty');
     expect(teclaSegueOControle('Enter', button)).toBe(true);
     expect(teclaSegueOControle('d', button)).toBe(true);
     expect(teclaSegueOControle('F2', button)).toBe(false);
     expect(teclaSegueOControle('d', linha)).toBe(false);
     expect(teclaSegueOControle('Enter', quantidade)).toBe(false);
-    expect(teclaSegueOControle('ArrowDown', { tagName: 'BODY', id: '', isContentEditable: false, getAttribute: () => null })).toBe(true);
+    expect(teclaSegueOControle('ArrowDown', controle('BODY'))).toBe(true);
   });
 
   it('lê quantidade antes do código e guarda a do próximo item', () => {
