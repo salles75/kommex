@@ -168,6 +168,7 @@ export default function PdvPage(): React.ReactNode {
   const memoria = useMemoriaBalcao();
   const [tecladoVisivel, alternarTeclado] = useFlag('kommex-pdv-teclado');
   const [somLigado, alternarSom] = useFlag('kommex-pdv-som');
+  const [focoAutomatico, alternarFoco] = useFlag('kommex-pdv-foco');
   const [orderDiscount, setOrderDiscount] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [lastSaleId, setLastSaleId] = useState<string | null>(null);
@@ -291,6 +292,30 @@ export default function PdvPage(): React.ReactNode {
     setFailure(null);
   }
 
+  function campoDoOperador(node: Element | null): boolean {
+    if (!(node instanceof HTMLElement)) return false;
+    return node.tagName === 'INPUT' || node.tagName === 'SELECT' || node.tagName === 'TEXTAREA' || node.isContentEditable;
+  }
+
+  function focarBusca(motivo: 'atalho' | 'lancamento' | 'fluxo' | 'acao' = 'acao'): void {
+    if (motivo === 'lancamento') {
+      buscaRef.current?.clear();
+      buscaRef.current?.focus();
+      return;
+    }
+    if (motivo !== 'atalho' && !focoAutomatico) return;
+    const aplicar = () => {
+      if (document.querySelector('dialog[open]')) return;
+      if (motivo === 'acao' && campoDoOperador(document.activeElement)) return;
+      buscaRef.current?.focus();
+    };
+    if (motivo === 'atalho' && !document.querySelector('dialog[open]')) {
+      buscaRef.current?.focus();
+      return;
+    }
+    window.setTimeout(aplicar, 0);
+  }
+
   function focarCampoDireto(id: string): void {
     window.setTimeout(() => {
       const field = document.getElementById(id);
@@ -322,8 +347,7 @@ export default function PdvPage(): React.ReactNode {
   function lancarDoPainel(): void {
     const product = pendente;
     if (!product) {
-      if (selectedId) document.getElementById(`pdv-linha-${selectedId}`)?.focus();
-      else buscaRef.current?.focus();
+      focarBusca('lancamento');
       return;
     }
     const precoDigitado = parseLocalizedDecimal(manualPrice);
@@ -370,8 +394,7 @@ export default function PdvPage(): React.ReactNode {
     setLaunchQty('1');
     setManualPrice('');
     setAlvo('codigo');
-    buscaRef.current?.clear();
-    buscaRef.current?.focus();
+    focarBusca('lancamento');
   }
 
   function desfazerUltimo(): void {
@@ -388,7 +411,7 @@ export default function PdvPage(): React.ReactNode {
     setSelectedId(undo.quantity == null ? null : undo.id);
     setPendente(null);
     setMessage('Último lançamento desfeito.');
-    buscaRef.current?.focus();
+    focarBusca('acao');
   }
 
   function moverGrade(delta: number): void {
@@ -489,7 +512,7 @@ export default function PdvPage(): React.ReactNode {
       }
     } finally {
       setSaving(false);
-      buscaRef.current?.focus();
+      focarBusca('fluxo');
     }
   }
 
@@ -576,6 +599,14 @@ export default function PdvPage(): React.ReactNode {
   }
 
   function digitar(char: string) {
+    const active = document.activeElement;
+    const emOutroCampo =
+      active instanceof HTMLElement &&
+      active.id !== 'pdv-search' &&
+      active.id !== 'pdv-qty' &&
+      active.id !== 'pdv-price' &&
+      (active.tagName === 'INPUT' || active.tagName === 'SELECT' || active.tagName === 'TEXTAREA' || active.isContentEditable);
+    if (emOutroCampo && char !== 'OK') return;
     const destino = destinoDoTeclado();
     if (destino === 'codigo') {
       if (char === '⌫') buscaRef.current?.backspace();
@@ -747,7 +778,7 @@ export default function PdvPage(): React.ReactNode {
         'Sem rede. A pré-venda ficou neste caixa. Estoque, caixa e NFC-e acontecem no recebimento. A nuvem recebe a fila quando a conexão voltar.',
       );
       setSaving(false);
-      buscaRef.current?.focus();
+      focarBusca('fluxo');
       return;
     }
     const tenders = pagamentos.map((item) => ({
@@ -813,7 +844,7 @@ export default function PdvPage(): React.ReactNode {
       setMessage(`Venda ${reserved.number ?? ''} está paga, com estoque e financeiro baixados. A NFC-e ficou pendente: ${reason}`);
     } finally {
       setSaving(false);
-      buscaRef.current?.focus();
+      focarBusca('fluxo');
     }
   }
 
@@ -854,7 +885,7 @@ export default function PdvPage(): React.ReactNode {
     setPagamento(false);
     await refreshCounter();
     setMessage('Venda em espera. Alt+E abre a lista e o número retoma a venda.');
-    buscaRef.current?.focus();
+    focarBusca('fluxo');
   }
 
   async function restoreSale(id: string) {
@@ -871,7 +902,7 @@ export default function PdvPage(): React.ReactNode {
     setOrderDiscount(sale.orderDiscount);
     await refreshCounter();
     setMessage('Venda recuperada.');
-    buscaRef.current?.focus();
+    focarBusca('fluxo');
   }
 
   useEffect(() => {
@@ -982,7 +1013,7 @@ export default function PdvPage(): React.ReactNode {
     if (!line) return;
     setCart((current) => current.filter((item) => item.product.id !== line.product.id));
     setSelectedId(null);
-    buscaRef.current?.focus();
+    focarBusca('fluxo');
   }
 
   async function confirmarCancelamento(): Promise<void> {
@@ -1000,7 +1031,7 @@ export default function PdvPage(): React.ReactNode {
       setSaving(false);
     }
     limparBalcao();
-    buscaRef.current?.focus();
+    focarBusca('fluxo');
   }
 
   function reimprimir(): void {
@@ -1045,7 +1076,7 @@ export default function PdvPage(): React.ReactNode {
   function fecharPainel(): void {
     setPainel(null);
     setGavetaErro(null);
-    buscaRef.current?.focus();
+    focarBusca('acao');
   }
 
   function acaoAtalho(key: string): void {
@@ -1057,7 +1088,7 @@ export default function PdvPage(): React.ReactNode {
     if (key === 'F2') {
       setAba('venda');
       setAlvo('codigo');
-      window.setTimeout(() => buscaRef.current?.focus(), 0);
+      focarBusca('atalho');
       return;
     }
     if (key === 'F3') {
@@ -1200,7 +1231,7 @@ export default function PdvPage(): React.ReactNode {
       active.closest('tr')?.focus();
       return;
     }
-    buscaRef.current?.focus();
+    focarBusca('atalho');
   }
 
   async function registrarMovimento(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -1223,7 +1254,7 @@ export default function PdvPage(): React.ReactNode {
       setPainel(null);
       setMessage(kind === 'WITHDRAWAL' ? 'Sangria registrada.' : 'Suprimento registrado.');
       await reload();
-      buscaRef.current?.focus();
+      focarBusca('fluxo');
     } catch (error) {
       setGavetaErro(describeFailure(error, 'Não foi possível registrar o movimento.'));
     } finally {
@@ -1250,7 +1281,7 @@ export default function PdvPage(): React.ReactNode {
       setPainel(null);
       setMessage('Caixa aberto.');
       await reload();
-      buscaRef.current?.focus();
+      focarBusca('fluxo');
     } catch (error) {
       setGavetaErro(describeFailure(error, 'Não foi possível abrir o caixa.'));
     } finally {
@@ -1276,7 +1307,7 @@ export default function PdvPage(): React.ReactNode {
       setPainel(null);
       setMessage('Caixa fechado.');
       await reload();
-      buscaRef.current?.focus();
+      focarBusca('fluxo');
     } catch (error) {
       setGavetaErro(describeFailure(error, 'Não foi possível fechar o caixa.'));
     } finally {
@@ -1470,14 +1501,14 @@ export default function PdvPage(): React.ReactNode {
             rotuloCartao={pagamentoSeed.rotuloCartao}
             onFechar={() => {
               setPagamento(false);
-              buscaRef.current?.focus();
+              focarBusca('acao');
             }}
             onConcluir={(pagamentos) => void fecharVenda(pagamentos)}
           />
           <Modal
             open={painel === 'help'}
             title="Atalhos do balcão"
-            description="O leitor continua no campo de busca. 3*código lança essa quantidade. *5 vale só para o próximo item. KG, G, L e ML pedem a quantidade. Preço zero pede o preço. Enter lança."
+            description="Lançar um item devolve o cursor à busca e limpa o campo, esteja ele onde estiver. Fechar uma janela não puxa o cursor se você estiver em outro campo. 3*código lança essa quantidade. *5 vale só para o próximo item. KG, G, L e ML pedem a quantidade. Preço zero pede o preço. Enter lança."
             onClose={fecharPainel}
           >
             <ul className="grid gap-2 sm:grid-cols-2">
@@ -1651,7 +1682,156 @@ export default function PdvPage(): React.ReactNode {
               </div>
             </div>
             <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)]">
-              <div className="flex min-h-0 min-w-0 flex-col">
+              <aside className="flex min-h-0 flex-col overflow-x-hidden overflow-y-auto border-b lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:border-l">
+                <div className="px-3 py-2">
+                <BuscaProdutoPDV
+                  ref={buscaRef}
+                  compact
+                  onFoco={() => setAlvo('codigo')}
+                  onProdutoSelecionado={confirmarLeitura}
+                  onDestaque={setBuscaPreview}
+                  onSubirGrade={() => moverGrade(-1)}
+                  onNaoEncontrado={(texto) => {
+                    if (texto.trim().length < 2) return;
+                    beepErro();
+                    setFailure(`Nenhum produto para “${texto}”. O cadastro rápido fica de fora: a nota exige NCM e não há padrão fiscal para item avulso.`);
+                  }}
+                  detalhe={(product) =>
+                    [
+                      product.brand,
+                      product.sku,
+                      addressOf(product, warehouse, data.stock, data.locations),
+                      availableOf(product, warehouse, data.stock) == null
+                        ? null
+                        : `${formatNumber(availableOf(product, warehouse, data.stock))} disponível`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  }
+                />
+                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                  <Field id="pdv-price" label="Preço R$">
+                    <Input
+                      id="pdv-price"
+                      className="text-right font-semibold"
+                      inputMode="decimal"
+                      placeholder={
+                        preview
+                          ? formatNumber(resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0)
+                          : '0,00'
+                      }
+                      value={precoPainel}
+                      onPointerDown={() => setAlvo('preco')}
+                      onFocus={() => setAlvo('preco')}
+                      onChange={(event) => definirPreco(event.target.value)}
+                    />
+                  </Field>
+                  <Field id="pdv-qty" label="Quantidade">
+                    <div className="flex gap-1">
+                      <Input
+                        id="pdv-qty"
+                        className="w-16 text-right font-semibold"
+                        inputMode="decimal"
+                        value={quantidadePainel}
+                        onPointerDown={() => setAlvo('qtd')}
+                        onFocus={() => setAlvo('qtd')}
+                        onChange={(event) => definirQuantidade(event.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="min-h-11 min-w-9 cursor-pointer px-0"
+                        onClick={() => ajustarQuantidade(-1)}
+                      >
+                        −
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="min-h-11 min-w-9 cursor-pointer px-0"
+                        onClick={() => ajustarQuantidade(1)}
+                      >
+                        +
+                      </Button>
+                    </div>
+                  </Field>
+                  {preview ? (
+                    <div className="col-span-2">
+                      <ProductFacts
+                        product={preview}
+                        price={resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0}
+                        address={addressOf(preview, warehouse, data.stock, data.locations)}
+                        available={availableOf(preview, warehouse, data.stock)}
+                        notice={stockNotice(preview, warehouse, data.stock)}
+                        supplier={supplierByProduct.get(preview.id) ?? null}
+                      />
+                    </div>
+                  ) : (
+                    <p className="col-span-2 text-xs text-muted">Em branco, o preço sai da tabela da loja.</p>
+                  )}
+                </div>
+                </div>
+                <div className="space-y-1 border-t bg-surface px-3 py-1.5">
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      className="min-h-8 cursor-pointer rounded-lg border border-border text-xs font-semibold"
+                      onClick={alternarSom}
+                    >
+                      {somLigado ? 'Som ligado' : 'Som mudo'}
+                    </button>
+                    <button
+                      type="button"
+                      className="min-h-8 cursor-pointer rounded-lg border border-border text-xs font-semibold"
+                      onClick={alternarTeclado}
+                    >
+                      {tecladoVisivel ? 'Ocultar teclado' : 'Mostrar teclado'}
+                    </button>
+                    <button
+                      type="button"
+                      className="col-span-2 min-h-8 cursor-pointer rounded-lg border border-border text-xs font-semibold"
+                      onClick={alternarFoco}
+                    >
+                      {focoAutomatico ? 'Foco automático' : 'Foco livre'}
+                    </button>
+                  </div>
+                  {tecladoVisivel ? (
+                  <div className="grid grid-cols-3 gap-1">
+                    {['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫', 'C', 'OK'].map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={cn(
+                          'min-h-8 cursor-pointer select-none rounded-lg border border-border bg-surface text-sm font-semibold hover:border-primary',
+                          key === 'OK' && 'col-span-2 bg-primary text-on-primary',
+                        )}
+                        tabIndex={key === 'OK' ? 0 : -1}
+                        onMouseDown={prepararClique}
+                        onClick={() => digitar(key)}
+                      >
+                        {key === 'OK' ? 'Lançar' : key}
+                      </button>
+                    ))}
+                  </div>
+                  ) : (
+                    <div className="px-1 py-3">
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted">Último item</p>
+                      <p className="text-2xl font-semibold">{ultimo?.name ?? 'Nenhum item lido'}</p>
+                      {ultimo ? (
+                        <p className="text-sm text-muted">
+                          {ultimo.sku || ultimo.barcode || ultimo.unit} · {formatCurrency(ultimo.price ?? 0)}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {atalhos.map((atalho) => (
+                      <AtalhoButton key={atalho.tecla} atalho={atalho} />
+                    ))}
+                  </div>
+                </div>
+              </aside>
+              <div className="flex min-h-0 min-w-0 flex-col lg:col-start-1 lg:row-start-1">
                 {held.length > 0 ? (
                   <ul className="divide-y border-b">
                     {held.map((sale, index) => (
@@ -1695,7 +1875,7 @@ export default function PdvPage(): React.ReactNode {
                             <tr
                               key={line.product.id}
                               id={`pdv-linha-${line.product.id}`}
-                              tabIndex={-1}
+                              tabIndex={0}
                               className={cn(
                                 'cursor-pointer border-t align-top transition-colors outline-none hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
                                 line.product.id === selectedId && 'bg-primary-soft ring-2 ring-inset ring-primary',
@@ -1882,14 +2062,7 @@ export default function PdvPage(): React.ReactNode {
                     O valor passa do limite da NFC-e ({formatCurrency(nfceLimit)}). Emita NF-e em Vendas.
                   </p>
                 ) : null}
-                <div
-                  className="grid shrink-0 gap-2 border-t p-3 sm:grid-cols-2 lg:grid-cols-4 [&_button]:cursor-pointer"
-                  onMouseDown={(event) => {
-                    if (event.button !== 0) return;
-                    if (!(event.target instanceof Element) || !event.target.closest('button')) return;
-                    event.preventDefault();
-                  }}
-                >
+                <div className="grid shrink-0 gap-2 border-t p-3 sm:grid-cols-2 lg:grid-cols-4 [&_button]:cursor-pointer">
                   <Button type="button" className="min-h-11" disabled={(!cart.length && !pedidoReservado) || saving} onClick={() => void emitirNota()}>
                     {saving ? 'Emitindo...' : 'Emitir nota ao caixa'}
                     <Selo>Alt+N</Selo>
@@ -1960,151 +2133,7 @@ export default function PdvPage(): React.ReactNode {
                   A nota reserva o estoque e o caixa recebe depois. O Pix gera o QR da chave cadastrada em Empresa. O cartão continua na maquininha.
                 </p>
               </div>
-              <aside className="flex min-h-0 flex-col overflow-x-hidden overflow-y-auto border-t lg:border-t-0 lg:border-l">
-                <div className="px-3 py-2">
-                <BuscaProdutoPDV
-                  ref={buscaRef}
-                  compact
-                  onFoco={() => setAlvo('codigo')}
-                  onProdutoSelecionado={confirmarLeitura}
-                  onDestaque={setBuscaPreview}
-                  onSubirGrade={() => moverGrade(-1)}
-                  onNaoEncontrado={(texto) => {
-                    if (texto.trim().length < 2) return;
-                    beepErro();
-                    setFailure(`Nenhum produto para “${texto}”. O cadastro rápido fica de fora: a nota exige NCM e não há padrão fiscal para item avulso.`);
-                  }}
-                  detalhe={(product) =>
-                    [
-                      product.brand,
-                      product.sku,
-                      addressOf(product, warehouse, data.stock, data.locations),
-                      availableOf(product, warehouse, data.stock) == null
-                        ? null
-                        : `${formatNumber(availableOf(product, warehouse, data.stock))} disponível`,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')
-                  }
-                />
-                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                  <Field id="pdv-price" label="Preço R$">
-                    <Input
-                      id="pdv-price"
-                      className="text-right font-semibold"
-                      inputMode="decimal"
-                      placeholder={
-                        preview
-                          ? formatNumber(resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0)
-                          : '0,00'
-                      }
-                      value={precoPainel}
-                      onPointerDown={() => setAlvo('preco')}
-                      onFocus={() => setAlvo('preco')}
-                      onChange={(event) => definirPreco(event.target.value)}
-                    />
-                  </Field>
-                  <Field id="pdv-qty" label="Quantidade">
-                    <div className="flex gap-1">
-                      <Input
-                        id="pdv-qty"
-                        className="w-16 text-right font-semibold"
-                        inputMode="decimal"
-                        value={quantidadePainel}
-                        onPointerDown={() => setAlvo('qtd')}
-                        onFocus={() => setAlvo('qtd')}
-                        onChange={(event) => definirQuantidade(event.target.value)}
-                      />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="min-h-11 min-w-9 cursor-pointer px-0"
-                        onMouseDown={prepararClique}
-                        onClick={() => ajustarQuantidade(-1)}
-                      >
-                        −
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="min-h-11 min-w-9 cursor-pointer px-0"
-                        onMouseDown={prepararClique}
-                        onClick={() => ajustarQuantidade(1)}
-                      >
-                        +
-                      </Button>
-                    </div>
-                  </Field>
-                  {preview ? (
-                    <div className="col-span-2">
-                      <ProductFacts
-                        product={preview}
-                        price={resolvedPrices[preview.id]?.unitPrice ?? preview.price ?? 0}
-                        address={addressOf(preview, warehouse, data.stock, data.locations)}
-                        available={availableOf(preview, warehouse, data.stock)}
-                        notice={stockNotice(preview, warehouse, data.stock)}
-                        supplier={supplierByProduct.get(preview.id) ?? null}
-                      />
-                    </div>
-                  ) : (
-                    <p className="col-span-2 text-xs text-muted">Em branco, o preço sai da tabela da loja.</p>
-                  )}
-                </div>
-                </div>
-                <div className="space-y-1 border-t bg-surface px-3 py-1.5">
-                  <div className="grid grid-cols-2 gap-1">
-                    <button
-                      type="button"
-                      className="min-h-8 cursor-pointer rounded-lg border border-border text-xs font-semibold"
-                      onMouseDown={prepararClique}
-                      onClick={alternarSom}
-                    >
-                      {somLigado ? 'Som ligado' : 'Som mudo'}
-                    </button>
-                    <button
-                      type="button"
-                      className="min-h-8 cursor-pointer rounded-lg border border-border text-xs font-semibold"
-                      onMouseDown={prepararClique}
-                      onClick={alternarTeclado}
-                    >
-                      {tecladoVisivel ? 'Ocultar teclado' : 'Mostrar teclado'}
-                    </button>
-                  </div>
-                  {tecladoVisivel ? (
-                  <div className="grid grid-cols-3 gap-1">
-                    {['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫', 'C', 'OK'].map((key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        className={cn(
-                          'min-h-8 cursor-pointer select-none rounded-lg border border-border bg-surface text-sm font-semibold hover:border-primary',
-                          key === 'OK' && 'col-span-2 bg-primary text-on-primary',
-                        )}
-                        onMouseDown={prepararClique}
-                        onClick={() => digitar(key)}
-                      >
-                        {key === 'OK' ? 'Lançar' : key}
-                      </button>
-                    ))}
-                  </div>
-                  ) : (
-                    <div className="px-1 py-3">
-                      <p className="text-xs font-medium uppercase tracking-wide text-muted">Último item</p>
-                      <p className="text-2xl font-semibold">{ultimo?.name ?? 'Nenhum item lido'}</p>
-                      {ultimo ? (
-                        <p className="text-sm text-muted">
-                          {ultimo.sku || ultimo.barcode || ultimo.unit} · {formatCurrency(ultimo.price ?? 0)}
-                        </p>
-                      ) : null}
-                    </div>
-                  )}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {atalhos.map((atalho) => (
-                      <AtalhoButton key={atalho.tecla} atalho={atalho} />
-                    ))}
-                  </div>
-                </div>
-              </aside>
+
             </div>
           </div>
 
@@ -2197,7 +2226,6 @@ function AtalhoButton({ atalho }: { atalho: AtalhoPdv }): React.ReactNode {
     <button
       type="button"
       className="flex min-h-8 cursor-pointer select-none items-center gap-1.5 rounded-lg border border-border bg-surface px-2 text-left text-xs font-semibold hover:border-primary"
-      onMouseDown={prepararClique}
       onClick={atalho.run}
     >
       <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef } from 'react';
 
-import { atalhoDispara, codigoDaTecla, type ShortcutScope } from './shortcuts';
+import { atalhoDispara, codigoDaTecla, teclaSegueOControle, type ShortcutScope } from './shortcuts';
 
 const PRIORITY: Record<ShortcutScope, number> = {
   global: 0,
@@ -37,6 +37,7 @@ function onKey(event: KeyboardEvent): void {
   if (event.repeat || event.defaultPrevented) return;
   const code = codigoDaTecla(event);
   if (!code || !atalhoDispara(code, typingTarget(event.target))) return;
+  if (teclaSegueOControle(code, event.target)) return;
   const list = [...entries.values()];
   if (!list.length) return;
   const topPriority = Math.max(...list.map((entry) => entry.priority));

@@ -51,6 +51,37 @@ export function atalhoDispara(code: string, typing: boolean): boolean {
   return !typing;
 }
 
+const GRADE = /^(ArrowUp|ArrowDown|\+|-|Delete|d|D)$/;
+const COMBINACAO = /^(F\d{1,2}|Esc|Ctrl\+.+|Alt\+.+)$/;
+
+export function teclaSegueOControle(code: string, target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object' || !('tagName' in target)) return false;
+  if (COMBINACAO.test(code)) return false;
+  const el = target as HTMLElement;
+  const tag = el.tagName;
+  if (tag === 'SELECT' || tag === 'TEXTAREA') return code === 'Enter';
+  if (tag === 'BUTTON' || tag === 'A') {
+    if (code === 'Enter' || GRADE.test(code) || /^[a-zA-Z]$/.test(code)) return true;
+    return false;
+  }
+  if (tag === 'INPUT' || el.isContentEditable) {
+    if (code !== 'Enter') return false;
+    const label = el.getAttribute('aria-label') ?? '';
+    const doFluxo =
+      el.id === 'pdv-qty' ||
+      el.id === 'pdv-price' ||
+      el.id === 'pdv-cash' ||
+      el.id === 'pdv-card' ||
+      el.id === 'pdv-card-nsu' ||
+      el.id === 'pdv-pix' ||
+      label.startsWith('Quantidade de ') ||
+      label.startsWith('Desconto de ');
+    return !doFluxo;
+  }
+  if (GRADE.test(code) && !el.id.startsWith('pdv-linha-')) return true;
+  return false;
+}
+
 export function codigoDaTecla(event: {
   key: string;
   ctrlKey: boolean;

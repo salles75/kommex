@@ -19,10 +19,6 @@ export interface BuscaProdutoPDVHandle {
   readonly element: HTMLInputElement | null;
 }
 
-function isTypingField(node: HTMLElement): boolean {
-  return node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || node.isContentEditable;
-}
-
 export const BuscaProdutoPDV = forwardRef<
   BuscaProdutoPDVHandle,
   {
@@ -87,34 +83,6 @@ export const BuscaProdutoPDV = forwardRef<
     if (query === '') consumed.current = null;
   }, [query]);
 
-  useEffect(() => {
-    const field = inputRef.current;
-    if (!field) return;
-    function naGrade(active: Element | null): boolean {
-      return active instanceof HTMLElement && active.id.startsWith('pdv-linha-');
-    }
-    function restore() {
-      if (document.querySelector('dialog[open]')) return;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && (isTypingField(active) || naGrade(active))) return;
-      field?.focus();
-    }
-    function captureScan(event: KeyboardEvent) {
-      if (document.querySelector('dialog[open]')) return;
-      if (event.ctrlKey || event.altKey || event.metaKey || event.key.length !== 1) return;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && (isTypingField(active) || naGrade(active))) return;
-      field?.focus();
-    }
-    restore();
-    window.addEventListener('keydown', captureScan);
-    const timer = window.setInterval(restore, 700);
-    return () => {
-      window.removeEventListener('keydown', captureScan);
-      window.clearInterval(timer);
-    };
-  }, []);
-
   function resolver(raw: string, highlightedId: string | null): void {
     const comando = comandoDeBalcao(raw, proximaQuantidade.current);
     if (comando.tipo === 'quantidade') {
@@ -145,7 +113,6 @@ export const BuscaProdutoPDV = forwardRef<
     setSelectedId(null);
     onDestaqueRef.current?.(null);
     onSelectRef.current(produto, quantidade);
-    inputRef.current?.focus();
   }
 
   const aceitarRef = useRef(aceitar);
