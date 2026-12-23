@@ -22,7 +22,7 @@ export default async function HomePage({
       <div className="top">
         <div>
           <h1>Empresas</h1>
-          <p className="muted">Cada empresa é um tenant. O proprietário dela entra no Kommex instalado. Este painel continua só seu.</p>
+          <p className="muted">Crie a empresa com o e-mail e a senha de entrada. Essa conta entra no Kommex instalado.</p>
         </div>
       </div>
       {failure ? <p className="notice">{failure}</p> : null}
@@ -60,24 +60,20 @@ export default async function HomePage({
         </div>
         <form className="card stack" action={createOrganizationAction}>
           <h2>Nova empresa</h2>
-          <p className="muted">O proprietário é da empresa, não deste painel.</p>
+          <p className="muted">Só empresa, e-mail e senha. O restante do cadastro fica no Kommex da loja.</p>
           <label>
             Empresa
             <input name="company" required minLength={2} maxLength={160} />
           </label>
           <label>
-            Nome do proprietário
-            <input name="ownerName" required minLength={2} maxLength={160} />
+            E-mail
+            <input name="email" type="email" required autoComplete="off" />
           </label>
           <label>
-            E-mail de entrada
-            <input name="email" type="email" required />
-          </label>
-          <label>
-            Senha inicial
+            Senha
             <input name="password" type="password" required minLength={8} autoComplete="new-password" />
           </label>
-          <button type="submit">Criar tenant</button>
+          <button type="submit">Criar empresa</button>
         </form>
       </div>
     </>

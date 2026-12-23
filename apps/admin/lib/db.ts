@@ -3,7 +3,12 @@ import path from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { Pool } from 'pg';
 
-for (const file of [path.resolve(process.cwd(), '../../.env'), path.resolve(process.cwd(), '.env')]) {
+for (const file of [
+  path.resolve(process.cwd(), '../../.env'),
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(process.cwd(), '../../env'),
+  path.resolve(process.cwd(), 'env'),
+]) {
   if (!existsSync(file)) continue;
   try {
     loadEnvFile(file);

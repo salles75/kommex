@@ -3,12 +3,11 @@ import { redirect } from 'next/navigation';
 
 import { logoutAction } from '@/app/actions';
 import { assertSystemSession, listOrganizations } from '@/lib/panel';
-import { clearSession, readOperatorId } from '@/lib/session';
+import { readOperatorId } from '@/lib/session';
 
 export default async function DeskLayout({ children }: { children: React.ReactNode }) {
   const operatorId = await readOperatorId();
   if (!operatorId || !(await assertSystemSession(operatorId).catch(() => false))) {
-    await clearSession();
     redirect('/login');
   }
   const tenants = await listOrganizations().catch(() => []);

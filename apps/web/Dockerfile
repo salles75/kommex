@@ -1,6 +1,7 @@
 FROM node:22-alpine AS dependencies
 WORKDIR /workspace
-RUN corepack enable
+RUN apk add --no-cache python3 make g++ \
+  && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
 COPY packages/contracts/package.json packages/contracts/package.json

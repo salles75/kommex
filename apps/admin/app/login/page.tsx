@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 
 import { loginAction } from '@/app/actions';
+import { assertSystemSession } from '@/lib/panel';
 import { readOperatorId } from '@/lib/session';
 
 export default async function LoginPage({
@@ -8,7 +9,8 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ erro?: string }>;
 }) {
-  if (await readOperatorId()) redirect('/');
+  const operatorId = await readOperatorId();
+  if (operatorId && (await assertSystemSession(operatorId).catch(() => false))) redirect('/');
   const { erro } = await searchParams;
   return (
     <main className="login">

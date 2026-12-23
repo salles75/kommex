@@ -128,25 +128,41 @@ export async function listOrganizations(search = ''): Promise<OrganizationRow[]>
   );
 }
 
+function assertCompanyAccess(input: {
+  company: string;
+  email: string;
+  password: string;
+  passwordRequired: boolean;
+  currentEmail?: string;
+}): void {
+  if (input.company.length < 2) throw new PanelError('Informe o nome da empresa.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) throw new PanelError('Informe um e-mail válido.');
+  if (input.passwordRequired && input.password.length < 8) {
+    throw new PanelError('A senha precisa ter pelo menos 8 caracteres.');
+  }
+  if (!input.passwordRequired && input.password && input.password.length < 8) {
+    throw new PanelError('A senha precisa ter pelo menos 8 caracteres.');
+  }
+  const email = input.email.toLowerCase();
+  if (email === systemOwnerEmail() && email !== input.currentEmail?.toLowerCase()) {
+    throw new PanelError('Este e-mail é o do proprietário do sistema.');
+  }
+}
+
 export async function createTenant(input: {
   company: string;
-  ownerName: string;
   email: string;
   password: string;
 }): Promise<string> {
-  if (input.company.length < 2) throw new PanelError('Informe o nome da empresa.');
-  if (input.ownerName.length < 2) throw new PanelError('Informe o nome do proprietário.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) throw new PanelError('Informe um e-mail válido.');
-  if (input.password.length < 8) throw new PanelError('A senha precisa ter pelo menos 8 caracteres.');
-  if (input.email.toLowerCase() === systemOwnerEmail()) {
-    throw new PanelError('Este e-mail é o do proprietário do sistema.');
-  }
+  const company = input.company.trim();
+  const email = input.email.trim().toLowerCase();
+  assertCompanyAccess({ company, email, password: input.password, passwordRequired: true });
   const client = await database().connect();
   try {
     await client.query('BEGIN');
     const created = await client.query<{ id: string }>(
       `INSERT INTO organizations (name, slug) VALUES ($1, $2) RETURNING id`,
-      [input.company.trim(), companySlug(input.company)],
+      [company, companySlug(company)],
     );
     const id = created.rows[0]!.id;
     await client.query(`INSERT INTO branches (organization_id, name) VALUES ($1, 'Matriz')`, [id]);
@@ -157,7 +173,7 @@ export async function createTenant(input: {
     );
     const user = await client.query<{ id: string }>(
       `INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id`,
-      [input.ownerName.trim(), input.email.toLowerCase(), await hash(input.password)],
+      [company, email, await hash(input.password)],
     );
     await client.query(
       `INSERT INTO organization_memberships (organization_id, user_id, role, role_id, active)
@@ -219,6 +235,88 @@ export async function tenantProfile(organizationId: string): Promise<TenantProfi
     [organizationId],
   );
   return rows[0] ?? null;
+}
+
+export type TenantOwner = {
+  id: string;
+  email: string;
+};
+
+export async function tenantOwner(organizationId: string): Promise<TenantOwner | null> {
+  const rows = await query<TenantOwner>(
+    `SELECT u.id, u.email
+     FROM organization_memberships m
+     INNER JOIN users u ON u.id = m.user_id
+     WHERE m.organization_id = $1 AND m.role = 'OWNER' AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+     ORDER BY m.created_at
+     LIMIT 1`,
+    [organizationId],
+  );
+  return rows[0] ?? null;
+}
+
+export async function updateTenant(input: {
+  organizationId: string;
+  company: string;
+  email: string;
+  password: string;
+}): Promise<void> {
+  if (!isUuid(input.organizationId)) throw new PanelError('Empresa inválida.');
+  const company = input.company.trim();
+  const email = input.email.trim().toLowerCase();
+  const owner = await tenantOwner(input.organizationId);
+  assertCompanyAccess({
+    company,
+    email,
+    password: input.password,
+    passwordRequired: !owner,
+    currentEmail: owner?.email,
+  });
+  const client = await database().connect();
+  try {
+    await client.query('BEGIN');
+    const org = await client.query(
+      `UPDATE organizations
+       SET name = $2, updated_at = now(), version = version + 1
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING id`,
+      [input.organizationId, company],
+    );
+    if (!org.rows[0]) throw new PanelError('Empresa não encontrada.');
+    if (owner) {
+      const passwordHash = input.password ? await hash(input.password) : null;
+      const updated = await client.query(
+        `UPDATE users
+         SET email = $2,
+             password_hash = COALESCE($3, password_hash),
+             updated_at = now(),
+             version = version + 1
+         WHERE id = $1 AND deleted_at IS NULL
+         RETURNING id`,
+        [owner.id, email, passwordHash],
+      );
+      if (!updated.rows[0]) throw new PanelError('Conta não encontrada.');
+    } else {
+      const roleId = await ownerRoleId(client, input.organizationId);
+      const user = await client.query<{ id: string }>(
+        `INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id`,
+        [company, email, await hash(input.password)],
+      );
+      await client.query(
+        `INSERT INTO organization_memberships (organization_id, user_id, role, role_id, active)
+         VALUES ($1, $2, 'OWNER', $3, true)`,
+        [input.organizationId, user.rows[0]!.id, roleId],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    if (error instanceof PanelError) throw error;
+    if (isUniqueViolation(error)) throw new PanelError('Já existe uma empresa ou um e-mail igual a este.');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function ownerRoleId(client: PoolClient, organizationId: string): Promise<string> {

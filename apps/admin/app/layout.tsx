@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Script from 'next/script';
 
 import './globals.css';
 
@@ -12,12 +13,11 @@ const themeScript = `(function(){try{var saved=localStorage.getItem("kommex-them
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="pt-BR" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
       <body>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         {children}
+        <Script id="kommex-theme" strategy="beforeInteractive">
+          {themeScript}
+        </Script>
       </body>
     </html>
   );

@@ -12,6 +12,7 @@ import {
   ensureSystemOwner,
   readText,
   updateAccount,
+  updateTenant,
 } from '@/lib/panel';
 import { clearSession, readOperatorId, sessionConfigured, writeSession } from '@/lib/session';
 
@@ -56,7 +57,6 @@ export async function createOrganizationAction(form: FormData): Promise<void> {
   try {
     id = await createTenant({
       company: readText(form, 'company'),
-      ownerName: readText(form, 'ownerName'),
       email: readText(form, 'email'),
       password: readText(form, 'password'),
     });
@@ -64,6 +64,22 @@ export async function createOrganizationAction(form: FormData): Promise<void> {
     fail('/', error);
   }
   redirect(`/organizations/${id}`);
+}
+
+export async function updateOrganizationAction(form: FormData): Promise<void> {
+  await guard();
+  const organizationId = readText(form, 'organizationId');
+  try {
+    await updateTenant({
+      organizationId,
+      company: readText(form, 'company'),
+      email: readText(form, 'email'),
+      password: readText(form, 'password'),
+    });
+  } catch (error) {
+    fail(`/organizations/${organizationId}`, error);
+  }
+  redirect(`/organizations/${organizationId}`);
 }
 
 export async function createAccountAction(form: FormData): Promise<void> {

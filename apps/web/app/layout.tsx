@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Public_Sans, Source_Serif_4 } from 'next/font/google';
+import Script from 'next/script';
 
 import '@/app/globals.css';
 import { PwaRegister } from '@/components/layout/pwa-register';
@@ -30,14 +31,13 @@ const themeScript = `(function(){try{var saved=localStorage.getItem("kommex-them
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="pt-BR" className={`${sans.variable} ${display.variable}`} suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
       <body className="font-sans antialiased">
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <ThemeSync />
         <PwaRegister />
         {children}
+        <Script id="kommex-theme" strategy="beforeInteractive">
+          {themeScript}
+        </Script>
       </body>
     </html>
   );

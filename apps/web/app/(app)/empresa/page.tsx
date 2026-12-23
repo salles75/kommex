@@ -14,6 +14,7 @@ import { ApiError, apiFetch } from '@/lib/api';
 import { optionalNumber } from '@/lib/form-utils';
 import { formatLocalDate } from '@/lib/format';
 import { loadOrganization, organizationResource } from '@/lib/screen-data';
+import { clearSessionCache, loadSession } from '@/lib/session';
 import { useResource } from '@/lib/use-resource';
 import { describeFailure } from '@/lib/failure';
 import { syncLabel, useSyncStatus } from '@/lib/sync-status';
@@ -99,8 +100,13 @@ export default function CompanyPage(): React.ReactNode {
       return;
     }
     const form = new FormData(event.currentTarget);
+    const name = String(form.get('name') ?? '').trim();
     const state = String(form.get('state') ?? '').trim().toUpperCase();
     const cityCode = String(form.get('cityCode') ?? '').replace(/\D/g, '');
+    if (name.length < 2) {
+      setFailure('Informe o nome da empresa.');
+      return;
+    }
     setFailure(null);
     setSaved(false);
     setSaving(true);
@@ -108,6 +114,7 @@ export default function CompanyPage(): React.ReactNode {
       await apiFetch('organization', {
         method: 'PATCH',
         body: JSON.stringify({
+          name,
           document: String(form.get('document') ?? ''),
           stateRegistration: String(form.get('stateRegistration') ?? ''),
           taxRegime: String(form.get('taxRegime') ?? '') || null,
@@ -152,6 +159,9 @@ export default function CompanyPage(): React.ReactNode {
       }
       setSaved(true);
       await reload();
+      clearSessionCache();
+      await loadSession({ fresh: true });
+      window.dispatchEvent(new Event('kommex-session'));
     } catch (saveError) {
       setFailure(describeFailure(saveError, 'Não foi possível salvar.'));
     } finally {
@@ -226,7 +236,7 @@ export default function CompanyPage(): React.ReactNode {
     <div className="space-y-4 pb-24">
       <PageHeader
         title="Empresa"
-        description="Emitente, endereço, PIX da empresa, parâmetros da SEFAZ e certificado. CFOP e CST continuam no produto."
+        description="Nome, emitente, endereço, PIX da empresa, parâmetros da SEFAZ e certificado. CFOP e CST continuam no produto."
       />
       {loading ? <LoadingState label="Carregando empresa..." /> : null}
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
@@ -246,7 +256,7 @@ export default function CompanyPage(): React.ReactNode {
                     },
                   ]
                 : []),
-              { id: 'identidade', label: 'Identidade', tone: organization?.document ? 'ready' : 'needed' },
+              { id: 'identidade', label: 'Identidade', tone: organization?.name && organization?.document ? 'ready' : 'needed' },
               { id: 'endereco', label: 'Endereço', tone: organization?.cityCode ? 'ready' : 'needed' },
               { id: 'pix', label: 'PIX', tone: organization?.pixKey ? 'ready' : 'needed' },
               { id: 'sefaz', label: 'SEFAZ', tone: 'ready' },
@@ -347,10 +357,28 @@ export default function CompanyPage(): React.ReactNode {
               <FormSection
                 id="identidade"
                 title="Identidade e regime tributário"
-                description="CNPJ de quem emite a nota, inscrição estadual e a forma de recolher o imposto."
+                description="Nome da empresa, CNPJ de quem emite a nota, inscrição estadual e a forma de recolher o imposto."
                 icon={IconBuilding}
                 disabled={companyLocked}
               >
+                <div className="sm:col-span-2">
+                  <Field
+                    id="company-name"
+                    label="Nome da empresa"
+                    required
+                    info="Nome que aparece no sistema, no login e nos documentos internos. A alteração fica gravada na empresa."
+                  >
+                    <Input
+                      id="company-name"
+                      name="name"
+                      required
+                      minLength={2}
+                      maxLength={160}
+                      defaultValue={organization?.name ?? ''}
+                      disabled={companyLocked}
+                    />
+                  </Field>
+                </div>
                 <div className="sm:col-span-2">
                   <Field
                     id="company-document"
