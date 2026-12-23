@@ -191,6 +191,25 @@ describe('Kommex API integration', () => {
     expect((await login('a@example.com', 'tenant-a', 'wrong-password')).statusCode).toBe(401);
   });
 
+  it('blocks login and open sessions of a deactivated organization and restores them on reactivation', async () => {
+    const db = app.get(DatabaseService).db;
+    const session = await login('b@example.com', 'tenant-b');
+    expect(session.statusCode).toBe(201);
+    const headers = { authorization: `Bearer ${session.json().accessToken as string}` };
+    expect((await app.inject({ method: 'GET', url: '/api/v1/me', headers })).statusCode).toBe(200);
+
+    await db.update(organizations).set({ active: false }).where(eq(organizations.slug, 'tenant-b'));
+    try {
+      expect((await app.inject({ method: 'GET', url: '/api/v1/me', headers })).statusCode).toBe(401);
+      expect((await login('b@example.com', 'tenant-b')).statusCode).toBe(401);
+    } finally {
+      await db.update(organizations).set({ active: true }).where(eq(organizations.slug, 'tenant-b'));
+    }
+
+    expect((await app.inject({ method: 'GET', url: '/api/v1/me', headers })).statusCode).toBe(200);
+    expect((await login('b@example.com', 'tenant-b')).statusCode).toBe(201);
+  });
+
   it('lists warehouses independently from existing stock balances', async () => {
     const tokenA = (await login('a@example.com', 'tenant-a')).json().accessToken as string;
     const tokenB = (await login('b@example.com', 'tenant-b')).json().accessToken as string;

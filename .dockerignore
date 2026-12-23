@@ -7,5 +7,6 @@
 **/.next
 **/dist
 **/coverage
+**/.data
 apps/mobile
 docs

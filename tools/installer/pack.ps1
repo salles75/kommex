@@ -163,11 +163,15 @@ $standalone = Join-Path $root "apps\web\.next\standalone"
 Copy-Item "$standalone\*" "$stage\web" -Recurse
 Copy-Item (Join-Path $root "apps\web\.next\static") "$stage\web\apps\web\.next\static" -Recurse
 Copy-Item (Join-Path $root "apps\web\public") "$stage\web\apps\web\public" -Recurse
-$version = "1.0.0"
+$version = "1.0.1"
 Set-Content -Path "$stage\version.txt" -Value $version -Encoding ascii
 Get-ChildItem $stage -Recurse -File -Force -ErrorAction SilentlyContinue |
-  Where-Object { $_.Extension -in ".map", ".ts", ".tsx" -or $_.Name -like ".ignored*" } |
+  Where-Object { $_.Extension -in ".map", ".ts", ".tsx", ".md", ".markdown" -or $_.Name -like ".ignored*" -or $_.Name -like "LICENSE*" -or $_.Name -like "CHANGELOG*" } |
   Remove-Item -Force -ErrorAction SilentlyContinue
+foreach ($extra in @("postgres\share\doc", "postgres\share\man", "postgres\include", "postgres\pgAdmin 4", "postgres\StackBuilder")) {
+  $path = Join-Path $stage $extra
+  if (Test-Path $path) { Remove-Item $path -Recurse -Force }
+}
 
 $key = Join-Path $PSScriptRoot ".build-key"
 if (-not (Test-Path $key)) {
@@ -205,6 +209,7 @@ function Read-DotEnv([string]$path) {
   return $map
 }
 $envFile = Read-DotEnv (Join-Path $root ".env")
+if (-not $envFile["SYNC_DATABASE_URL"]) { $envFile = Read-DotEnv (Join-Path $root "env") }
 $cloud = @{
   syncDatabaseUrl = [string]$envFile["SYNC_DATABASE_URL"]
   jwtSecret = [string]$envFile["APP_JWT_SECRET"]

@@ -23,6 +23,7 @@ backups/
 *.dump
 *.rdb
 postgres_data/
+.data/
 
 # IDE and OS
 .DS_Store

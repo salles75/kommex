@@ -4,45 +4,13 @@ import { permissionSchema } from '@kommex/contracts';
 import { hash, verify } from 'argon2';
 import type { PoolClient } from 'pg';
 
-import { database, isAuthFailure, isMissingRelation, isUniqueViolation } from './db';
+import { PanelError, query, systemOwnerEmail } from './core';
+import { database, isMissingRelation, isPoolBusy, isUniqueViolation } from './db';
 import { STORE_FUNCTIONS, companySlug, functionByRole, isUuid } from './functions';
 
-export class PanelError extends Error {
-  constructor(message: string) {
-    super(message);
-  }
-}
-
-function text(value: FormDataEntryValue | null): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-export function readText(form: FormData, key: string): string {
-  return text(form.get(key));
-}
-
-async function query<T extends Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
-  try {
-    const result = await database().query<T>(sql, params);
-    return result.rows;
-  } catch (error) {
-    if (isMissingRelation(error)) {
-      throw new PanelError(
-        'A nuvem ainda não tem a tabela deste painel. Suba a API uma vez com SYNC_DATABASE_URL para aplicar as migrations.',
-      );
-    }
-    if (isAuthFailure(error)) {
-      throw new PanelError('A nuvem recusou a senha configurada em PLATFORM_DATABASE_URL.');
-    }
-    throw error;
-  }
-}
+export { PanelError, readText } from './core';
 
 const failures = new Map<string, { count: number; until: number }>();
-
-function systemOwnerEmail(): string {
-  return process.env.PLATFORM_OWNER_EMAIL?.trim().toLowerCase() ?? '';
-}
 
 export async function ensureSystemOwner(): Promise<void> {
   const email = systemOwnerEmail();
@@ -91,43 +59,6 @@ export async function assertSystemSession(operatorId: string): Promise<boolean> 
     [operatorId],
   );
   return Boolean(rows[0]?.active && rows[0].email === owner);
-}
-
-export type OrganizationRow = {
-  id: string;
-  name: string;
-  slug: string;
-  active: boolean;
-  city: string | null;
-  state: string | null;
-  accounts: number;
-  owner_name: string | null;
-  owner_email: string | null;
-};
-
-export async function listOrganizations(search = ''): Promise<OrganizationRow[]> {
-  const term = search.trim().toLowerCase();
-  return query<OrganizationRow>(
-    `SELECT o.id, o.name, o.slug, o.active, o.city, o.state,
-            (SELECT count(*)::int FROM organization_memberships m
-              WHERE m.organization_id = o.id AND m.deleted_at IS NULL) AS accounts,
-            owner.name AS owner_name,
-            owner.email AS owner_email
-     FROM organizations o
-     LEFT JOIN LATERAL (
-       SELECT u.name, u.email
-       FROM organization_memberships m
-       INNER JOIN users u ON u.id = m.user_id
-       WHERE m.organization_id = o.id AND m.role = 'OWNER' AND m.deleted_at IS NULL AND u.deleted_at IS NULL
-       ORDER BY m.created_at
-       LIMIT 1
-     ) owner ON true
-     WHERE o.deleted_at IS NULL
-       AND ($1 = '' OR lower(o.name) LIKE '%' || $1 || '%' OR lower(o.slug) LIKE '%' || $1 || '%'
-            OR lower(coalesce(owner.email, '')) LIKE '%' || $1 || '%')
-     ORDER BY o.name`,
-    [term],
-  );
 }
 
 function assertCompanyAccess(input: {
@@ -189,6 +120,9 @@ export async function createTenant(input: {
     if (isUniqueViolation(error)) throw new PanelError('Já existe uma empresa ou um e-mail igual a este.');
     if (isMissingRelation(error)) {
       throw new PanelError('A nuvem ainda não tem as tabelas da loja. Suba a API uma vez com SYNC_DATABASE_URL.');
+    }
+    if (isPoolBusy(error)) {
+      throw new PanelError('A nuvem está com muitas conexões agora. Espere alguns segundos e tente de novo.');
     }
     throw error;
   } finally {

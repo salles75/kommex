@@ -49,3 +49,10 @@ export function isAuthFailure(error: unknown): boolean {
 export function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === '23505';
 }
+
+export function isPoolBusy(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const code = 'code' in error ? String((error as { code?: string }).code ?? '') : '';
+  const message = error instanceof Error ? error.message : '';
+  return code === 'XX000' || code === '53300' || message.includes('EMAXCONNSESSION') || message.includes('max clients');
+}

@@ -1,0 +1,73 @@
+/* Paleta leve e consistente por área para o site público */
+:root {
+  --area-vendas-bg: #e4f4ef;
+  --area-vendas-ink: #0f7a68;
+  --area-vendas-border: #bfe3d7;
+
+  --area-estoque-bg: #fdece8;
+  --area-estoque-ink: #b53d2c;
+  --area-estoque-border: #f7c9bf;
+
+  --area-financas-bg: #fef5dc;
+  --area-financas-ink: #9f6000;
+  --area-financas-border: #f3d88c;
+
+  --area-fiscal-bg: #e6f2fe;
+  --area-fiscal-ink: #0b6bcb;
+  --area-fiscal-border: #bedbf9;
+
+  --area-gestao-bg: #f1ebfe;
+  --area-gestao-ink: #6941c6;
+  --area-gestao-border: #d9cafb;
+
+  --plan-prata-bg: #eef2f6;
+  --plan-prata-ink: #475569;
+  --plan-prata-border: #cbd5e1;
+
+  --plan-ouro-bg: #fef5dc;
+  --plan-ouro-ink: #945900;
+  --plan-ouro-border: #e5b74a;
+
+  --plan-diamante-bg: #e6f2fe;
+  --plan-diamante-ink: #0b6bcb;
+  --plan-diamante-border: #9bc8f7;
+}
+
+html[data-theme='dark'] {
+  --area-vendas-bg: #16332c;
+  --area-vendas-ink: #7dcebb;
+  --area-vendas-border: #254f44;
+
+  --area-estoque-bg: #381f1c;
+  --area-estoque-ink: #f6a092;
+  --area-estoque-border: #5c322d;
+
+  --area-financas-bg: #332712;
+  --area-financas-ink: #f6cb67;
+  --area-financas-border: #5c461c;
+
+  --area-fiscal-bg: #142a3d;
+  --area-fiscal-ink: #7ec6fc;
+  --area-fiscal-border: #244a6b;
+
+  --area-gestao-bg: #291e40;
+  --area-gestao-ink: #c6b3ff;
+  --area-gestao-border: #47356e;
+
+  --plan-prata-bg: #1d272c;
+  --plan-prata-ink: #cbd5e1;
+  --plan-prata-border: #33434c;
+
+  --plan-ouro-bg: #332712;
+  --plan-ouro-ink: #f6cb67;
+  --plan-ouro-border: #7a5c1d;
+
+  --plan-diamante-bg: #142a3d;
+  --plan-diamante-ink: #7ec6fc;
+  --plan-diamante-border: #2a577d;
+}
+
+/* Mantém o logo da Amazon legível no tema escuro sem caixa branca */
+html[data-theme='dark'] .site-logo-amazon {
+  filter: invert(0.94) hue-rotate(180deg);
+}

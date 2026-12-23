@@ -63,12 +63,18 @@ services:
       PLATFORM_SESSION_SECRET: ${PLATFORM_SESSION_SECRET:-}
       PLATFORM_OWNER_EMAIL: ${PLATFORM_OWNER_EMAIL:-}
       PLATFORM_OWNER_PASSWORD: ${PLATFORM_OWNER_PASSWORD:-}
+      PLATFORM_RELEASES_DIR: /data/releases
+      PLATFORM_RELEASE_MAX_MB: ${PLATFORM_RELEASE_MAX_MB:-2048}
+      PLATFORM_UPLOAD_CHUNK_KB: ${PLATFORM_UPLOAD_CHUNK_KB:-768}
       SYNC_DATABASE_URL: ${SYNC_DATABASE_URL:-}
     ports:
       - "${WEB_PORT:-3000}:3000"
+    volumes:
+      - releases:/data/releases
     depends_on:
       - api
     restart: unless-stopped
 
 volumes:
   postgres_data:
+  releases:

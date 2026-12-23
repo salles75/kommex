@@ -5,7 +5,7 @@ import { AUTH_COOKIE_NAME } from '@/lib/auth';
 export function proxy(request: NextRequest): NextResponse {
   if (request.cookies.has(AUTH_COOKIE_NAME)) return NextResponse.next();
 
-  const loginUrl = new URL('/login', request.url);
+  const loginUrl = new URL('/entrar', request.url);
   loginUrl.searchParams.set('next', `${request.nextUrl.pathname}${request.nextUrl.search}`);
   return NextResponse.redirect(loginUrl);
 }

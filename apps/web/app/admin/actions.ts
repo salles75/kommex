@@ -2,9 +2,10 @@
 
 import { redirect } from 'next/navigation';
 
+import { done, fail } from '@/app/admin/feedback';
+import { setCompanyPlan } from '@/lib/platform/companies';
+import { requireSystemSession } from '@/lib/platform/guard';
 import {
-  PanelError,
-  assertSystemSession,
   authenticateOperator,
   createAccount,
   createTenant,
@@ -14,12 +15,7 @@ import {
   updateAccount,
   updateTenant,
 } from '@/lib/platform/panel';
-import { clearSession, readOperatorId, sessionConfigured, writeSession } from '@/lib/platform/session';
-
-function fail(path: string, error: unknown): never {
-  const message = error instanceof PanelError ? error.message : 'Não foi possível concluir.';
-  redirect(`${path}?erro=${encodeURIComponent(message)}`);
-}
+import { clearSession, sessionConfigured, writeSession } from '@/lib/platform/session';
 
 export async function loginAction(form: FormData): Promise<void> {
   if (!sessionConfigured()) {
@@ -43,12 +39,10 @@ export async function logoutAction(): Promise<void> {
   redirect('/admin/login');
 }
 
-async function guard(): Promise<void> {
-  const id = await readOperatorId();
-  if (!id || !(await assertSystemSession(id))) {
-    await clearSession();
-    redirect('/admin/login');
-  }
+const guard = requireSystemSession;
+
+function companyPath(organizationId: string): string {
+  return `/admin/empresas/${organizationId}`;
 }
 
 export async function createOrganizationAction(form: FormData): Promise<void> {
@@ -61,9 +55,17 @@ export async function createOrganizationAction(form: FormData): Promise<void> {
       password: readText(form, 'password'),
     });
   } catch (error) {
-    fail('/admin', error);
+    fail('/admin/empresas?nova=1', error);
   }
-  redirect(`/admin/organizations/${id}`);
+  const plan = readText(form, 'plan');
+  if (plan) {
+    try {
+      await setCompanyPlan(id, plan);
+    } catch (error) {
+      fail(companyPath(id), error);
+    }
+  }
+  done(companyPath(id), 'Empresa criada. O acesso já entra no Kommex instalado.');
 }
 
 export async function updateOrganizationAction(form: FormData): Promise<void> {
@@ -77,9 +79,9 @@ export async function updateOrganizationAction(form: FormData): Promise<void> {
       password: readText(form, 'password'),
     });
   } catch (error) {
-    fail(`/admin/organizations/${organizationId}`, error);
+    fail(companyPath(organizationId), error);
   }
-  redirect(`/admin/organizations/${organizationId}`);
+  done(companyPath(organizationId), 'Dados da empresa salvos.');
 }
 
 export async function createAccountAction(form: FormData): Promise<void> {
@@ -95,9 +97,9 @@ export async function createAccountAction(form: FormData): Promise<void> {
       role: readText(form, 'role'),
     });
   } catch (error) {
-    fail(`/admin/organizations/${organizationId}`, error);
+    fail(companyPath(organizationId), error);
   }
-  redirect(`/admin/organizations/${organizationId}`);
+  done(companyPath(organizationId), 'Conta adicionada.');
 }
 
 export async function updateAccountAction(form: FormData): Promise<void> {
@@ -114,9 +116,9 @@ export async function updateAccountAction(form: FormData): Promise<void> {
       role: readText(form, 'role'),
     });
   } catch (error) {
-    fail(`/admin/organizations/${organizationId}`, error);
+    fail(companyPath(organizationId), error);
   }
-  redirect(`/admin/organizations/${organizationId}`);
+  done(companyPath(organizationId), 'Conta salva.');
 }
 
 export async function deleteAccountAction(form: FormData): Promise<void> {
@@ -125,7 +127,7 @@ export async function deleteAccountAction(form: FormData): Promise<void> {
   try {
     await deleteAccount(organizationId, readText(form, 'userId'));
   } catch (error) {
-    fail(`/admin/organizations/${organizationId}`, error);
+    fail(companyPath(organizationId), error);
   }
-  redirect(`/admin/organizations/${organizationId}`);
+  done(companyPath(organizationId), 'Acesso removido.');
 }

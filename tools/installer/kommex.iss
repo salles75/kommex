@@ -1,5 +1,5 @@
 #ifndef Version
-  #define Version "0.1.0"
+  #define Version "1.0.1"
 #endif
 
 [Setup]
@@ -15,8 +15,11 @@ OutputDir=output
 OutputBaseFilename=Kommex-Setup
 SetupIconFile=output\kommex.ico
 UninstallDisplayIcon={app}\kommex.ico
-Compression=lzma2
-SolidCompression=no
+Compression=lzma2/ultra64
+SolidCompression=yes
+LZMAUseSeparateProcess=yes
+LZMADictionarySize=65536
+LZMANumFastBytes=273
 WizardStyle=modern
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -34,7 +37,7 @@ Source: "output\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}"; Flags: ignor
 Source: "output\Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "output\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "output\kommex.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "output\payload.bin"; DestDir: "{app}"; Flags: ignoreversion nocompression
+Source: "output\payload.bin"; DestDir: "{app}"; Flags: ignoreversion
 Source: "output\key.bin"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "output\cloud.json"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "output\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall

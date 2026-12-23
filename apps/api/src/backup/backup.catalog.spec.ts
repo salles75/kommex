@@ -1,14 +1,33 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { BACKUP_SCOPES, omitReplicaSecrets, quoteIdentifier, selectList, tablesFor } from './backup.catalog';
+import { SYNC_TABLES } from '../sync/cloud/cloud-sync';
+import {
+  BACKUP_SCOPES,
+  PLATFORM_TABLES,
+  omitReplicaSecrets,
+  quoteIdentifier,
+  selectList,
+  tablesFor,
+} from './backup.catalog';
 
 describe('backup catalog', () => {
-  it('covers every table in the schema', () => {
+  it('covers every store table in the schema', () => {
     const schema = readFileSync(join(__dirname, '../database/schema.ts'), 'utf8');
-    const declared = [...schema.matchAll(/pgTable\(\s*'([^']+)'/g)].map((match) => match[1]);
+    const declared = [...schema.matchAll(/pgTable\(\s*'([^']+)'/g)].map((match) => match[1]!);
     const covered = BACKUP_SCOPES.flatMap((scope) => scope.tables);
-    expect(declared.sort()).toEqual([...covered].sort());
+    const store = declared.filter((table) => !PLATFORM_TABLES.includes(table));
+    expect(store.sort()).toEqual([...covered].sort());
+    expect(declared).toEqual(expect.arrayContaining([...PLATFORM_TABLES]));
+  });
+
+  it('keeps platform tables out of the store backup and the replica', () => {
+    const covered = BACKUP_SCOPES.flatMap((scope) => scope.tables);
+    const replicated = SYNC_TABLES.map((table) => table.name);
+    for (const table of PLATFORM_TABLES) {
+      expect(covered).not.toContain(table);
+      expect(replicated).not.toContain(table);
+    }
   });
 
   it('keeps money as text and rejects an unknown group', () => {

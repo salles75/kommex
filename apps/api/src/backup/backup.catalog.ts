@@ -82,6 +82,14 @@ export const BACKUP_SCOPES: readonly BackupScope[] = [
   { id: 'auditoria', label: 'Auditoria e avisos', tables: ['audit_events', 'notifications'] },
 ];
 
+/** Tabelas do painel do sistema. Ficam na nuvem e não fazem parte da loja. */
+export const PLATFORM_TABLES: readonly string[] = [
+  'platform_operators',
+  'platform_plans',
+  'platform_subscriptions',
+  'platform_releases',
+];
+
 const SCOPE_BY_ID = new Map(BACKUP_SCOPES.map((scope) => [scope.id, scope]));
 
 /** Colunas que autenticam a empresa. A cópia para outro computador não as leva. */

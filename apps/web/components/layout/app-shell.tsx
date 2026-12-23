@@ -7,7 +7,6 @@ import {
   IconLayoutDashboard,
   IconLogout,
   IconMenu2,
-  IconMoon,
   IconPackage,
   IconCamera,
   IconPrinter,
@@ -17,7 +16,6 @@ import {
   IconReceipt,
   IconBuildingStore,
   IconShield,
-  IconSun,
   IconTruck,
   IconArrowBackUp,
   IconUsers,
@@ -36,6 +34,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ComponentType } from 'react';
 
 import { LogoMark } from '@/components/layout/logo-mark';
+import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { NotificationBell } from '@/components/layout/notification-bell';
 import { UpdateButton } from '@/components/layout/update-button';
 import { canSession } from '@/lib/api';
@@ -207,7 +206,7 @@ export function AppShell({
     } finally {
       clearSessionCache();
       resetResourceCache();
-      router.replace('/login');
+      router.replace('/entrar');
       router.refresh();
     }
   }
@@ -539,26 +538,3 @@ function NavLink({
   );
 }
 
-function ThemeToggle(): React.ReactNode {
-  function toggle() {
-    const nextDark = document.documentElement.dataset.theme !== 'dark';
-    const theme = nextDark ? 'dark' : 'light';
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
-    localStorage.setItem('kommex-theme', theme);
-    window.dispatchEvent(new Event('kommex-theme-change'));
-  }
-
-  return (
-    <button
-      type="button"
-      className="grid size-10 place-items-center rounded-full text-muted hover:bg-surface-subtle hover:text-foreground"
-      aria-label="Alternar tema"
-      title="Alternar tema"
-      onClick={toggle}
-    >
-      <IconSun className="theme-when-dark size-5" />
-      <IconMoon className="theme-when-light size-5" />
-    </button>
-  );
-}

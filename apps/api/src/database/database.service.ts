@@ -11,7 +11,11 @@ import * as schema from './schema';
 export function poolConfig(connectionString: string): ConstructorParameters<typeof Pool>[0] {
   const host = new URL(connectionString).hostname;
   const supabase = host.endsWith('.supabase.co') || host.endsWith('.pooler.supabase.com');
-  return supabase ? { connectionString, ssl: { rejectUnauthorized: false } } : { connectionString };
+  // O pooler de sessão do Supabase aceita poucos clientes. Sem teto, o padrão 10
+  // da API mais o painel estoura o limite e a criação de empresa falha.
+  return supabase
+    ? { connectionString, ssl: { rejectUnauthorized: false }, max: 4, idleTimeoutMillis: 10_000 }
+    : { connectionString };
 }
 
 export async function applySqlMigrations(client: PoolClient, logger: Logger): Promise<void> {

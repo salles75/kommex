@@ -158,11 +158,13 @@ export class JwtAuthGuard implements CanActivate {
     const [row] = await this.database.db
       .select({
         active: organizationMemberships.active,
+        organizationActive: organizations.active,
         role: organizationMemberships.role,
         permissions: organizationRoles.permissions,
         isProtected: organizationRoles.isProtected,
       })
       .from(organizationMemberships)
+      .innerJoin(organizations, eq(organizations.id, organizationMemberships.organizationId))
       .leftJoin(organizationRoles, eq(organizationRoles.id, organizationMemberships.roleId))
       .where(
         and(
@@ -171,7 +173,7 @@ export class JwtAuthGuard implements CanActivate {
         ),
       )
       .limit(1);
-    if (!row?.active) throw new UnauthorizedException('Invalid or expired access token');
+    if (!row?.active || !row.organizationActive) throw new UnauthorizedException('Invalid or expired access token');
     let role: Role;
     try {
       role = roleSchema.parse(row.role);

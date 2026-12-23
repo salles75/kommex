@@ -31,7 +31,9 @@ function argument(name: string): string {
 function tar(input: string, archive: string): Promise<void> {
   const executable = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, ['-czf', archive, '-C', input, '.'], { windowsHide: true });
+    const child = spawn(executable, ['-czf', archive, '--options', 'gzip:compression-level=9', '-C', input, '.'], {
+      windowsHide: true,
+    });
     child.on('error', reject);
     child.on('exit', (code) => {
       if (code === 0) resolve();

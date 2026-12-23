@@ -1,5 +1,7 @@
 import {
+  bigint,
   boolean,
+  char,
   check,
   customType,
   date,
@@ -234,6 +236,65 @@ export const platformOperators = pgTable(
   (table) => [
     uniqueIndex('platform_operators_email_uq').on(table.email),
     check('platform_operators_email_lower_ck', sql`${table.email} = lower(${table.email})`),
+  ],
+);
+
+export const platformPlans = pgTable(
+  'platform_plans',
+  {
+    tier: varchar('tier', { length: 16 }).primaryKey(),
+    description: varchar('description', { length: 400 }).notNull().default(''),
+    features: text('features').array().notNull().default(sql`'{}'::text[]`),
+    monthlyPrice: numeric('monthly_price', { precision: 12, scale: 2 }),
+    annualPrice: numeric('annual_price', { precision: 12, scale: 2 }),
+    monthlyDiscountKind: varchar('monthly_discount_kind', { length: 8 }),
+    monthlyDiscountValue: numeric('monthly_discount_value', { precision: 12, scale: 2 }),
+    annualDiscountKind: varchar('annual_discount_kind', { length: 8 }),
+    annualDiscountValue: numeric('annual_discount_value', { precision: 12, scale: 2 }),
+    featured: boolean('featured').notNull().default(false),
+    active: boolean('active').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('platform_plans_tier_ck', sql`${table.tier} IN ('prata', 'ouro', 'diamante')`),
+    uniqueIndex('platform_plans_featured_uq').on(sql`(true)`).where(sql`${table.featured}`),
+  ],
+);
+
+export const platformSubscriptions = pgTable(
+  'platform_subscriptions',
+  {
+    organizationId: uuid('organization_id')
+      .primaryKey()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    planTier: varchar('plan_tier', { length: 16 })
+      .notNull()
+      .references(() => platformPlans.tier),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('platform_subscriptions_plan_idx').on(table.planTier)],
+);
+
+export const platformReleases = pgTable(
+  'platform_releases',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    version: varchar('version', { length: 40 }).notNull(),
+    notes: text('notes').notNull().default(''),
+    fileName: varchar('file_name', { length: 200 }).notNull(),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    sha256: char('sha256', { length: 64 }).notNull(),
+    storageKey: varchar('storage_key', { length: 200 }).notNull(),
+    published: boolean('published').notNull().default(false),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('platform_releases_version_uq').on(table.version),
+    uniqueIndex('platform_releases_published_uq').on(sql`(true)`).where(sql`${table.published}`),
+    check('platform_releases_size_ck', sql`${table.sizeBytes} > 0`),
   ],
 );
 

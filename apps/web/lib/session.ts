@@ -29,7 +29,7 @@ export function abandonSession(nextPath: string): void {
   void fetch('/api/auth/logout', { method: 'POST' })
     .catch(() => undefined)
     .then(() => {
-      window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+      window.location.replace(`/entrar?next=${encodeURIComponent(next)}`);
     });
 }
 

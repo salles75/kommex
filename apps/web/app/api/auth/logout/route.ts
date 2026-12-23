@@ -11,6 +11,6 @@ export async function GET(): Promise<Response> {
   await clearSessionCookie();
   return new NextResponse(null, {
     status: 307,
-    headers: { Location: '/login' },
+    headers: { Location: '/entrar' },
   });
 }
